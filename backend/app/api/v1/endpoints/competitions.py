@@ -20,12 +20,12 @@ from app.models.competition import (
     CompetitionSurvey,
 )
 from app.schemas.competition import (
-    AdaptRequest, CompetitionWrite, DraftWrite, ImportRequest, IncidentWrite,
+    AdaptRequest, CompetitionWrite, DraftWrite, FaultGenerationRequest, ImportRequest, IncidentWrite,
     ReviewRequest, RunRequest, SubmitRequest, WindowRequest,
     InspectionRequest, SurveyRequest,
 )
 from app.services import competition as service
-from app.services.incident_authoring import normalise_source, adaptation, validate_document, PARSER_VERSION
+from app.services.incident_authoring import normalise_source, adaptation, generate_fault, validate_document, PARSER_VERSION
 from app.core.competition_executor import digest, execute, public_database
 
 router = APIRouter(tags=["competitions"])
@@ -212,6 +212,14 @@ def authorise_source(source_id: int, db: Session = Depends(get_db)):
     source.authorised = 1
     db.commit()
     return source_row(source)
+
+
+@staff.post("/competition-faults/generate")
+def generate_incident_fault(body: FaultGenerationRequest):
+    try:
+        return generate_fault(body.reference_query, body.template)
+    except ValueError as exc:
+        service.fail(str(exc))
 
 
 @staff.post("/competition-sources/{source_id}/adapt")

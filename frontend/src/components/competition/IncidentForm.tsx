@@ -12,6 +12,7 @@ type Scenario = IncidentDocument['scenarios'][number];
 type Output = Pick<QueryOutput, 'columns' | 'rows'>;
 
 const faultTemplates = [
+  ['manual:v1', 'Manually authored fault'],
   ['left_to_inner:v1', 'INNER JOIN removes unmatched records'],
   ['remove_distinct:v1', 'Missing DISTINCT introduces duplicates'],
   ['invert_exists:v1', 'EXISTS / NOT EXISTS is reversed'],
@@ -99,7 +100,8 @@ function ExpectedOutput({ value, label, onChange }: { value: Output; label: stri
   </section>;
 }
 
-export function IncidentForm({ value, onChange, section, onSectionChange }: { value: IncidentDocument; onChange: (value: IncidentDocument) => void; section: IncidentSection; onSectionChange: (section: IncidentSection) => void }) {
+export function IncidentForm({ value, onChange, section, onSectionChange, onGenerateFault }: { value: IncidentDocument; onChange: (value: IncidentDocument) => void; section: IncidentSection; onSectionChange: (section: IncidentSection) => void; onGenerateFault: (template: string) => Promise<boolean> }) {
+  const [faultChoice, setFaultChoice] = useState('manual');
   const [selectedDataset, setSelectedDataset] = useState(value.scenarios.find(item => item.visible)?.id ?? value.scenarios[0]?.id ?? '');
   const scenario = value.scenarios.find(item => item.id === selectedDataset) ?? value.scenarios[0];
   const update = (patch: Partial<IncidentDocument>) => onChange({ ...value, ...patch });
@@ -149,6 +151,18 @@ export function IncidentForm({ value, onChange, section, onSectionChange }: { va
     <Tabs.Panel value="queries" data-incident-section="queries">
       <div className={styles.sectionStack}>
         <section className={styles.section}><h2>Database structure</h2><p>Define the tables used by every test dataset. Add the records separately under Test datasets.</p><label className={styles.field}>Database schema SQL<textarea className={styles.sqlInput} spellCheck={false} required minLength={10} maxLength={100000} value={value.schema_sql} onChange={event => update({ schema_sql: event.target.value })} /></label></section>
+        <section className={styles.section}>
+          <h2>Create the fault</h2>
+          <div className={styles.fieldGrid}>
+            <label className={styles.field}>Faulty application query<select value={value.culprit_component} onChange={event => { update({ culprit_component: event.target.value }); setFaultChoice('manual'); }}>{value.components.map(component => <option key={component.id} value={component.id}>{component.label}</option>)}</select></label>
+            <label className={styles.field}>Fault to introduce<select value={faultChoice} onChange={event => {
+              const choice = event.target.value;
+              if (choice === 'manual') setFaultChoice(choice);
+              else void onGenerateFault(choice).then(applied => { if (applied) setFaultChoice(choice); });
+            }}><option value="manual">Manually Create Fault</option><option value="left_to_inner">LEFT JOIN → INNER JOIN</option><option value="remove_distinct">Remove required DISTINCT</option><option value="invert_exists">Invert EXISTS / NOT EXISTS</option><option value="count_all">COUNT(nullable column) → COUNT(*)</option></select></label>
+          </div>
+          <p>Write the initial application SQL manually, or select a template to fill its SQL, fault type and explanation from the selected query’s correct reference SQL. Review and edit the generated fields before saving.</p>
+        </section>
         <section className={styles.section}><div className={styles.sectionHeader}><div><h2>Application queries</h2><p>Choose one faulty query. Every other query should already return its expected results.</p></div><button type="button" className="btn btn-secondary" disabled={value.components.length >= 4 || value.report_style === 'verdict'} onClick={addComponent}><IconPlus size={16} aria-hidden="true" />Add query</button></div>
           {value.report_style === 'verdict' && <p className={styles.info}>This incident uses a single-query verdict. Switch to an investigation report in Overview to add more queries.</p>}
           {value.components.map((component, index) => <section className={styles.itemCard} aria-label={`Query ${index + 1}`} key={component.id}>
@@ -159,7 +173,7 @@ export function IncidentForm({ value, onChange, section, onSectionChange }: { va
             <details className={styles.comparisonSettings}><summary>Result comparison settings</summary><label className={styles.check}><input type="checkbox" checked={component.order_sensitive ?? false} onChange={event => changeComponent(component.id, { order_sensitive: event.target.checked })} /> Require rows in the expected order</label><label className={styles.field}>Numeric tolerance<NumberCell label="Numeric tolerance" value={component.numeric_tolerance ?? 0} min={0} max={0.01} onChange={number => changeComponent(component.id, { numeric_tolerance: number })} /><span>Use 0 for exact numbers, or up to 0.01 for rounding differences. Tolerance comparisons support up to 200 result rows.</span></label></details>
           </section>)}
         </section>
-        <section className={styles.section}><h2>Explain the fault</h2><div className={styles.fieldGrid}><label className={styles.field}>Faulty application query<select value={value.culprit_component} onChange={event => update({ culprit_component: event.target.value })}>{value.components.map(component => <option key={component.id} value={component.id}>{component.label}</option>)}</select></label><label className={styles.field}>Fault type<select value={value.fault_template} onChange={event => update({ fault_template: event.target.value })}>{!faultTemplates.some(([id]) => id === value.fault_template) && <option value={value.fault_template}>Unrecognised fault type — choose a supported type</option>}{faultTemplates.map(([id, label]) => <option value={id} key={id}>{label}</option>)}</select></label></div><label className={styles.field}>Why the SQL produces the wrong result<textarea aria-label="Why the SQL produces the wrong result" required minLength={10} maxLength={3000} value={value.fault_cause} onChange={event => update({ fault_cause: event.target.value })} /><span>Explain the semantic cause and how a correct repair changes the output. This explanation is for instructors.</span></label></section>
+        <section className={styles.section}><h2>Explain the fault</h2><label className={styles.field}>Fault type<select value={value.fault_template} onChange={event => update({ fault_template: event.target.value })}>{!faultTemplates.some(([id]) => id === value.fault_template) && <option value={value.fault_template}>Unrecognised fault type — choose a supported type</option>}{faultTemplates.map(([id, label]) => <option value={id} key={id}>{label}</option>)}</select></label><label className={styles.field}>Why the SQL produces the wrong result<textarea aria-label="Why the SQL produces the wrong result" required minLength={10} maxLength={3000} value={value.fault_cause} onChange={event => update({ fault_cause: event.target.value })} /><span>Explain the semantic cause and how a correct repair changes the output. This explanation is for instructors.</span></label></section>
       </div>
     </Tabs.Panel>
 

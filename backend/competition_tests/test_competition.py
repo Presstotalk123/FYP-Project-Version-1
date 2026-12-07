@@ -199,6 +199,10 @@ def test_source_adapter_idempotence_and_quarantine(environment):
 def test_validation_rejects_wrong_oracle_runtime_fault_and_equivalent_mutant(environment):
     valid = document()
     assert validate_document(valid)["valid"]
+    manual = copy.deepcopy(valid); manual["fault_template"] = "manual:v1"
+    assert validate_document(manual)["valid"]
+    manual["components"][0]["query"] = manual["components"][0]["reference_query"]
+    assert not validate_document(manual)["valid"]
     wrong = copy.deepcopy(valid); wrong["scenarios"][0]["approved_outputs"]["directory"]["rows"] = []
     assert not validate_document(wrong)["valid"]
     bad = copy.deepcopy(valid); bad["components"][0]["query"] = "SELECT missing FROM nowhere"
@@ -325,11 +329,12 @@ def test_source_permission_allows_approval_without_output_review(environment):
     assert "/api/v1/admin/competitions/pilot" not in client.app.openapi()["paths"]
 
 
-def test_bank_question_can_be_snapshotted_and_adapted_without_changing_original(environment):
+@pytest.mark.parametrize("reference_component", ["directory", "summary"])
+def test_bank_question_can_be_snapshotted_and_adapted_without_changing_original(environment, reference_component):
     client, session, identity, engine = environment
     from app.models.question import Question, Difficulty
     doc = document("Bank")
-    reference = doc["components"][0]["reference_query"]
+    reference = next(component["reference_query"] for component in doc["components"] if component["id"] == reference_component)
     question = Question(title="Existing bank exercise", description=doc["business_rules"], difficulty=Difficulty.MEDIUM,
                         schema_sql=doc["schema_sql"], sample_data_sql=doc["scenarios"][0]["seed_sql"],
                         correct_answer_query=reference, correct_answer_hash="bank-test", db_file_path="unused-bank-test.db", created_by=1)
@@ -342,13 +347,45 @@ def test_bank_question_can_be_snapshotted_and_adapted_without_changing_original(
     assert client.post(f"/api/v1/admin/competition-sources/from-question/{question_id}").json()["id"] == source_id
     assert client.post(f"/api/v1/admin/competition-sources/{source_id}/authorise").json()["authorised"]
     adapted = client.post(f"/api/v1/admin/competition-sources/{source_id}/adapt", json={
-        "template": "left_to_inner", "complaint": doc["complaint"], "business_rules": doc["business_rules"]})
+        "complaint": doc["complaint"], "business_rules": doc["business_rules"]})
     assert adapted.status_code == 200, adapted.text
     result = client.get(f"/api/v1/admin/competition-incidents/{adapted.json()['id']}").json()
     assert result["source_id"] == source_id and not result["document"]["oracle_confirmed"]
-    assert "INNER JOIN" in result["document"]["components"][0]["query"]
+    assert result["document"]["fault_template"] == "manual:v1"
+    assert all(component["query"] == component["reference_query"] for component in result["document"]["components"])
     session.expire_all()
     assert session.get(Question, question_id).correct_answer_query == reference
+
+
+@pytest.mark.parametrize("template, reference", [
+    ("left_to_inner", "SELECT p.id, a.city FROM Person p LEFT JOIN Address a ON p.id=a.person_id"),
+    ("remove_distinct", "SELECT DISTINCT name FROM Person"),
+    ("invert_exists", "SELECT id FROM Person WHERE NOT EXISTS (SELECT 1 FROM Address WHERE person_id=Person.id)"),
+    ("count_all", "SELECT COUNT(name) AS names FROM Person"),
+])
+def test_optional_fault_templates_generate_executable_faults_and_require_staff(environment, template, reference):
+    client, session, identity, engine = environment
+    response = client.post("/api/v1/admin/competition-faults/generate", json={"template": template, "reference_query": reference})
+    assert response.status_code == 200, response.text
+    generated = response.json()
+    assert generated["fault_template"] == template + ":v1"
+    assert len(generated["fault_cause"]) >= 10
+    schema = "CREATE TABLE Person(id INTEGER, name TEXT); CREATE TABLE Address(person_id INTEGER, city TEXT);"
+    seed = "INSERT INTO Person VALUES (1,'A'),(2,'A'),(3,NULL); INSERT INTO Address VALUES (1,'East');"
+    expected = execute(schema, seed, reference)
+    actual = execute(schema, seed, generated["query"])
+    assert expected["success"] and actual["success"]
+    assert not matches(actual, expected)
+    identity["id"] = 2
+    assert client.post("/api/v1/admin/competition-faults/generate", json={"template": template, "reference_query": reference}).status_code == 403
+
+
+def test_optional_fault_generation_rejects_incompatible_templates(environment):
+    client, session, identity, engine = environment
+    response = client.post("/api/v1/admin/competition-faults/generate", json={"template": "left_to_inner", "reference_query": "SELECT 1 AS value"})
+    assert response.status_code == 400
+    assert "requires a LEFT JOIN" in response.json()["detail"]
+    assert client.post("/api/v1/admin/competition-faults/generate", json={"template": "unknown", "reference_query": "SELECT 1"}).status_code == 422
 
 
 def test_execution_lease_blocks_competing_requests(published):

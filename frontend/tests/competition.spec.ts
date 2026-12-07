@@ -129,7 +129,11 @@ test('staff sees the two slide examples and mission-only configuration', async (
   await expect(page.getByRole('spinbutton', { name: 'medium answer points', exact: true })).toHaveValue('20');
   await expect(page.getByText(/test form|pre-test|post-test/i)).toHaveCount(0);
   await page.getByRole('link', { name: 'Competition management', exact: false }).click();
-  await page.getByRole('button', { name: 'Incident library', exact: true }).click();
+  await page.getByRole('button', { name: 'Incident Management', exact: true }).click();
+  await expect(page.getByRole('tablist', { name: 'Incident management sections', exact: true }).getByRole('tab')).toHaveText(['Create Incident', 'Incident Library']);
+  await expect(page.getByRole('tab', { name: 'Create Incident', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('heading', { name: 'Create an incident', exact: true })).toBeVisible();
+  await page.getByRole('tab', { name: 'Incident Library', exact: true }).click();
   await expect(page.getByRole('link', { name: 'Create private incident', exact: true })).toHaveCount(0);
   await expect(page.locator('a[href="/admin/competitions/incidents/new"]')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Review incident', exact: true })).toHaveCount(2);
@@ -160,7 +164,8 @@ test('source permission persists and approval needs no output review, then refre
   await expect(page.getByRole('listbox', { name: 'Required incidents', exact: true })).toBeVisible();
   await expect(page.getByRole('option', { name: /Approval via review controls/ })).toHaveCount(0);
   await page.getByRole('link', { name: 'Competition management', exact: false }).click();
-  await page.getByRole('button', { name: 'Incident library', exact: true }).click();
+  await page.getByRole('button', { name: 'Incident Management', exact: true }).click();
+  await page.getByRole('tab', { name: 'Incident Library', exact: true }).click();
   await page.getByRole('article').filter({ has: page.getByRole('heading', { name: doc.title, exact: true }) }).getByRole('link', { name: 'Review incident', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Incident title', exact: true })).toHaveValue(doc.title);
   const permission = page.getByRole('region', { name: 'Source permission', exact: true });
@@ -203,11 +208,11 @@ test('source permission persists and approval needs no output review, then refre
   await expect(page.getByText(/Incident approved as version v\d+\./)).toBeVisible({ timeout: 30000 });
 });
 
-test('an incident created from scratch through question sources can be reviewed and approved', async ({ page, request }) => {
+test('an incident created from scratch through incident management can be reviewed and approved', async ({ page, request }) => {
   const token = (await (await request.get(`${api}/test-token/staff`)).json()).token as string;
   await page.addInitScript(value => localStorage.setItem('access_token', value), token);
   await page.goto('/admin/competitions');
-  await page.getByRole('button', { name: 'Question sources', exact: true }).click();
+  await page.getByRole('button', { name: 'Incident Management', exact: true }).click();
   await page.getByRole('radio', { name: 'Create from scratch', exact: true }).check();
   await expect(page.getByRole('combobox', { name: 'Fault to introduce', exact: true })).toHaveCount(0);
   await expect(page.getByRole('checkbox', { name: 'I confirm permission to use the selected exercise.', exact: true })).toHaveCount(0);
@@ -221,11 +226,12 @@ test('an incident created from scratch through question sources can be reviewed 
   await expect(page.getByRole('listbox', { name: 'Required incidents', exact: true }).getByRole('option', { name: /Directory records have disappeared/ })).toHaveCount(1);
 });
 
-test('question selection and fault adaptation share one form and surface validation blockers', async ({ page, request }) => {
+test('source drafts offer manual faults and optional templates in the editor', async ({ page, request }) => {
   const token = (await (await request.get(`${api}/test-token/staff`)).json()).token as string;
+  const headers = { Authorization: `Bearer ${token}` };
   await page.addInitScript(value => localStorage.setItem('access_token', value), token);
   await page.goto('/admin/competitions');
-  await page.getByRole('button', { name: 'Question sources', exact: true }).click();
+  await page.getByRole('button', { name: 'Incident Management', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Create an incident', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Import a source snapshot', exact: true })).toHaveCount(0);
   await page.getByRole('radio', { name: 'Uploaded or previously imported sources', exact: true }).check();
@@ -236,7 +242,7 @@ test('question selection and fault adaptation share one form and surface validat
   await page.getByLabel('Source JSON file', { exact: true }).setInputFiles({ name: 'questions.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify([question])) });
   await expect(page.getByRole('radio', { name: 'Uploaded or previously imported sources', exact: true })).toBeChecked();
   await expect(page.getByRole('combobox', { name: 'Imported source', exact: true })).not.toHaveValue('');
-  await page.getByRole('combobox', { name: 'Fault to introduce', exact: true }).selectOption('left_to_inner');
+  await expect(page.getByRole('combobox', { name: 'Fault to introduce', exact: true })).toHaveCount(0);
   await page.getByRole('textbox', { name: 'Application complaint', exact: true }).fill('A registered person has disappeared from the directory.');
   await page.getByRole('textbox', { name: 'Required application behaviour', exact: true }).fill('Display every person with their address or NULL for an unmatched address.');
   await page.getByRole('checkbox', { name: 'I confirm permission to use the selected exercise.', exact: true }).check();
@@ -244,7 +250,38 @@ test('question selection and fault adaptation share one form and surface validat
   await expect(page.getByRole('heading', { name: 'Edit incident: Uploaded directory exercise', exact: true })).toBeVisible();
   await expect(page.getByText('Source permission is confirmed', { exact: false })).toBeVisible();
   await page.getByRole('tab', { name: 'SQL & fault', exact: true }).click();
-  await expect(page.getByRole('region', { name: 'Query 1', exact: true }).getByRole('textbox', { name: 'Initial application SQL', exact: true })).toHaveValue(/INNER JOIN/);
+  const query = page.getByRole('region', { name: 'Query 1', exact: true });
+  const initial = query.getByRole('textbox', { name: 'Initial application SQL', exact: true });
+  const reference = query.getByRole('textbox', { name: 'Correct reference SQL', exact: true });
+  const originalReference = await reference.inputValue();
+  const faults = page.getByRole('combobox', { name: 'Fault to introduce', exact: true });
+  const cause = page.getByRole('textbox', { name: 'Why the SQL produces the wrong result', exact: true });
+  await expect(faults).toHaveValue('manual');
+  await expect(initial).toHaveValue(originalReference);
+  const manualSQL = 'SELECT p.name, a.city FROM Person p INNER JOIN Address a ON p.id=a.personId';
+  const manualCause = 'The INNER JOIN drops people who have no matching address record.';
+  await initial.fill(manualSQL);
+  await cause.fill(manualCause);
+  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+  await expect(page.getByText('Incident draft saved. Published versions remain unchanged.', { exact: true })).toBeVisible();
+  const incidentId = Number(page.url().split('/').pop());
+  const saved = await (await request.get(`${api}/api/v1/admin/competition-incidents/${incidentId}`, { headers })).json();
+  expect(saved.document.fault_template).toBe('manual:v1');
+  expect(saved.document.components[0].query).toBe(manualSQL);
+  expect(saved.document.fault_cause).toBe(manualCause);
+  await faults.selectOption('remove_distinct');
+  await expect(page.getByRole('alert').filter({ hasText: 'requires SELECT DISTINCT' })).toBeVisible();
+  await expect(initial).toHaveValue(manualSQL);
+  await expect(cause).toHaveValue(manualCause);
+  await expect(faults).toHaveValue('manual');
+  await faults.selectOption('left_to_inner');
+  await expect(initial).toHaveValue(/INNER JOIN/);
+  await expect(page.getByRole('combobox', { name: 'Fault type', exact: true })).toHaveValue('left_to_inner:v1');
+  await expect(cause).toHaveValue(/dropping rows without a matching record/);
+  await expect(reference).toHaveValue(originalReference);
+  const generatedSQL = await initial.inputValue();
+  await faults.selectOption('manual');
+  await expect(initial).toHaveValue(generatedSQL);
   await expect(page.getByRole('textbox', { name: 'Definition JSON', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Approve immutable version', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Review required', exact: true })).toBeVisible();
@@ -259,7 +296,7 @@ test('structured incident fields and result tables persist through creation and 
   const headers = { Authorization: `Bearer ${token}` };
   await page.addInitScript(value => localStorage.setItem('access_token', value), token);
   await page.goto('/admin/competitions');
-  await page.getByRole('button', { name: 'Question sources', exact: true }).click();
+  await page.getByRole('button', { name: 'Incident Management', exact: true }).click();
   await page.getByRole('radio', { name: 'Create from scratch', exact: true }).check();
   await page.getByRole('button', { name: 'Create incident draft', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Definition JSON', exact: true })).toHaveCount(0);

@@ -68,6 +68,20 @@ export function IncidentEditor({ initial }: { initial?: AdminIncident }) {
     await queryClient.invalidateQueries({ queryKey: queryKeys.competitionSources });
   }
 
+  async function generateFault(template: string): Promise<boolean> {
+    if (busy) return false;
+    setBusy('fault'); setError(''); setNotice(''); setFeedbackArea('editor');
+    try {
+      const component = definition.components.find(item => item.id === definition.culprit_component);
+      if (!component) throw new Error('Choose the application query that should contain the fault.');
+      const generated = await competitionService.generateFault(component.reference_query, template);
+      edit({ ...definition, components: definition.components.map(item => item.id === component.id ? { ...item, query: generated.query } : item), fault_template: generated.fault_template, fault_cause: generated.fault_cause });
+      setNotice('Fault generated. Review the initial SQL, fault type and explanation, then save the draft.');
+      return true;
+    } catch (err) { setError(getApiErrorMessage(err)); return false; }
+    finally { setBusy(''); }
+  }
+
   async function action(kind: 'save' | 'preview' | 'validate' | 'approve' | 'authorise') {
     if (busy) return;
     setBusy(kind); setError(''); setNotice('');
@@ -150,7 +164,7 @@ export function IncidentEditor({ initial }: { initial?: AdminIncident }) {
 
     <form ref={form} noValidate onSubmit={event => event.preventDefault()}>
       <fieldset className={formStyles.editorFieldset} disabled={!!busy}>
-        <IncidentForm value={definition} onChange={edit} section={section} onSectionChange={setSection} />
+        <IncidentForm value={definition} onChange={edit} section={section} onSectionChange={setSection} onGenerateFault={generateFault} />
       </fieldset>
       <div className={formStyles.actions}>
         <span role="status">{busy ? 'Working…' : dirty ? 'Unsaved changes' : 'All changes saved'}</span>

@@ -23,7 +23,9 @@ def migrate(bind=engine):
             conn.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": _LOCK_KEY})
         if not inspect(conn).has_table("users"):
             raise RuntimeError("Initialise the application users table before adding Competition tables.")
-        Base.metadata.create_all(bind=conn, tables=tables, checkfirst=True)
+        # Avoid metadata-wide enum hooks belonging to unrelated application tables.
+        for table in tables:
+            table.create(bind=conn, checkfirst=True)
     return [t.name for t in tables]
 
 

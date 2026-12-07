@@ -5,9 +5,9 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
 import pytest
-from sqlalchemy import create_engine, func, inspect, select
+from sqlalchemy import create_engine, event, func, inspect, select
 from sqlalchemy.dialects import postgresql
-from sqlalchemy.schema import CreateTable
+from sqlalchemy.schema import CreateTable, DropTable
 
 from app.config import settings
 from app.core.competition_comparator import matches
@@ -210,8 +210,30 @@ def test_validation_rejects_wrong_oracle_runtime_fault_and_equivalent_mutant(env
 def _remove_competition_tables(engine):
     # Simulate an existing application database before Competition was deployed.
     tables = [t for t in Base.metadata.sorted_tables if t.name == "competitions" or t.name.startswith("competition_")]
-    Base.metadata.drop_all(bind=engine, tables=tables)
+    with engine.begin() as conn:
+        for table in reversed(tables):
+            conn.execute(DropTable(table, if_exists=True))
     return {t.name for t in tables}
+
+
+def test_competition_schema_does_not_run_unrelated_metadata_hooks(environment):
+    client, session, identity, engine = environment
+    from run_competition_migration import migrate
+    _remove_competition_tables(engine)
+    metadata_events = []
+
+    def record_metadata_event(*args, **kwargs):
+        metadata_events.append(True)
+
+    event.listen(Base.metadata, "before_create", record_metadata_event)
+    event.listen(Base.metadata, "after_drop", record_metadata_event)
+    try:
+        migrate(engine)
+        _remove_competition_tables(engine)
+    finally:
+        event.remove(Base.metadata, "before_create", record_metadata_event)
+        event.remove(Base.metadata, "after_drop", record_metadata_event)
+    assert metadata_events == []
 
 
 def test_migration_is_idempotent_and_preserves_users(environment):

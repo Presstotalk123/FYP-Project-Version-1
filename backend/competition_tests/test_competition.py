@@ -1,16 +1,20 @@
 import copy
 import json
 import uuid
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import create_engine, func, inspect, select
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.schema import CreateTable
 
 from app.config import settings
 from app.core.competition_comparator import matches
 from app.core.competition_executor import execute, fixture_path
-from app.models.competition import Competition, CompetitionDraft, CompetitionIncidentVersion, CompetitionParticipation, CompetitionReward, CompetitionSubmission
+from app.database import Base
+from app.models.competition import Competition, CompetitionDraft, CompetitionIncidentVersion, CompetitionParticipation, CompetitionReward, CompetitionSubmission, CompetitionSurvey
+from app.models.user import User
 from app.services.incident_authoring import adaptation, mutate, normalise_source, validate_document
 from conftest import document
 
@@ -203,14 +207,73 @@ def test_validation_rejects_wrong_oracle_runtime_fault_and_equivalent_mutant(env
     assert not validate_document(equivalent)["valid"]
 
 
+def _remove_competition_tables(engine):
+    # Simulate an existing application database before Competition was deployed.
+    tables = [t for t in Base.metadata.sorted_tables if t.name == "competitions" or t.name.startswith("competition_")]
+    Base.metadata.drop_all(bind=engine, tables=tables)
+    return {t.name for t in tables}
+
+
 def test_migration_is_idempotent_and_preserves_users(environment):
     client, session, identity, engine = environment
     from run_competition_migration import migrate
-    assert migrate(engine) == migrate(engine)
+    expected = _remove_competition_tables(engine)
+    existing = set(inspect(engine).get_table_names())
+    with engine.connect() as conn:
+        users_before = conn.execute(select(User.__table__).order_by(User.id)).all()
+    created = migrate(engine)
+    assert set(created) == expected
+    assert migrate(engine) == created
+    assert set(inspect(engine).get_table_names()) == existing | expected
+    with engine.connect() as conn:
+        assert conn.execute(select(User.__table__).order_by(User.id)).all() == users_before
     assert session.execute(select(func.count()).select_from(CompetitionParticipation)).scalar() == 0
-    assert session.get(__import__('app.models.user', fromlist=['User']).User, 2).email == 'student@example.test'
     ddl = str(CreateTable(CompetitionSubmission.__table__).compile(dialect=postgresql.dialect()))
     assert 'UNIQUE (participation_id, request_key)' in ddl
+
+
+def test_migration_preserves_competitions_when_another_table_is_missing(environment):
+    client, session, identity, engine = environment
+    from run_competition_migration import migrate
+    row = Competition(title="Retained competition", topic="joins", config={"missions": []}, created_by=1)
+    session.add(row)
+    session.commit()
+    row_id = row.id
+    session.rollback()
+    CompetitionSurvey.__table__.drop(bind=engine)
+    migrate(engine)
+    session.expire_all()
+    assert session.get(Competition, row_id).title == "Retained competition"
+    assert inspect(engine).has_table("competition_surveys")
+
+
+def test_migration_requires_existing_application_users():
+    from run_competition_migration import migrate
+    engine = create_engine("sqlite://")
+    try:
+        with pytest.raises(RuntimeError, match="Initialise the application users table"):
+            migrate(engine)
+        assert inspect(engine).get_table_names() == []
+    finally:
+        engine.dispose()
+
+
+def test_concurrent_postgresql_workers_create_competition_tables(environment):
+    client, session, identity, engine = environment
+    if engine.dialect.name != "postgresql":
+        pytest.skip("Requires the PostgreSQL test database used by CI")
+    from run_competition_migration import migrate
+    expected = _remove_competition_tables(engine)
+    barrier = Barrier(4)
+
+    def start_worker(_):
+        barrier.wait(timeout=15)
+        return set(migrate(engine))
+
+    with ThreadPoolExecutor(max_workers=4) as workers:
+        results = list(workers.map(start_worker, range(4)))
+    assert results == [expected] * 4
+    assert expected <= set(inspect(engine).get_table_names())
 
 
 def test_source_permission_and_review_confirmation_enable_approval(environment):

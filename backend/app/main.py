@@ -50,12 +50,15 @@ with engine.connect() as _conn:
     _conn.execute(text("DROP INDEX IF EXISTS uq_active_session_per_user_lab"))
     _conn.commit()
 
-# Auto-create tables on startup for SQLite (local dev) only.
-# For PostgreSQL, tables must be pre-created via create_tables.py to avoid
-# a race condition where multiple gunicorn workers simultaneously try to create
-# the same table and its implicit composite type, causing UniqueViolation.
+# Auto-create the full schema only for local SQLite. PostgreSQL feature tables
+# are provisioned separately with locking to avoid races between server workers.
 if "sqlite" in settings.DATABASE_URL:
     Base.metadata.create_all(bind=engine)
+
+# Create missing Competition tables before serving requests on either backend.
+# The migration serializes PostgreSQL workers and preserves existing tables/data.
+from run_competition_migration import migrate as _migrate_competition_tables
+_migrate_competition_tables(engine)
 
 # Add lab_type column if it doesn't exist (handles existing local SQLite databases)
 with engine.connect() as _conn:

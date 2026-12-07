@@ -1,8 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
-import { useState } from 'react';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import { Suspense, useState } from 'react';
+import { Tabs } from '@mantine/core';
+import { IconArrowRight, IconChartBar, IconCircleCheck, IconLayoutDashboard, IconRefresh, IconTarget, IconTrophy } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
 import { competitionService } from '@/services/competition.service';
@@ -12,45 +14,136 @@ import { CompetitionShell, ErrorNotice } from '@/components/competition/Competit
 import styles from '@/components/competition/Competition.module.css';
 import { OptionalSurvey } from '@/components/competition/OptionalSurvey';
 
+type MissionFilter = 'all' | 'required' | 'submitted' | 'restored';
+
 function elapsed(seconds: number | null) {
   if (seconds === null) return '—';
   return `${Math.floor(seconds / 60)}m ${(seconds % 60).toFixed(1)}s`;
 }
 
 export default function CompetitionOverview() {
+  return <CompetitionShell><Suspense fallback={<p role="status">Loading competition…</p>}><CompetitionOverviewContent /></Suspense></CompetitionShell>;
+}
+
+function CompetitionOverviewContent() {
   const id = Number(useParams<{ id: string }>().id);
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const { user } = useAuth();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [search, setSearch] = useState('');
+  const tab = searchParams.get('tab') === 'missions' ? 'missions' : 'dashboard';
+  const status = searchParams.get('status');
+  const filter: MissionFilter = status === 'required' || status === 'submitted' || status === 'restored' ? status : 'all';
   const query = useQuery({ queryKey: queryKeys.competition(id, user?.id ?? 0), queryFn: () => competitionService.detail(id), enabled: !!user && Number.isInteger(id), staleTime: 0, refetchOnMount: true, refetchOnWindowFocus: true });
   const comp = query.data;
   const part = comp?.participation;
+  const submitted = part?.items.filter(item => item.submitted).length ?? 0;
+  const restored = part?.items.filter(item => item.restored).length ?? 0;
+  const total = part?.items.length ?? 0;
+  const maxPoints = part?.items.reduce((sum, item) => sum + item.points, 0) ?? 0;
+  const yourRank = comp?.leaderboard.rows.find(row => row.is_you);
+  const visibleMissions = part?.items.filter(item => {
+    const matchesStatus = filter === 'all' || (filter === 'required' ? !item.submitted : filter === 'submitted' ? item.submitted : item.restored);
+    return matchesStatus && `${item.title} ${item.difficulty}`.toLowerCase().includes(search.trim().toLowerCase());
+  }) ?? [];
+
+  function view(nextTab: string, nextFilter = filter, replace = false) {
+    const params = new URLSearchParams(searchParams.toString());
+    params.set('tab', nextTab);
+    if (nextFilter === 'all') params.delete('status');
+    else params.set('status', nextFilter);
+    const href = `/student/competitions/${id}?${params}`;
+    if (replace) router.replace(href, { scroll: false });
+    else router.push(href, { scroll: false });
+  }
+
+  function showMissions(nextFilter: MissionFilter = 'all') {
+    setSearch('');
+    view('missions', nextFilter);
+  }
   async function join() {
     setBusy(true); setError('');
     try { await competitionService.join(id); await query.refetch(); }
     catch (err) { setError(getApiErrorMessage(err)); }
     finally { setBusy(false); }
   }
-  return <CompetitionShell>
+  return <>
     <Link href="/student/competitions">← All competitions</Link>
     <ErrorNotice message={error || (query.error ? getApiErrorMessage(query.error) : '')} />
     {query.isLoading && <p role="status">Loading competition…</p>}
     {comp && <>
-      <div className={styles.hero} style={{ marginTop: 18 }}><span className={styles.eyebrow}>Database Rescue · {comp.topic}</span><h1>{comp.title}</h1><p>{comp.description}</p><p>Open the incidents in any order. Submit an answer for every required incident to complete participation. Incorrect attempts still count toward attendance.</p><button className="btn btn-secondary" onClick={() => void query.refetch()} disabled={query.isFetching}>Refresh progress</button></div>
-      {!comp.open && <div className={styles.notice}>The participation window is closed. Saved work remains available to view.</div>}
-      {!part ? <button className="btn btn-brand" disabled={busy || !comp.open} onClick={() => void join()}>Join competition</button> : <>
-        <div className={styles.grid}>
-          <div className={styles.panel}><span className={styles.muted}>Answer points</span><div className={styles.metric}>{part.points}</div><p className={styles.muted}>Awarded once per restored incident.</p></div>
-          <div className={styles.panel}><span className={styles.muted}>Participation</span><h2 style={{ marginTop: 10 }}>{part.participation_complete ? 'Complete' : 'In progress'}</h2><p className={styles.muted}>{part.participation_complete ? 'Every required incident has a submitted answer.' : 'Submit each required answer. Correctness and points do not determine attendance.'}</p></div>
-          <div className={styles.panel}><span className={styles.muted}>Skill badges</span><p>{part.badges.length ? part.badges.join(' · ') : 'Restore two missions, including a medium or hard incident, to earn a topic badge.'}</p></div>
+      <header className={`${styles.hero} ${styles.competitionHero}`}>
+        <div><span className={styles.eyebrow}>Database Rescue · {comp.topic}</span><h1>{comp.title}</h1><p>{comp.description}</p></div>
+        <div className={styles.between}>
+          <div className={styles.row}><span className={styles.pill}>{comp.open ? 'Open for participation' : 'Participation closed'}</span>{comp.closes_at && <span className={styles.muted}>Closes {new Date(comp.closes_at).toLocaleString()}</span>}</div>
+          {part && <button className="btn btn-secondary" onClick={() => void query.refetch()} disabled={query.isFetching}><IconRefresh size={16} aria-hidden="true" />{query.isFetching ? 'Refreshing…' : 'Refresh progress'}</button>}
         </div>
-        <section className={styles.stage}><div className={styles.between}><h2>Rescue missions</h2><span className={styles.muted}>{part.items.filter(i => i.submitted).length} / {part.items.length} answers submitted</span></div>
-          <p className={styles.muted}>Every incident is available immediately. Inspect the complaint and records, review the SQL, then explain your answer and attempt a repair.</p>
-          <div className={styles.grid}>{part.items.map(i => <article className={styles.panel} key={i.key}><div className={styles.row}><span className={styles.pill}>{i.difficulty}</span><span className={styles.muted}>{i.points} points</span></div><h3 style={{ marginTop: 12 }}>{i.title}</h3><p className={styles.muted}>{i.submitted ? 'Answer submitted' : 'Answer required'}{i.restored ? ' · Feature restored' : ''}</p><Link className="btn btn-secondary" href={`/student/competitions/${id}/incidents/${encodeURIComponent(i.key)}`}>{i.submitted ? 'Review / continue' : 'Open incident'}</Link></article>)}</div>
-        </section>
-        {part.participation_complete && <OptionalSurvey sessionId={part.id} />}
-        {comp.leaderboard.enabled && <section className={styles.panel}><div className={styles.between}><h2>Leaderboard</h2><span className={styles.muted}>Updated {new Date(comp.leaderboard.updated_at).toLocaleTimeString()}</span></div><p className={styles.muted}>Answer points in your class.{comp.time_tiebreak ? ' Equal points are ranked by time from joining to the first successful submission for the most recently restored incident. Judging delays do not add time.' : ' Equal points share a rank.'}</p><div className={styles.tableWrap}><table className={styles.table}><thead><tr><th>Rank</th><th>Engineer</th><th>Points</th>{comp.time_tiebreak && <th>Time</th>}</tr></thead><tbody>{comp.leaderboard.rows.map(r => <tr key={r.alias}><td>{r.rank}</td><td>{r.alias}{r.is_you ? ' (you)' : ''}</td><td>{r.points}</td>{comp.time_tiebreak && <td>{elapsed(r.elapsed_seconds)}</td>}</tr>)}</tbody></table></div></section>}
-      </>}
+      </header>
+      {!comp.open && <div className={styles.notice}>The participation window is closed. Saved work remains available to view.</div>}
+      {!part ? <section className={styles.panel}>
+        <h2>Ready to investigate?</h2>
+        <p>Join to unlock {comp.mission_count} missions. Choose any mission, inspect its SQL and records, then explain and submit your answer.</p>
+        <p className={styles.muted}>Submit every required answer to complete participation. Successful repairs earn points. Track both in your Dashboard.</p>
+        <button className="btn btn-brand" disabled={busy || !comp.open} onClick={() => void join()}>{busy ? 'Joining…' : 'Join competition'}</button>
+      </section> : <Tabs value={tab} onChange={value => { if (value) view(value); }} classNames={{ list: styles.sectionTabs, tab: styles.sectionTab }}>
+        <Tabs.List aria-label="Competition sections">
+          <Tabs.Tab value="dashboard" leftSection={<IconLayoutDashboard size={18} aria-hidden="true" />}>Dashboard</Tabs.Tab>
+          <Tabs.Tab value="missions" leftSection={<IconTarget size={18} aria-hidden="true" />}>Missions</Tabs.Tab>
+        </Tabs.List>
+
+        <Tabs.Panel value="dashboard" pt="lg">
+          <div className={styles.stack}>
+            <div><h2>Your dashboard</h2><p className={styles.muted}>Track your participation, successful repairs and class standing.</p></div>
+            <div className={styles.statsGrid}>
+              <article className={`${styles.panel} ${styles.statCard}`}><div className={styles.between}><span className={styles.muted}>Answer points</span><IconTrophy size={20} aria-hidden="true" /></div><div className={styles.metric}>{part.points}<span className={styles.metricTotal}> / {maxPoints}</span></div><p className={styles.muted}>Awarded once per restored mission.</p></article>
+              <article className={`${styles.panel} ${styles.statCard}`}><div className={styles.between}><span className={styles.muted}>Answers submitted</span><IconChartBar size={20} aria-hidden="true" /></div><div className={styles.metric}>{submitted}<span className={styles.metricTotal}> / {total}</span></div><button className={styles.textButton} onClick={() => showMissions('submitted')}>View submitted missions <IconArrowRight size={14} aria-hidden="true" /></button></article>
+              <article className={`${styles.panel} ${styles.statCard}`}><div className={styles.between}><span className={styles.muted}>Missions restored</span><IconCircleCheck size={20} aria-hidden="true" /></div><div className={styles.metric}>{restored}<span className={styles.metricTotal}> / {total}</span></div><button className={styles.textButton} onClick={() => showMissions('restored')}>View restored missions <IconArrowRight size={14} aria-hidden="true" /></button></article>
+              {comp.leaderboard.enabled && <article className={`${styles.panel} ${styles.statCard}`}><span className={styles.muted}>Class rank</span><div className={styles.metric}>{yourRank ? `#${yourRank.rank}` : '—'}</div><p className={styles.muted}>{yourRank ? `Among ${comp.leaderboard.rows.length} participant${comp.leaderboard.rows.length === 1 ? '' : 's'}` : 'Your rank will appear when available.'}</p></article>}
+            </div>
+
+            <div className={styles.grid}>
+              <section className={`${styles.panel} ${styles.progressPanel}`}>
+                <div className={styles.between}><div><span className={styles.eyebrow}>Participation</span><h2>{part.participation_complete ? 'Complete' : 'In progress'}</h2></div><span className={styles.pill}>{total ? Math.round(submitted / total * 100) : 0}% submitted</span></div>
+                <p className={styles.muted}>{part.participation_complete ? 'Every required mission has a submitted answer. You can keep improving your repairs while the competition is open.' : 'Submit an answer for every required mission. Incorrect attempts still count toward participation.'}</p>
+                <div className={styles.progressRow}><span>{submitted} / {total} answers submitted</span><progress className={styles.progressBar} aria-label="Answers submitted" value={submitted} max={total || 1} /></div>
+                <div className={styles.progressRow}><span>{restored} / {total} missions restored</span><progress className={`${styles.progressBar} ${styles.restoredProgress}`} aria-label="Missions restored" value={restored} max={total || 1} /></div>
+                <button className="btn btn-brand" onClick={() => showMissions(part.participation_complete ? 'all' : 'required')}>{part.participation_complete ? 'Review missions' : submitted ? 'Continue missions' : 'Start your first mission'}<IconArrowRight size={16} aria-hidden="true" /></button>
+              </section>
+              <section className={styles.panel}><div className={styles.row}><IconTrophy size={20} aria-hidden="true" /><h2 className={styles.inlineHeading}>Skill badges</h2></div><p className={styles.muted}>Recognition for restoring application features.</p>{part.badges.length ? <div className={styles.badges}>{part.badges.map(badge => <span className={styles.earnedBadge} key={badge}><IconCircleCheck size={18} aria-hidden="true" />{badge}</span>)}</div> : <div className={styles.badgePlaceholder}><IconTrophy size={32} aria-hidden="true" /><p>Work towards your first badge</p><p className={styles.muted}>Restore two missions, including a medium or hard mission, to earn a topic badge.</p></div>}</section>
+            </div>
+
+            {comp.leaderboard.enabled && <section className={styles.panel}>
+              <div className={styles.between}><h2>Leaderboard</h2><span className={styles.muted}>Updated {new Date(comp.leaderboard.updated_at).toLocaleTimeString()}</span></div>
+              <p className={styles.muted}>Answer points in your class. Your row is highlighted.</p>
+              {comp.leaderboard.rows.length ? <div className={styles.tableWrap}><table className={styles.table}><caption className={styles.srOnly}>Class leaderboard ranked by answer points</caption><thead><tr><th scope="col">Rank</th><th scope="col">Engineer</th><th scope="col">Points</th>{comp.time_tiebreak && <th scope="col">Time to latest restoration</th>}</tr></thead><tbody>{comp.leaderboard.rows.map(row => <tr key={row.alias} className={row.is_you ? styles.yourRow : undefined}><td>{row.rank}</td><td>{row.alias}{row.is_you ? ' (you)' : ''}</td><td>{row.points}</td>{comp.time_tiebreak && <td>{elapsed(row.elapsed_seconds)}</td>}</tr>)}</tbody></table></div> : <p className={styles.notice}>No class results are available yet.</p>}
+              <details className={styles.component}><summary>How ranking works</summary><p className={styles.muted}>{comp.time_tiebreak ? 'Equal points are ranked by time from joining to the first successful submission for the most recently restored mission. Judging delays do not add time.' : 'Equal points share a rank.'} Participation is based on submitted answers and does not depend on your rank.</p></details>
+            </section>}
+            {part.participation_complete && <OptionalSurvey sessionId={part.id} />}
+          </div>
+        </Tabs.Panel>
+
+        <Tabs.Panel value="missions" pt="lg">
+          <div className={styles.stack}>
+            <div><h2>Rescue missions</h2><p className={styles.muted}>Choose any mission. Your draft is saved as you work; submit your answer to record participation.</p></div>
+            <ol className={styles.missionSteps} aria-label="Mission workflow"><li><strong>1. Inspect</strong><span>Read the complaint, SQL and records.</span></li><li><strong>2. Repair</strong><span>Review the query and test your changes.</span></li><li><strong>3. Submit</strong><span>Explain your answer and submit it.</span></li></ol>
+            <div className={styles.missionToolbar}>
+              <label className={styles.field}>Search missions<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search by title or difficulty" /></label>
+              <label className={styles.field}>Mission status<select value={filter} onChange={event => view('missions', event.target.value as MissionFilter, true)}><option value="all">All missions</option><option value="required">Answer needed</option><option value="submitted">Answer submitted</option><option value="restored">Feature restored</option></select></label>
+            </div>
+            <p className={styles.muted} role="status">Showing {visibleMissions.length} of {total} missions</p>
+            <div className={styles.grid}>{visibleMissions.map(item => <article className={`${styles.panel} ${styles.missionCard}`} key={item.key}>
+              <div className={styles.between}><span className={styles.pill} data-difficulty={item.difficulty}>{item.difficulty}</span><span className={styles.muted}>{item.points} points</span></div>
+              <h3>{item.title}</h3>
+              <span className={styles.missionStatus} data-restored={!!item.restored}>{item.restored && <IconCircleCheck size={16} aria-hidden="true" />}{item.restored ? 'Feature restored · Answer submitted' : item.submitted ? 'Answer submitted · Repair unresolved' : 'Answer needed'}</span>
+              <p className={styles.muted}>{item.restored ? 'Review your solution and explanation.' : item.submitted ? 'Participation recorded. You can continue working on the repair.' : 'Inspect the problem and submit your answer.'}</p>
+              <Link className={`btn ${item.restored || !comp.open ? 'btn-secondary' : 'btn-brand'}`} href={`/student/competitions/${id}/incidents/${encodeURIComponent(item.key)}`}>{!comp.open ? 'View mission' : item.restored ? 'Review mission' : item.submitted ? 'Continue mission' : 'Open mission'}<IconArrowRight size={16} aria-hidden="true" /></Link>
+            </article>)}</div>
+            {!visibleMissions.length && <div className={styles.panel}><h3>{total ? 'No missions match your filters' : 'No missions available'}</h3><p className={styles.muted}>{total ? 'Try another title or show all mission statuses.' : 'Your instructor has not added any missions to this competition.'}</p>{total > 0 && <button className="btn btn-secondary" onClick={() => showMissions()}>Clear filters</button>}</div>}
+          </div>
+        </Tabs.Panel>
+      </Tabs>}
     </>}
-  </CompetitionShell>;
+  </>;
 }

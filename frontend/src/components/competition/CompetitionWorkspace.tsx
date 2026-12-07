@@ -2,10 +2,14 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { IconLayoutDashboard, IconTarget } from '@tabler/icons-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useAuth } from '@/contexts/AuthContext';
 import { EditorPanel } from '@/components/workspace/EditorPanel';
 import { DescriptionMarkdown } from '@/components/common/DescriptionMarkdown';
 import { competitionService } from '@/services/competition.service';
+import { queryKeys } from '@/services/query-keys';
 import { getApiErrorMessage } from '@/utils/api-error';
 import type { IncidentReport, PublicIncident, QueryOutput, RepairFeedback } from '@/types/competition.types';
 import { ErrorNotice, ResultTable } from './CompetitionUI';
@@ -13,6 +17,8 @@ import styles from './Competition.module.css';
 
 export function CompetitionWorkspace({ competitionId, sessionId, itemKey, incident }: { competitionId: number; sessionId: number; itemKey: string; incident: PublicIncident }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
+  const { user } = useAuth();
   const simple = incident.report_style === 'verdict';
   const primary = incident.components[0];
   const initial: IncidentReport = { verdict: '', investigation_sql: simple ? primary.query : '', component_id: simple ? primary.id : '', evidence: '', diagnosis: '', repair_sql: simple ? primary.query : '', explanation: '', run_id: null, ...incident.draft.report };
@@ -54,6 +60,9 @@ export function CompetitionWorkspace({ competitionId, sessionId, itemKey, incide
       try {
         const result = await competitionService.save(sessionId, itemKey, revision.current, snapshot);
         revision.current = result.revision; saved.current = serialized;
+        queryClient.setQueryData<PublicIncident>(queryKeys.competitionItem(sessionId, itemKey, user?.id ?? 0), current => current ? {
+          ...current, draft: { ...current.draft, revision: result.revision, report: result.report },
+        } : current);
         setSaveStatus(JSON.stringify(reportRef.current) === serialized ? 'Saved' : 'Unsaved changes');
       } catch (err) {
         if ((err as { response?: { status?: number } }).response?.status === 409) conflict.current = true;
@@ -62,6 +71,15 @@ export function CompetitionWorkspace({ competitionId, sessionId, itemKey, incide
     });
     queue.current = next;
     return next;
+  }
+
+  function leaveMission(event: MouseEvent<HTMLAnchorElement>) {
+    if (busy) { event.preventDefault(); return; }
+    if (JSON.stringify(reportRef.current) !== saved.current) {
+      event.preventDefault();
+      const href = event.currentTarget.getAttribute('href')!;
+      void save().then(() => router.push(href)).catch(() => {});
+    }
   }
 
   useEffect(() => {
@@ -107,14 +125,20 @@ export function CompetitionWorkspace({ competitionId, sessionId, itemKey, incide
         requestKey.current ??= crypto.randomUUID();
         const result = await competitionService.submit(sessionId, itemKey, revision.current, requestKey.current);
         if (result.feedback) { setFeedback(result.feedback); setCheckedSQL(`${reportRef.current.component_id}:${reportRef.current.repair_sql}`); }
-        setNotice(result.status === 'judge_error' ? 'Your activity report is submitted and retained for participation. Judging hit a technical problem; submit again to retry the same saved report.' : result.submitted ? 'Answer submitted. Return to the overview to view your progress.' : 'Your report is retained. Retry this submission if judging has not finished.');
+        setNotice(result.status === 'judge_error' ? 'Your activity report is submitted and retained for participation. Judging hit a technical problem; submit again to retry the same saved report.' : result.submitted ? 'Answer submitted. Open Dashboard to view your progress or Missions to continue.' : 'Your report is retained. Retry this submission if judging has not finished.');
       }
     } catch (err) { setError(getApiErrorMessage(err)); }
     finally { setBusy(''); }
   }
 
   return <>
-    <div className={styles.between}><Link href={`/student/competitions/${competitionId}`} onClick={e => { if (busy) { e.preventDefault(); return; } if (JSON.stringify(reportRef.current) !== saved.current) { e.preventDefault(); void save().then(() => router.push(`/student/competitions/${competitionId}`)).catch(() => {}); } }}>← Competition overview</Link><span className={styles.muted} role="status">{saveStatus}</span></div>
+    <div className={styles.between}>
+      <nav className={styles.sectionTabs} aria-label="Competition sections">
+        <Link className={styles.sectionTab} href={`/student/competitions/${competitionId}?tab=dashboard`} onClick={leaveMission} aria-disabled={!!busy}><IconLayoutDashboard size={18} aria-hidden="true" />Dashboard</Link>
+        <Link className={styles.sectionTab} href={`/student/competitions/${competitionId}?tab=missions`} onClick={leaveMission} aria-current="page" aria-disabled={!!busy}><IconTarget size={18} aria-hidden="true" />Missions</Link>
+      </nav>
+      <span className={styles.muted} role="status">{saveStatus}</span>
+    </div>
     <div className={styles.hero} style={{ marginTop: 18 }}><span className={styles.eyebrow}>Rescue mission · {incident.difficulty} · {incident.points} points</span><h1>{incident.title}</h1><DescriptionMarkdown content={incident.complaint} fontSize={16} /></div>
     {readOnly && <div className={styles.notice}>This report is available for review. The participation window is closed for editing.</div>}
     <ErrorNotice message={error} />

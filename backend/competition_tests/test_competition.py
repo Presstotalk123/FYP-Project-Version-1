@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
 import pytest
-from sqlalchemy import create_engine, event, func, inspect, select
+from sqlalchemy import create_engine, event, func, inspect, select, text
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.schema import CreateTable, DropTable
 
@@ -13,7 +13,7 @@ from app.config import settings
 from app.core.competition_comparator import matches
 from app.core.competition_executor import execute, fixture_path
 from app.database import Base
-from app.models.competition import Competition, CompetitionDraft, CompetitionIncidentVersion, CompetitionParticipation, CompetitionReward, CompetitionSubmission, CompetitionSurvey
+from app.models.competition import Competition, CompetitionDraft, CompetitionIncident, CompetitionIncidentVersion, CompetitionParticipation, CompetitionReward, CompetitionSubmission, CompetitionSurvey
 from app.models.user import User
 from app.services.incident_authoring import adaptation, mutate, normalise_source, validate_document
 from conftest import document
@@ -193,12 +193,16 @@ def test_source_adapter_idempotence_and_quarantine(environment):
     assert bad.status_code == 200 and not bad.json()[0]["eligible"]
     snap, _ = normalise_source(raw)
     adapted = adaptation(snap, "left_to_inner", "A person disappeared from the directory.", "All people must be visible, with NULL for missing addresses.")
-    assert not validate_document(adapted)["valid"]  # Duplicate placeholder fixtures and unconfirmed oracle.
+    assert not validate_document(adapted)["valid"]  # Duplicate placeholder fixtures.
 
 
 def test_validation_rejects_wrong_oracle_runtime_fault_and_equivalent_mutant(environment):
     valid = document()
     assert validate_document(valid)["valid"]
+    manual = copy.deepcopy(valid); manual["fault_template"] = "manual:v1"
+    assert validate_document(manual)["valid"]
+    manual["components"][0]["query"] = manual["components"][0]["reference_query"]
+    assert not validate_document(manual)["valid"]
     wrong = copy.deepcopy(valid); wrong["scenarios"][0]["approved_outputs"]["directory"]["rows"] = []
     assert not validate_document(wrong)["valid"]
     bad = copy.deepcopy(valid); bad["components"][0]["query"] = "SELECT missing FROM nowhere"
@@ -298,7 +302,7 @@ def test_concurrent_postgresql_workers_create_competition_tables(environment):
     assert expected <= set(inspect(engine).get_table_names())
 
 
-def test_source_permission_and_review_confirmation_enable_approval(environment):
+def test_source_permission_allows_approval_without_output_review(environment):
     client, session, identity, engine = environment
     doc = document("Approval")
     raw = {"id": "approval-source", "title": "Approval exercise", "schema_sql": doc["schema_sql"],
@@ -310,11 +314,7 @@ def test_source_permission_and_review_confirmation_enable_approval(environment):
     incident = client.post("/api/v1/admin/competition-incidents", json={"document": doc, "source_id": source_id}).json()
     incident_id = incident["id"]
     checked = client.post(f"/api/v1/admin/competition-incidents/{incident_id}/validate")
-    assert not checked.json()["valid"] and "review checkbox" in checked.json()["errors"][0]
-    doc["oracle_confirmed"] = True  # The UI review checkbox supplies this field.
-    saved = client.put(f"/api/v1/admin/competition-incidents/{incident_id}", json={"document": doc, "source_id": source_id, "revision": incident["revision"]})
-    assert saved.status_code == 200
-    assert client.post(f"/api/v1/admin/competition-incidents/{incident_id}/validate").json()["valid"]
+    assert checked.json()["valid"], checked.text
     assert client.post(f"/api/v1/admin/competition-incidents/{incident_id}/approve").status_code == 400
     permission = client.post(f"/api/v1/admin/competition-sources/{source_id}/authorise")
     assert permission.status_code == 200 and permission.json()["authorised"]
@@ -325,15 +325,16 @@ def test_source_permission_and_review_confirmation_enable_approval(environment):
     assert client.post(f"/api/v1/admin/competition-incidents/{incident_id}/approve").json()["version_id"] == version
     assert version in {row["id"] for row in client.get("/api/v1/admin/competition-incident-versions").json()}
     reopened = client.get(f"/api/v1/admin/competition-incidents/{incident_id}").json()
-    assert reopened["document"]["oracle_confirmed"] and reopened["status"] == "approved"
+    assert not reopened["document"]["oracle_confirmed"] and reopened["status"] == "approved"
     assert "/api/v1/admin/competitions/pilot" not in client.app.openapi()["paths"]
 
 
-def test_bank_question_can_be_snapshotted_and_adapted_without_changing_original(environment):
+@pytest.mark.parametrize("reference_component", ["directory", "summary"])
+def test_bank_question_can_be_snapshotted_and_adapted_without_changing_original(environment, reference_component):
     client, session, identity, engine = environment
     from app.models.question import Question, Difficulty
     doc = document("Bank")
-    reference = doc["components"][0]["reference_query"]
+    reference = next(component["reference_query"] for component in doc["components"] if component["id"] == reference_component)
     question = Question(title="Existing bank exercise", description=doc["business_rules"], difficulty=Difficulty.MEDIUM,
                         schema_sql=doc["schema_sql"], sample_data_sql=doc["scenarios"][0]["seed_sql"],
                         correct_answer_query=reference, correct_answer_hash="bank-test", db_file_path="unused-bank-test.db", created_by=1)
@@ -346,13 +347,45 @@ def test_bank_question_can_be_snapshotted_and_adapted_without_changing_original(
     assert client.post(f"/api/v1/admin/competition-sources/from-question/{question_id}").json()["id"] == source_id
     assert client.post(f"/api/v1/admin/competition-sources/{source_id}/authorise").json()["authorised"]
     adapted = client.post(f"/api/v1/admin/competition-sources/{source_id}/adapt", json={
-        "template": "left_to_inner", "complaint": doc["complaint"], "business_rules": doc["business_rules"]})
+        "complaint": doc["complaint"], "business_rules": doc["business_rules"]})
     assert adapted.status_code == 200, adapted.text
     result = client.get(f"/api/v1/admin/competition-incidents/{adapted.json()['id']}").json()
     assert result["source_id"] == source_id and not result["document"]["oracle_confirmed"]
-    assert "INNER JOIN" in result["document"]["components"][0]["query"]
+    assert result["document"]["fault_template"] == "manual:v1"
+    assert all(component["query"] == component["reference_query"] for component in result["document"]["components"])
     session.expire_all()
     assert session.get(Question, question_id).correct_answer_query == reference
+
+
+@pytest.mark.parametrize("template, reference", [
+    ("left_to_inner", "SELECT p.id, a.city FROM Person p LEFT JOIN Address a ON p.id=a.person_id"),
+    ("remove_distinct", "SELECT DISTINCT name FROM Person"),
+    ("invert_exists", "SELECT id FROM Person WHERE NOT EXISTS (SELECT 1 FROM Address WHERE person_id=Person.id)"),
+    ("count_all", "SELECT COUNT(name) AS names FROM Person"),
+])
+def test_optional_fault_templates_generate_executable_faults_and_require_staff(environment, template, reference):
+    client, session, identity, engine = environment
+    response = client.post("/api/v1/admin/competition-faults/generate", json={"template": template, "reference_query": reference})
+    assert response.status_code == 200, response.text
+    generated = response.json()
+    assert generated["fault_template"] == template + ":v1"
+    assert len(generated["fault_cause"]) >= 10
+    schema = "CREATE TABLE Person(id INTEGER, name TEXT); CREATE TABLE Address(person_id INTEGER, city TEXT);"
+    seed = "INSERT INTO Person VALUES (1,'A'),(2,'A'),(3,NULL); INSERT INTO Address VALUES (1,'East');"
+    expected = execute(schema, seed, reference)
+    actual = execute(schema, seed, generated["query"])
+    assert expected["success"] and actual["success"]
+    assert not matches(actual, expected)
+    identity["id"] = 2
+    assert client.post("/api/v1/admin/competition-faults/generate", json={"template": template, "reference_query": reference}).status_code == 403
+
+
+def test_optional_fault_generation_rejects_incompatible_templates(environment):
+    client, session, identity, engine = environment
+    response = client.post("/api/v1/admin/competition-faults/generate", json={"template": "left_to_inner", "reference_query": "SELECT 1 AS value"})
+    assert response.status_code == 400
+    assert "requires a LEFT JOIN" in response.json()["detail"]
+    assert client.post("/api/v1/admin/competition-faults/generate", json={"template": "unknown", "reference_query": "SELECT 1"}).status_code == 422
 
 
 def test_execution_lease_blocks_competing_requests(published):
@@ -434,3 +467,160 @@ def test_window_offsets_are_normalised_and_serialised_as_utc(published):
     metadata = client.get(f'/api/v1/competitions/{comp_id}').json()
     assert metadata['closes_at'].startswith('2030-01-02T11:00:00')
     assert not metadata['open']
+
+
+def test_unpublish_and_republish_preserve_frozen_content_and_student_work(published):
+    client, session, identity, comp_id, part = published
+    submitted, _ = report(client, part, "gameplay:0", correct=True)
+    identity["id"] = 1
+    before = client.get(f"/api/v1/admin/competitions/{comp_id}").json()
+    hidden = client.post(f"/api/v1/admin/competitions/{comp_id}/unpublish")
+    assert hidden.status_code == 200 and not hidden.json()["published"]
+    assert hidden.json()["content_hash"] == before["content_hash"]
+    assert hidden.json()["config"] == before["config"]
+    changed = {k: before[k] for k in ("title", "description", "topic", "config", "opens_at", "closes_at")}
+    changed["title"] = "Changed after publication"
+    assert client.put(f"/api/v1/admin/competitions/{comp_id}", json=changed).status_code == 400
+    assert client.get(f"/api/v1/admin/competitions/{comp_id}/participants").json()[0]["points"] == 10
+    identity["id"] = 2
+    assert client.get("/api/v1/competitions").json() == []
+    assert client.get(f"/api/v1/competitions/{comp_id}").status_code == 404
+    assert client.get(f"/api/v1/competition-sessions/{part}/items/gameplay:0").status_code == 404
+    identity["id"] = 1
+    restored = client.post(f"/api/v1/admin/competitions/{comp_id}/publish")
+    assert restored.status_code == 200 and restored.json()["published"]
+    assert restored.json()["content_hash"] == before["content_hash"]
+    identity["id"] = 2
+    assert client.post(f"/api/v1/competitions/{comp_id}/join").json()["participation_id"] == part
+    assert client.get(f"/api/v1/competitions/{comp_id}").json()["participation"]["points"] == 10
+    assert client.get(f"/api/v1/competition-sessions/{part}/items/gameplay:0").json()["draft"]["submitted"]
+    session.expire_all()
+    assert session.get(CompetitionSubmission, submitted["id"]).result["restored"]
+
+
+def test_unapprove_retires_versions_without_changing_running_competitions(published):
+    client, session, identity, comp_id, part = published
+    identity["id"] = 1
+    version = session.query(CompetitionIncidentVersion).order_by(CompetitionIncidentVersion.id).first()
+    base = f"/api/v1/admin/competition-incidents/{version.incident_id}"
+    before = client.get(base).json()
+    response = client.post(base + "/unapprove")
+    assert response.status_code == 200 and response.json()["status"] == "draft"
+    assert response.json()["revision"] > before["revision"]
+    assert version.id not in {v["id"] for v in client.get("/api/v1/admin/competition-incident-versions").json()}
+    assert client.post(base + "/validate").json()["valid"]
+    assert version.id not in {v["id"] for v in client.get("/api/v1/admin/competition-incident-versions").json()}
+    assert version.id in {v["id"] for v in client.get("/api/v1/admin/competition-incident-versions?include_retired=true").json()}
+    draft = client.post("/api/v1/admin/competitions", json={"title": "Retired selection", "description": "", "topic": "joins", "config": {"missions": [version.id]}})
+    assert draft.status_code == 200
+    assert client.post(f"/api/v1/admin/competitions/{draft.json()['id']}/publish").status_code == 400
+    identity["id"] = 2
+    assert client.get(f"/api/v1/competition-sessions/{part}/items/gameplay:0").status_code == 200
+    identity["id"] = 1
+    # Existing frozen competitions can be hidden and republished with their snapshots.
+    assert client.post(f"/api/v1/admin/competitions/{comp_id}/unpublish").status_code == 200
+    assert client.post(f"/api/v1/admin/competitions/{comp_id}/publish").status_code == 200
+    reapproved = client.post(base + "/approve")
+    assert reapproved.status_code == 200 and reapproved.json()["version_id"] == version.id
+    assert version.id in {v["id"] for v in client.get("/api/v1/admin/competition-incident-versions").json()}
+    assert client.post(f"/api/v1/admin/competitions/{draft.json()['id']}/publish").status_code == 200
+
+
+def test_deleted_incident_preserves_live_snapshots_and_submissions(published):
+    client, session, identity, comp_id, part = published
+    submitted, _ = report(client, part, "gameplay:0", correct=True)
+    identity["id"] = 1
+    version = session.query(CompetitionIncidentVersion).order_by(CompetitionIncidentVersion.id).first()
+    base = f"/api/v1/admin/competition-incidents/{version.incident_id}"
+    before = client.get(base).json()
+    assert client.delete(base).json() == {"deleted": True}
+    assert version.incident_id not in {r["id"] for r in client.get("/api/v1/admin/competition-incidents").json()}
+    assert version.id not in {r["id"] for r in client.get("/api/v1/admin/competition-incident-versions").json()}
+    assert client.get(base).status_code == 404
+    assert client.put(base, json={"document": before["document"], "revision": before["revision"]}).status_code == 404
+    for action in ("validate", "approve", "unapprove"):
+        assert client.post(base + "/" + action).status_code == 404
+    assert client.get(base + "/preview").status_code == 404
+    assert client.get(f"/api/v1/admin/competition-incident-versions/{version.id}").json()["document"] == version.document
+    draft = client.post("/api/v1/admin/competitions", json={"title": "Deleted selection", "description": "", "topic": "joins", "config": {"missions": [version.id]}})
+    assert draft.status_code == 200
+    assert client.post(f"/api/v1/admin/competitions/{draft.json()['id']}/publish").status_code == 400
+    identity["id"] = 2
+    assert client.get(f"/api/v1/competition-sessions/{part}/items/gameplay:0").status_code == 200
+    assert client.get(f"/api/v1/competitions/{comp_id}").json()["participation"]["points"] == 10
+    session.expire_all()
+    assert session.get(CompetitionIncident, version.incident_id).is_deleted
+    assert session.get(CompetitionSubmission, submitted["id"]).incident_version_id == version.id
+
+
+@pytest.mark.parametrize("resource", ["competition-incidents", "competitions"])
+def test_staff_can_delete_drafts(environment, resource):
+    client, session, identity, engine = environment
+    incident = client.post("/api/v1/admin/competition-incidents", json={"document": document()}).json()
+    if resource == "competition-incidents":
+        row_id = incident["id"]
+    else:
+        assert client.post(f"/api/v1/admin/competition-incidents/{incident['id']}/validate").json()["valid"]
+        version = client.post(f"/api/v1/admin/competition-incidents/{incident['id']}/approve").json()["version_id"]
+        created = client.post("/api/v1/admin/competitions", json={"title": "Draft for deletion", "description": "", "topic": "joins", "config": {"missions": [version]}})
+        assert created.status_code == 200
+        row_id = created.json()["id"]
+    assert client.delete(f"/api/v1/admin/{resource}/{row_id}").status_code == 200
+    assert row_id not in {r["id"] for r in client.get(f"/api/v1/admin/{resource}").json()}
+    assert client.get(f"/api/v1/admin/{resource}/{row_id}").status_code == 404
+
+
+def test_delete_published_competition_hides_access_and_retains_history(published):
+    client, session, identity, comp_id, part = published
+    submitted, _ = report(client, part, "gameplay:0", correct=True)
+    identity["id"] = 1
+    base = f"/api/v1/admin/competitions/{comp_id}"
+    assert client.delete(base).json() == {"deleted": True}
+    assert comp_id not in {r["id"] for r in client.get("/api/v1/admin/competitions").json()}
+    for suffix in ("", "/participants", "/submissions", "/exports/outcomes"):
+        assert client.get(base + suffix).status_code == 404
+    for action in ("publish", "unpublish"):
+        assert client.post(base + "/" + action).status_code == 404
+    assert client.put(base + "/window", json={"opens_at": None, "closes_at": None}).status_code == 404
+    assert len(client.get("/api/v1/admin/competition-incident-versions").json()) == 3
+    identity["id"] = 2
+    assert client.get("/api/v1/competitions").json() == []
+    assert client.get(f"/api/v1/competitions/{comp_id}").status_code == 404
+    assert client.get(f"/api/v1/competition-sessions/{part}/items/gameplay:0").status_code == 404
+    session.expire_all()
+    assert session.get(Competition, comp_id).is_deleted
+    assert session.get(CompetitionParticipation, part)
+    assert session.get(CompetitionSubmission, submitted["id"])
+    assert session.query(CompetitionReward).filter_by(participation_id=part).one().xp == 10
+
+
+@pytest.mark.parametrize("method,path", [
+    ("post", "/competition-incidents/1/unapprove"),
+    ("delete", "/competition-incidents/1"),
+    ("post", "/competitions/1/unpublish"),
+    ("delete", "/competitions/1"),
+])
+def test_management_actions_require_staff_and_check_missing_items(environment, method, path):
+    client, session, identity, engine = environment
+    assert getattr(client, method)("/api/v1/admin" + path).status_code == 404
+    identity["id"] = 2
+    assert getattr(client, method)("/api/v1/admin" + path).status_code == 403
+
+
+def test_management_column_upgrade_preserves_existing_records(published):
+    client, session, identity, comp_id, part = published
+    from run_competition_migration import migrate
+    engine = session.get_bind()
+    content_hash = session.get(Competition, comp_id).content_hash
+    session.rollback()
+    with engine.begin() as conn:
+        for table, column in (("competitions", "is_deleted"), ("competition_incidents", "is_deleted"), ("competition_incident_versions", "is_approved")):
+            conn.execute(text(f"ALTER TABLE {table} DROP COLUMN {column}"))
+    migrate(engine)
+    migrate(engine)
+    session.expire_all()
+    assert session.get(Competition, comp_id).content_hash == content_hash
+    assert session.get(Competition, comp_id).is_deleted == 0
+    assert session.get(CompetitionParticipation, part)
+    assert all(v.is_approved == 1 for v in session.query(CompetitionIncidentVersion))
+    assert all(i.is_deleted == 0 for i in session.query(CompetitionIncident))

@@ -59,7 +59,7 @@ def within_window(competition):
 
 def get_competition(db, competition_id, user, *, mutate=False):
     comp = db.get(Competition, competition_id)
-    if not comp or not comp.published:
+    if not comp or comp.is_deleted or not comp.published:
         fail("Competition not found.", 404)
     groups = comp.config.get("class_groups", [])
     if user.role == UserRole.STUDENT and groups and (user.class_group or "").strip() not in groups:

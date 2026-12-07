@@ -155,8 +155,13 @@ class SurveyRequest(StrictModel):
     feedback: str = Field(default="", max_length=3000)
 
 
+class FaultGenerationRequest(StrictModel):
+    template: Literal["left_to_inner", "remove_distinct", "invert_exists", "count_all"]
+    reference_query: str = Field(min_length=1, max_length=20000)
+
+
 class AdaptRequest(StrictModel):
-    template: Literal["left_to_inner", "remove_distinct", "invert_exists", "count_all"] = "left_to_inner"
+    template: Literal["left_to_inner", "remove_distinct", "invert_exists", "count_all"] | None = None
     complaint: str = Field(min_length=15, max_length=3000)
     business_rules: str = Field(min_length=15, max_length=5000)
 

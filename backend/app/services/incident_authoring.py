@@ -14,7 +14,7 @@ from app.core.competition_comparator import matches
 from app.schemas.competition import IncidentDocument
 
 PARSER_VERSION = f"rescue-1/sqlglot-{sqlglot.__version__}"
-APPROVED_TEMPLATES = {name + ":v1" for name in ("left_to_inner", "remove_distinct", "invert_exists", "count_all", "wrong_join_key", "reverse_comparison", "left_join_where")}
+APPROVED_TEMPLATES = {name + ":v1" for name in ("manual", "left_to_inner", "remove_distinct", "invert_exists", "count_all", "wrong_join_key", "reverse_comparison", "left_join_where")}
 
 
 def normalise_source(raw: dict) -> tuple[dict, list[str]]:
@@ -131,10 +131,21 @@ def mutate(reference: str, template: str) -> str:
     return node.sql(dialect="sqlite")
 
 
-def adaptation(snapshot: dict, template: str, complaint: str, business_rules: str) -> dict:
+def generate_fault(reference: str, template: str) -> dict:
+    query = mutate(reference, template)
+    causes = {
+        "left_to_inner": "An INNER JOIN replaces a LEFT JOIN, dropping rows without a matching record that the reference query preserves.",
+        "remove_distinct": "Removing DISTINCT allows duplicate result rows that the reference query eliminates.",
+        "invert_exists": "The existence test is reversed, changing whether matching or unmatched records are included.",
+        "count_all": "COUNT(*) counts every row, including rows where the reference query's counted column is NULL. COUNT(column) excludes those NULL values.",
+    }
+    return {"query": query, "fault_template": template + ":v1", "fault_cause": causes[template]}
+
+
+def adaptation(snapshot: dict, template: str | None, complaint: str, business_rules: str) -> dict:
     if not snapshot.get("eligible"):
         raise ValueError("Repair the source diagnostics before adapting it.")
-    faulty = mutate(snapshot["reference_query"], template)
+    faulty = mutate(snapshot["reference_query"], template) if template else snapshot["reference_query"]
     tables = snapshot["declared_tables"]
     if not tables:
         raise ValueError("No source table was identified.")
@@ -154,7 +165,7 @@ def adaptation(snapshot: dict, template: str, complaint: str, business_rules: st
     scenarios = [{"id": name, "label": label, "visible": i == 0, "seed_sql": snapshot["seed_sql"], "approved_outputs": outputs}
                  for i, (name, label) in enumerate((("visible", "Source example"), ("witness", "Author a distinct defect witness"), ("edge", "Author a distinct boundary case")))]
     return {"title": snapshot["title"], "topic": "joins", "difficulty": "easy", "complaint": complaint, "business_rules": business_rules,
-            "schema_sql": snapshot["schema_sql"], "components": components, "culprit_component": "report", "fault_template": template + ":v1",
+            "schema_sql": snapshot["schema_sql"], "components": components, "culprit_component": "report", "fault_template": template + ":v1" if template else "manual:v1",
             "fault_cause": "Instructor: describe the semantic cause and required witness before approval.",
             "checkpoints": ["Compare the primary table records with the affected report.", "Inspect how unmatched or duplicate records are handled."],
             "scenarios": scenarios, "oracle_confirmed": False, "alternative_repairs": []}
@@ -167,8 +178,6 @@ def validate_document(value: dict) -> dict:
         errors.append("Choose a registered, approved semantic fault template.")
     if any("Instructor:" in text for text in (document.complaint, document.business_rules, document.fault_cause)):
         errors.append("Replace the instructor authoring placeholders before validation.")
-    if not document.oracle_confirmed:
-        errors.append("Confirm that you have reviewed the expected outputs and business rules using the review checkbox.")
     if len({digest(s.seed_sql) for s in document.scenarios}) != len(document.scenarios):
         errors.append("Scenario seeds must be distinct; replace adaptation placeholders.")
     if not any(not s.visible for s in document.scenarios):

@@ -50,18 +50,12 @@ The token endpoint exists only in this loopback demo server. Other application s
 1. Install backend requirements and run `python run_competition_migration.py` from `backend/` against the intended existing metadata database. This adds the 13 Competition tables without resetting application data. Local SQLite app startup also creates missing tables. **Do not run the legacy `create_tables.py` for an upgrade; it contains destructive reset logic.**
 2. Configure a private persistent `COMPETITION_DB_PATH`, accessible to all serving workers. Back up the metadata database and preserve fixture storage. Metadata also stores schema/seed manifests to rebuild missing fixture files.
 3. Use the full application's normal API URL, CORS and SSO configuration. Sign in as staff/admin and open **Competition**. Staff authoring works while `COMPETITIONS_ENABLED=False`.
-4. Open **Question sources → Create an incident**. Choose **Question bank**, select an existing exercise and fault template, enter the complaint/requirements, confirm source permission and click **Create incident draft**. The application imports a source copy and adds the fault automatically. For file-based exercises, use the optional JSON upload and select **Uploaded or previously imported sources**. To author your own exercise, choose **Create from scratch** and click **Create incident draft** to open an editable example; define the schema, faulty/reference SQL, datasets and expected outputs in the editor. **Incident library** is for viewing, editing, validating and approving created incidents; all creation starts under Question sources. The former Prepare starter drafts button and API have been removed; existing incidents are preserved.
-5. Review source permission, complaints, business rules, difficulty, SQL and explicit expected outputs. Use the **I have reviewed the expected outputs and business rules** checkbox; no JSON review flag needs editing. Source permission loads from the saved source and can be saved separately or as part of approval. **Approve immutable version** saves changes, validates all scenarios and approves only if all checks pass. Progress/errors appear beside the action. Editing the definition clears the review checkbox. Automatically adapted sources start with duplicate scenario placeholders: replace those with distinct witness/boundary records before approval.
+4. Choose **Prepare starter drafts**. This idempotently prepares six bank adaptations (175, 183, 181, 1378, 1581, 1068) plus the two slide examples. It never approves or publishes them. Alternatively import a Question or extracted JSON under **Question sources**.
+5. Review source permission, complaints, business rules, difficulty, SQL and explicit expected outputs. Confirm the oracle, validate all scenarios and approve an immutable version. Automatically adapted sources start with duplicate scenario placeholders: replace those with distinct witness/boundary records before validation.
 6. Assemble approved incidents into a topic competition. Any mix of difficulties is allowed, including Easy/Medium only. Select the class groups, participation window, answer points and leaderboard tie rule. Publication rejects reused incident identities/schemas and freezes content/scoring.
 7. Publish, set `COMPETITIONS_ENABLED=True` and restart the backend. The authenticated capability endpoint makes the student Competition tab visible without a frontend build flag.
 
 Published definitions remain frozen; source/draft edits do not alter running competitions. Update the access window to reopen retained work. Existing databases retain legacy test columns and records without deletion, but those tests are no longer accessible or required. Historical point values for existing published missions remain frozen.
-
-## Approval and source handling
-
-The working definition JSON omits the internal `oracle_confirmed` field. The expected-output review checkbox records it automatically when saving, previewing, validating or approving. Saved confirmation and source authorisation are restored after refresh. An unchecked review or source-permission checkbox gives an actionable message when approval is attempted; the button is no longer silently disabled for these prerequisites. Successful approval invalidates incident/version caches and links to the competition builder. **Refresh incidents** also reloads the selection list, including versions approved in another browser tab.
-
-Source copying and fault adaptation remain separate backend operations to preserve the original question and record provenance. The admin performs them in one form/action for bank questions. Uploaded sources use the same fault/complaint controls. Source diagnostics remain available for exercises that cannot be parsed or do not support the selected fault.
 
 ## Student flow and scoring
 
@@ -98,7 +92,7 @@ python scripts/prepare_competition_sources.py ../leetcode_questions.json --dry-r
 python scripts/prepare_competition_sources.py ../leetcode_questions.json --authorised --api http://localhost:8000/api/v1
 ```
 
-Writes require a real staff token in `AKELA_ADMIN_TOKEN` and run in idempotent batches. The default API URL is local. From the repository root, `backend/scripts/build_competition_pilot.py` rebuilds bank drafts, and `backend/scripts/build_competition_slides.py` rebuilds the presentation manifest with explicit expected rows. These are offline development utilities; they do not add a starter-draft action to the admin interface or approve generated content.
+Writes require a real staff token in `AKELA_ADMIN_TOKEN` and run in idempotent batches. The default API URL is local. From the repository root, `backend/scripts/build_competition_pilot.py` rebuilds bank drafts, and `backend/scripts/build_competition_slides.py` rebuilds the presentation manifest with explicit expected rows. Neither approves generated content.
 
 ## Verification
 
@@ -163,7 +157,7 @@ npm.cmd run dev -- --hostname 127.0.0.1 --port 3017
 
 ### To login as test admin
 
-1. Return to http://127.0.0.1:3017/login.
+1. Return to http://127.0.0.1:3017/login
 2. Right click page, select inspect, select console, paste this into console:
    {
    const response = await fetch(

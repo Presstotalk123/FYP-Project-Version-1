@@ -5,8 +5,8 @@ from typing import Optional
 class Settings(BaseSettings):
     """Application settings loaded from environment variables"""
 
-    # Database Rescue ships dark; staff can prepare content before cohort rollout.
-    COMPETITIONS_ENABLED: bool = False
+    # Database Rescue is enabled by default; an environment override can disable it.
+    COMPETITIONS_ENABLED: bool = True
     COMPETITION_DB_PATH: str = "./competition_databases/"
     COMPETITION_SQL_MAX_CHARS: int = 20000
     COMPETITION_QUERY_SECONDS: float = 5.0

@@ -193,7 +193,7 @@ def test_source_adapter_idempotence_and_quarantine(environment):
     assert bad.status_code == 200 and not bad.json()[0]["eligible"]
     snap, _ = normalise_source(raw)
     adapted = adaptation(snap, "left_to_inner", "A person disappeared from the directory.", "All people must be visible, with NULL for missing addresses.")
-    assert not validate_document(adapted)["valid"]  # Duplicate placeholder fixtures and unconfirmed oracle.
+    assert not validate_document(adapted)["valid"]  # Duplicate placeholder fixtures.
 
 
 def test_validation_rejects_wrong_oracle_runtime_fault_and_equivalent_mutant(environment):
@@ -298,7 +298,7 @@ def test_concurrent_postgresql_workers_create_competition_tables(environment):
     assert expected <= set(inspect(engine).get_table_names())
 
 
-def test_source_permission_and_review_confirmation_enable_approval(environment):
+def test_source_permission_allows_approval_without_output_review(environment):
     client, session, identity, engine = environment
     doc = document("Approval")
     raw = {"id": "approval-source", "title": "Approval exercise", "schema_sql": doc["schema_sql"],
@@ -310,11 +310,7 @@ def test_source_permission_and_review_confirmation_enable_approval(environment):
     incident = client.post("/api/v1/admin/competition-incidents", json={"document": doc, "source_id": source_id}).json()
     incident_id = incident["id"]
     checked = client.post(f"/api/v1/admin/competition-incidents/{incident_id}/validate")
-    assert not checked.json()["valid"] and "review checkbox" in checked.json()["errors"][0]
-    doc["oracle_confirmed"] = True  # The UI review checkbox supplies this field.
-    saved = client.put(f"/api/v1/admin/competition-incidents/{incident_id}", json={"document": doc, "source_id": source_id, "revision": incident["revision"]})
-    assert saved.status_code == 200
-    assert client.post(f"/api/v1/admin/competition-incidents/{incident_id}/validate").json()["valid"]
+    assert checked.json()["valid"], checked.text
     assert client.post(f"/api/v1/admin/competition-incidents/{incident_id}/approve").status_code == 400
     permission = client.post(f"/api/v1/admin/competition-sources/{source_id}/authorise")
     assert permission.status_code == 200 and permission.json()["authorised"]
@@ -325,7 +321,7 @@ def test_source_permission_and_review_confirmation_enable_approval(environment):
     assert client.post(f"/api/v1/admin/competition-incidents/{incident_id}/approve").json()["version_id"] == version
     assert version in {row["id"] for row in client.get("/api/v1/admin/competition-incident-versions").json()}
     reopened = client.get(f"/api/v1/admin/competition-incidents/{incident_id}").json()
-    assert reopened["document"]["oracle_confirmed"] and reopened["status"] == "approved"
+    assert not reopened["document"]["oracle_confirmed"] and reopened["status"] == "approved"
     assert "/api/v1/admin/competitions/pilot" not in client.app.openapi()["paths"]
 
 

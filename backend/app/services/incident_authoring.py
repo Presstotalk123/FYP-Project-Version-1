@@ -167,8 +167,6 @@ def validate_document(value: dict) -> dict:
         errors.append("Choose a registered, approved semantic fault template.")
     if any("Instructor:" in text for text in (document.complaint, document.business_rules, document.fault_cause)):
         errors.append("Replace the instructor authoring placeholders before validation.")
-    if not document.oracle_confirmed:
-        errors.append("Confirm that you have reviewed the expected outputs and business rules using the review checkbox.")
     if len({digest(s.seed_sql) for s in document.scenarios}) != len(document.scenarios):
         errors.append("Scenario seeds must be distinct; replace adaptation placeholders.")
     if not any(not s.visible for s in document.scenarios):

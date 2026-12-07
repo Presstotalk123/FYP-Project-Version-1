@@ -35,4 +35,56 @@
 .component { margin: 12px 0; border-top: 1px solid var(--border); padding-top: 12px; }
 .component summary { cursor: pointer; font-weight: 650; }
 .button { cursor: pointer; }
+.competitionHero { margin-top: 18px; }
+.competitionHero .between { margin-top: 20px; }
+.sectionTabs { display: flex; gap: 6px; border-bottom: 1px solid var(--border); }
+.sectionTabs::before { display: none; }
+.sectionTab { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 14px 20px; border: 0; border-bottom: 3px solid transparent; border-radius: 8px 8px 0 0; background: transparent; color: var(--text-muted); font-size: 14px; font-weight: 700; cursor: pointer; text-decoration: none; }
+.sectionTab:hover { background: var(--surface-brand); color: #5b2e89; }
+.sectionTab[data-active], .sectionTab[aria-current="page"] { border-bottom-color: var(--brand-lilac); color: #5b2e89; background: var(--surface-brand); }
+.sectionTab:focus-visible, .textButton:focus-visible { outline: 2px solid var(--brand-lilac); outline-offset: 3px; }
+.statsGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 16px; }
+.statCard { display: flex; flex-direction: column; gap: 12px; }
+.statCard > .between { color: #6f4899; }
+.statCard .metric { font-size: 34px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.metricTotal { font-size: 16px; font-weight: 500; color: var(--text-muted); }
+.textButton { display: inline-flex; gap: 6px; align-items: center; align-self: flex-start; border: 0; padding: 0; background: transparent; font: inherit; font-size: 13px; color: #6f4899; text-align: left; cursor: pointer; }
+.textButton:hover { text-decoration: underline; }
+.progressPanel h2 { margin-top: 6px; }
+.progressPanel > button { margin-top: 20px; }
+.progressRow { display: flex; flex-direction: column; gap: 8px; margin-top: 18px; font-size: 13px; }
+.progressBar { display: block; appearance: none; width: 100%; height: 10px; border: 0; border-radius: 99px; overflow: hidden; background: var(--surface-muted); color: #8458b3; accent-color: #8458b3; }
+.progressBar::-webkit-progress-bar { background: var(--surface-muted); border-radius: 99px; }
+.progressBar::-webkit-progress-value { background: #8458b3; border-radius: 99px; }
+.progressBar::-moz-progress-bar { background: #8458b3; border-radius: 99px; }
+.restoredProgress { color: #218256; accent-color: #218256; }
+.restoredProgress::-webkit-progress-value { background: #218256; }
+.restoredProgress::-moz-progress-bar { background: #218256; }
+.inlineHeading { margin: 0 !important; }
+.badges { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 22px; }
+.earnedBadge { display: inline-flex; align-items: center; gap: 10px; border: 1px solid #d8c7ec; border-radius: 12px; padding: 16px; color: #5b2e89; background: var(--surface-brand); font-weight: 700; }
+.badgePlaceholder { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 24px 12px; margin-top: 16px; border: 1px dashed var(--border-strong); border-radius: 10px; text-align: center; color: #6f4899; }
+.yourRow { background: var(--surface-brand); font-weight: 650; }
+.missionSteps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); list-style: none; gap: 18px; padding: 18px 20px; background: var(--surface-brand); border: 1px solid var(--border); border-radius: 12px; }
+.missionSteps li { display: flex; flex-direction: column; gap: 5px; font-size: 13px; }
+.missionSteps li span { color: var(--text-muted); line-height: 1.6; }
+.missionToolbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 240px); gap: 18px; }
+.missionToolbar .field { margin: 0; }
+.missionCard { display: flex; flex-direction: column; gap: 16px; }
+.missionCard h3 { margin: 0; font-size: 18px; line-height: 1.45; overflow-wrap: anywhere; }
+.missionCard > a { align-self: flex-start; margin-top: auto; }
+.missionStatus { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-muted); }
+.missionStatus[data-restored="true"] { color: #17603a; }
+.missionCard [data-difficulty="easy"] { background: #effaf4; color: #17603a; }
+.missionCard [data-difficulty="medium"] { background: #fff7e8; color: #875b0d; }
+.missionCard [data-difficulty="hard"] { background: #fff0ee; color: #9f2525; }
+.srOnly { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+@media (max-width: 600px) {
+  .missionSteps, .missionToolbar { grid-template-columns: 1fr; }
+  .sectionTab { flex: 1; padding: 13px 16px; }
+  .sectionTabs { flex: 1; }
+  .statsGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .statCard { padding: 14px; }
+  .statCard .metric { font-size: 28px; }
+}
 @media (max-width: 950px) { .workspace { grid-template-columns: 1fr; } .page { padding: 14px; } .hero { padding: 20px; } }

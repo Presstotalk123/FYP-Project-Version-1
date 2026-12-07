@@ -152,10 +152,9 @@ def test_leaderboard_uses_points_then_successful_submission_time(published):
     assert board[0]["points"] == 10 and board[0]["elapsed_seconds"] == 30
 
 
-def test_presentation_outputs_are_reviewed_not_generated_from_faulty_sql(environment):
+def test_presentation_outputs_validate_without_manual_review(environment):
     docs = json.loads((Path(__file__).resolve().parents[1] / "app/data/database_rescue_slides.json").read_text(encoding="utf-8"))
     for entry in docs:
         doc = entry["document"]
-        assert not validate_document(doc)["valid"]  # Normal authoring still requires confirmation.
-        doc["oracle_confirmed"] = True
+        assert not doc["oracle_confirmed"]
         assert validate_document(doc)["valid"]

@@ -40,7 +40,7 @@ def capabilities(_user: User = Depends(get_current_user)):
 
 @student.get("/competitions")
 def list_competitions(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    rows = db.query(Competition).filter_by(published=1).order_by(Competition.id.desc()).all()
+    rows = db.query(Competition).filter_by(published=1, is_deleted=0).order_by(Competition.id.desc()).all()
     result = []
     for comp in rows:
         if comp.config.get("class_groups") and (user.class_group or "").strip() not in comp.config["class_groups"]:
@@ -245,7 +245,7 @@ def incident_row(row):
 @staff.get("/competition-incidents")
 def incidents(db: Session = Depends(get_db)):
     return [{"id": r.id, "title": r.title, "status": r.status, "difficulty": r.document["difficulty"], "topic": r.document["topic"]}
-            for r in db.query(CompetitionIncident).order_by(CompetitionIncident.id.desc()).all()]
+            for r in db.query(CompetitionIncident).filter_by(is_deleted=0).order_by(CompetitionIncident.id.desc()).all()]
 
 
 @staff.post("/competition-incidents")
@@ -261,7 +261,7 @@ def create_incident(body: IncidentWrite, db: Session = Depends(get_db), user: Us
 @staff.get("/competition-incidents/{incident_id}")
 def incident_detail(incident_id: int, db: Session = Depends(get_db)):
     row = db.get(CompetitionIncident, incident_id)
-    if not row:
+    if not row or row.is_deleted:
         service.fail("Incident not found.", 404)
     return incident_row(row)
 
@@ -269,9 +269,12 @@ def incident_detail(incident_id: int, db: Session = Depends(get_db)):
 @staff.put("/competition-incidents/{incident_id}")
 def update_incident(incident_id: int, body: IncidentWrite, db: Session = Depends(get_db)):
     from sqlalchemy import update
+    row = db.get(CompetitionIncident, incident_id)
+    if not row or row.is_deleted:
+        service.fail("Incident not found.", 404)
     if body.source_id and not db.get(CompetitionSource, body.source_id):
         service.fail("Source not found.", 404)
-    result = db.execute(update(CompetitionIncident).where(CompetitionIncident.id == incident_id, CompetitionIncident.revision == body.revision)
+    result = db.execute(update(CompetitionIncident).where(CompetitionIncident.id == incident_id, CompetitionIncident.revision == body.revision, CompetitionIncident.is_deleted == 0)
                .values(document=body.document.model_dump(), title=body.document.title, source_id=body.source_id,
                        revision=CompetitionIncident.revision + 1, status="draft", validation=None, validated_hash=None))
     if result.rowcount != 1:
@@ -284,13 +287,13 @@ def update_incident(incident_id: int, body: IncidentWrite, db: Session = Depends
 @staff.post("/competition-incidents/{incident_id}/validate")
 def validate_incident(incident_id: int, db: Session = Depends(get_db)):
     row = db.get(CompetitionIncident, incident_id)
-    if not row:
+    if not row or row.is_deleted:
         service.fail("Incident not found.", 404)
     document, revision = row.document, row.revision
     db.commit()
     report = validate_document(document)
     from sqlalchemy import update
-    result = db.execute(update(CompetitionIncident).where(CompetitionIncident.id == incident_id, CompetitionIncident.revision == revision)
+    result = db.execute(update(CompetitionIncident).where(CompetitionIncident.id == incident_id, CompetitionIncident.revision == revision, CompetitionIncident.is_deleted == 0)
                .values(validation=report, validated_hash=report["content_hash"] if report["valid"] else None,
                        status="validated" if report["valid"] else "needs_review"))
     if result.rowcount != 1:
@@ -303,7 +306,9 @@ def validate_incident(incident_id: int, db: Session = Depends(get_db)):
 @staff.post("/competition-incidents/{incident_id}/approve")
 def approve_incident(incident_id: int, db: Session = Depends(get_db), user: User = Depends(require_staff_role)):
     row = db.query(CompetitionIncident).filter_by(id=incident_id).with_for_update().first()
-    if not row or not row.validation or not row.validation.get("valid") or row.validated_hash != digest(row.document):
+    if not row or row.is_deleted:
+        service.fail("Incident not found.", 404)
+    if not row.validation or not row.validation.get("valid") or row.validated_hash != digest(row.document):
         service.fail("Validate the current document successfully before approving it.")
     if row.source_id and not db.get(CompetitionSource, row.source_id).authorised:
         service.fail("Confirm source authorisation before approval.")
@@ -315,15 +320,44 @@ def approve_incident(incident_id: int, db: Session = Depends(get_db), user: User
                                              source_id=row.source_id, parser_version=row.validation["parser_version"], approved_by=user.id)
         db.add(version)
         db.flush()
+    version.is_approved = 1
     row.status = "approved"
     db.commit()
     return {"version_id": version.id, "content_hash": version.content_hash, "parser_version": row.validation["parser_version"]}
 
 
+@staff.post("/competition-incidents/{incident_id}/unapprove")
+def unapprove_incident(incident_id: int, db: Session = Depends(get_db)):
+    row = db.query(CompetitionIncident).filter_by(id=incident_id).with_for_update().first()
+    if not row or row.is_deleted:
+        service.fail("Incident not found.", 404)
+    db.query(CompetitionIncidentVersion).filter_by(incident_id=incident_id).update({"is_approved": 0})
+    row.status = "draft"
+    row.revision += 1
+    row.validation, row.validated_hash = None, None
+    db.commit()
+    return incident_row(row)
+
+
+@staff.delete("/competition-incidents/{incident_id}")
+def delete_incident(incident_id: int, db: Session = Depends(get_db)):
+    row = db.query(CompetitionIncident).filter_by(id=incident_id).with_for_update().first()
+    if not row or row.is_deleted:
+        service.fail("Incident not found.", 404)
+    row.is_deleted = 1
+    row.revision += 1
+    db.query(CompetitionIncidentVersion).filter_by(incident_id=incident_id).update({"is_approved": 0})
+    db.commit()
+    return {"deleted": True}
+
+
 @staff.get("/competition-incident-versions")
-def versions(db: Session = Depends(get_db)):
+def versions(include_retired: bool = False, db: Session = Depends(get_db)):
+    rows = db.query(CompetitionIncidentVersion)
+    if not include_retired:
+        rows = rows.join(CompetitionIncident).filter(CompetitionIncidentVersion.is_approved == 1, CompetitionIncident.is_deleted == 0)
     return [{"id": v.id, "incident_id": v.incident_id, "title": v.document["title"], "topic": v.document["topic"],
-             "difficulty": v.document["difficulty"], "content_hash": v.content_hash} for v in db.query(CompetitionIncidentVersion).order_by(CompetitionIncidentVersion.id.desc())]
+             "difficulty": v.document["difficulty"], "content_hash": v.content_hash} for v in rows.order_by(CompetitionIncidentVersion.id.desc())]
 
 
 @staff.get("/competition-incident-versions/{version_id}")
@@ -337,7 +371,7 @@ def version_detail(version_id: int, db: Session = Depends(get_db)):
 @staff.get("/competition-incidents/{incident_id}/preview")
 def preview(incident_id: int, db: Session = Depends(get_db)):
     row = db.get(CompetitionIncident, incident_id)
-    if not row:
+    if not row or row.is_deleted:
         service.fail("Incident not found.", 404)
     doc = row.document
     scenario = next(s for s in doc["scenarios"] if s["visible"])
@@ -355,7 +389,7 @@ def admin_competition(row):
 
 @staff.get("/competitions")
 def admin_competitions(db: Session = Depends(get_db)):
-    return [admin_competition(row) for row in db.query(Competition).order_by(Competition.id.desc())]
+    return [admin_competition(row) for row in db.query(Competition).filter_by(is_deleted=0).order_by(Competition.id.desc())]
 
 
 @staff.post("/competitions")
@@ -370,7 +404,7 @@ def create_competition(body: CompetitionWrite, db: Session = Depends(get_db), us
 @staff.get("/competitions/{competition_id}")
 def admin_detail(competition_id: int, db: Session = Depends(get_db)):
     row = db.get(Competition, competition_id)
-    if not row:
+    if not row or row.is_deleted:
         service.fail("Competition not found.", 404)
     return admin_competition(row)
 
@@ -378,7 +412,9 @@ def admin_detail(competition_id: int, db: Session = Depends(get_db)):
 @staff.put("/competitions/{competition_id}")
 def edit_competition(competition_id: int, body: CompetitionWrite, db: Session = Depends(get_db)):
     row = db.query(Competition).filter_by(id=competition_id).with_for_update().first()
-    if not row or row.published:
+    if not row or row.is_deleted:
+        service.fail("Competition not found.", 404)
+    if row.published or row.content_hash:
         service.fail("Published competition content is frozen. Create a new competition to change it.")
     for key in ("title", "description", "topic", "opens_at", "closes_at"):
         value = getattr(body, key)
@@ -391,14 +427,21 @@ def edit_competition(competition_id: int, body: CompetitionWrite, db: Session = 
 @staff.post("/competitions/{competition_id}/publish")
 def publish_competition(competition_id: int, db: Session = Depends(get_db)):
     row = db.query(Competition).filter_by(id=competition_id).with_for_update().first()
-    if not row:
+    if not row or row.is_deleted:
         service.fail("Competition not found.", 404)
     if row.published:
+        return admin_competition(row)
+    # Republish the original frozen definition, including retired incident versions.
+    if row.content_hash:
+        row.published = 1
+        db.commit()
         return admin_competition(row)
     config = row.config
     ids = config["missions"]
     versions = [db.get(CompetitionIncidentVersion, i) for i in ids]
     if any(v is None for v in versions):
+        service.fail("Every competition item must be an approved incident version.")
+    if any(not v.is_approved or db.get(CompetitionIncident, v.incident_id).is_deleted for v in versions):
         service.fail("Every competition item must be an approved incident version.")
     if len({v.incident_id for v in versions}) != len(versions):
         service.fail("Use each incident identity only once.")
@@ -413,10 +456,30 @@ def publish_competition(competition_id: int, db: Session = Depends(get_db)):
     return admin_competition(row)
 
 
+@staff.post("/competitions/{competition_id}/unpublish")
+def unpublish_competition(competition_id: int, db: Session = Depends(get_db)):
+    row = db.query(Competition).filter_by(id=competition_id).with_for_update().first()
+    if not row or row.is_deleted:
+        service.fail("Competition not found.", 404)
+    row.published = 0
+    db.commit()
+    return admin_competition(row)
+
+
+@staff.delete("/competitions/{competition_id}")
+def delete_competition(competition_id: int, db: Session = Depends(get_db)):
+    row = db.query(Competition).filter_by(id=competition_id).with_for_update().first()
+    if not row or row.is_deleted:
+        service.fail("Competition not found.", 404)
+    row.is_deleted, row.published = 1, 0
+    db.commit()
+    return {"deleted": True}
+
+
 @staff.put("/competitions/{competition_id}/window")
 def window(competition_id: int, body: WindowRequest, db: Session = Depends(get_db)):
     row = db.get(Competition, competition_id)
-    if not row:
+    if not row or row.is_deleted:
         service.fail("Competition not found.", 404)
     row.opens_at, row.closes_at = service.utc(body.opens_at), service.utc(body.closes_at)
     db.commit()
@@ -426,7 +489,7 @@ def window(competition_id: int, body: WindowRequest, db: Session = Depends(get_d
 @staff.get("/competitions/{competition_id}/participants")
 def participants(competition_id: int, db: Session = Depends(get_db)):
     comp = db.get(Competition, competition_id)
-    if not comp:
+    if not comp or comp.is_deleted:
         service.fail("Competition not found.", 404)
     rows = db.query(CompetitionParticipation, User).join(User, User.id == CompetitionParticipation.user_id).filter(CompetitionParticipation.competition_id == competition_id).all()
     return [{**service.summary(db, part, comp), "name": user.name, "email": user.email, "cohort": part.cohort} for part, user in rows]
@@ -435,7 +498,7 @@ def participants(competition_id: int, db: Session = Depends(get_db)):
 @staff.get("/competitions/{competition_id}/submissions")
 def submissions(competition_id: int, db: Session = Depends(get_db)):
     comp = db.get(Competition, competition_id)
-    if not comp:
+    if not comp or comp.is_deleted:
         service.fail("Competition not found.", 404)
     rows = db.query(CompetitionSubmission, CompetitionParticipation, User).join(CompetitionParticipation, CompetitionParticipation.id == CompetitionSubmission.participation_id).join(User, User.id == CompetitionParticipation.user_id).filter(CompetitionParticipation.competition_id == competition_id).order_by(CompetitionSubmission.id.desc()).all()
     result = []
@@ -478,7 +541,7 @@ def retry_judgement(submission_id: int, db: Session = Depends(get_db), staff_use
 @staff.get("/competitions/{competition_id}/exports/{mode}")
 def export(competition_id: int, mode: Literal["participation", "submissions", "outcomes", "events", "runs", "survey"], db: Session = Depends(get_db)):
     comp = db.get(Competition, competition_id)
-    if not comp:
+    if not comp or comp.is_deleted:
         service.fail("Competition not found.", 404)
     return Response(service.export_rows(db, comp, mode), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="competition-{competition_id}-{mode}.csv"'})
 

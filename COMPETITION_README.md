@@ -55,7 +55,7 @@ The token endpoint exists only in this loopback demo server. Other application s
 6. Assemble approved incidents into a topic competition. Any mix of difficulties is allowed, including Easy/Medium only. Select the class groups, participation window, answer points and leaderboard tie rule. Publication rejects reused incident identities/schemas and freezes content/scoring.
 7. Publish, set `COMPETITIONS_ENABLED=True` and restart the backend. The authenticated capability endpoint makes the student Competition tab visible without a frontend build flag.
 
-Published definitions remain frozen; source/draft edits do not alter running competitions. Update the access window to reopen retained work. Existing databases retain legacy test columns and records without deletion, but those tests are no longer accessible or required. Historical point values for existing published missions remain frozen.
+Published definitions remain frozen, including while unpublished; source/draft edits do not alter running competitions. Unpublish hides a competition from students, and republishing restores access to retained work. Unapprove removes incident versions from future competition selection while existing competitions retain their snapshots. Delete removes an item from management and, for competitions, student access; historical versions, submissions and participation records are retained. Update the access window to reopen retained work. Existing databases retain legacy test columns and records without deletion, but those tests are no longer accessible or required. Historical point values for existing published missions remain frozen.
 
 ## Student flow and scoring
 

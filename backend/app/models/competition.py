@@ -27,6 +27,7 @@ class CompetitionIncident(Base):
     title = Column(String(255), nullable=False)
     document = Column(JSON, nullable=False)
     status = Column(String(20), nullable=False, default="draft")
+    is_deleted = Column(Integer, nullable=False, default=0, server_default="0")
     revision = Column(Integer, nullable=False, default=1)
     validation = Column(JSON)
     validated_hash = Column(String(64))
@@ -44,6 +45,7 @@ class CompetitionIncidentVersion(Base):
     source_id = Column(Integer, ForeignKey("competition_sources.id"))
     parser_version = Column(String(100), nullable=False)
     approved_by = Column(Integer, ForeignKey("users.id"), nullable=False)
+    is_approved = Column(Integer, nullable=False, default=1, server_default="1")
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
@@ -55,6 +57,7 @@ class Competition(Base):
     topic = Column(String(100), nullable=False)
     config = Column(JSON, nullable=False)
     published = Column(Integer, nullable=False, default=0)
+    is_deleted = Column(Integer, nullable=False, default=0, server_default="0")
     content_hash = Column(String(64))
     opens_at = Column(DateTime(timezone=True))
     closes_at = Column(DateTime(timezone=True))

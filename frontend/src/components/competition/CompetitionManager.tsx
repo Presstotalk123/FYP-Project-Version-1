@@ -36,16 +36,17 @@ export function CompetitionManager({ initial }: { initial?: AdminCompetition }) 
   const [opens, setOpens] = useState(localDate(initial?.opens_at ?? null));
   const [closes, setCloses] = useState(localDate(initial?.closes_at ?? null));
   const [busy, setBusy] = useState(''); const [error, setError] = useState(''); const [notice, setNotice] = useState('');
-  const versions = useQuery({ queryKey: queryKeys.competitionVersions, queryFn: competitionService.versions, enabled: isStaff, staleTime: 0, refetchOnMount: true, refetchOnWindowFocus: true });
-  const participants = useQuery({ queryKey: ['competitionParticipants', record?.id], queryFn: () => competitionService.participants(record!.id), enabled: !!record?.published && isStaff, staleTime: 0, refetchOnMount: true });
-  const submissions = useQuery({ queryKey: ['competitionSubmissions', record?.id], queryFn: () => competitionService.submissions(record!.id), enabled: !!record?.published && isStaff, staleTime: 0, refetchOnMount: true });
+  const frozen = !!record?.published || !!record?.content_hash;
+  const versions = useQuery({ queryKey: [...queryKeys.competitionVersions, frozen], queryFn: () => competitionService.versions(frozen), enabled: isStaff, staleTime: 0, refetchOnMount: true, refetchOnWindowFocus: true });
+  const participants = useQuery({ queryKey: ['competitionParticipants', record?.id], queryFn: () => competitionService.participants(record!.id), enabled: frozen && isStaff, staleTime: 0, refetchOnMount: true });
+  const submissions = useQuery({ queryKey: ['competitionSubmissions', record?.id], queryFn: () => competitionService.submissions(record!.id), enabled: frozen && isStaff, staleTime: 0, refetchOnMount: true });
   async function action(kind: string) {
     setBusy(kind); setError(''); setNotice('');
     try {
       let saved = record;
       if (kind === 'save' || kind === 'publish') {
         const body = { title, description, topic, config: { ...config, class_groups: groups.split(',').map(s => s.trim()).filter(Boolean) }, opens_at: opens ? new Date(opens).toISOString() : null, closes_at: closes ? new Date(closes).toISOString() : null };
-        if (!record?.published) saved = await competitionService.saveCompetition(body, record?.id);
+        if (!frozen) saved = await competitionService.saveCompetition(body, record?.id);
         if (kind === 'publish' && saved) saved = await competitionService.publish(saved.id);
         setRecord(saved); setNotice(kind === 'publish' ? 'Competition published with frozen incident versions.' : 'Competition draft saved.');
         if (!record && saved) router.replace(`/admin/competitions/${saved.id}`);
@@ -57,7 +58,6 @@ export function CompetitionManager({ initial }: { initial?: AdminCompetition }) 
     } catch (err) { setError(getApiErrorMessage(err)); }
     finally { setBusy(''); }
   }
-  const frozen = !!record?.published;
   const queryError = versions.error || participants.error || submissions.error;
   return <>
     <Link href="/admin/competitions">← Competition management</Link><h1>{frozen ? record.title : 'Build a competition'}</h1>

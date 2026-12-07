@@ -26,6 +26,14 @@ def migrate(bind=engine):
         # Avoid metadata-wide enum hooks belonging to unrelated application tables.
         for table in tables:
             table.create(bind=conn, checkfirst=True)
+        # Retain historical snapshots and participation when staff remove items.
+        for table, column, default in (
+            ("competitions", "is_deleted", 0),
+            ("competition_incidents", "is_deleted", 0),
+            ("competition_incident_versions", "is_approved", 1),
+        ):
+            if column not in {c["name"] for c in inspect(conn).get_columns(table)}:
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} INTEGER NOT NULL DEFAULT {default}"))
     return [t.name for t in tables]
 
 

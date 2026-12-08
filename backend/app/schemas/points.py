@@ -60,7 +60,6 @@ class BadgeInfo(BaseModel):
     description: str
     condition: str
     stars: int
-    image: str = Field(..., description="File name under /badges/")
     earned_at: Optional[_dt.datetime] = None
 
 

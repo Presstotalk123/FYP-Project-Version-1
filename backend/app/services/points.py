@@ -113,28 +113,24 @@ BADGES = {
         "description": "Awarded upon submitting any practice question for the first time.",
         "condition": "Submit an answer to any practice question or lab task",
         "stars": 10,
-        "image": "first_attempt_badge.svg",
     },
     "consecutive_30_days": {
         "name": "Consecutive 30 Days",
         "description": "Awarded for logging in 30 days in a row.",
         "condition": "Have a 30-day login streak",
         "stars": 30,
-        "image": "consecutive_thirty_days_badge.svg",
     },
     "semester": {
         "name": "Semester",
         "description": "Awarded for logging in 84 days in a row.",
         "condition": "Have an 84-day login streak",
         "stars": 50,
-        "image": "semester_badge.svg",
     },
     "top_ranker": {
         "name": "Top Ranker",
         "description": "Awarded for ranking first in your class group on the Overall leaderboard when the course ends.",
         "condition": "Be rank 1 in your class group when the course has ended",
         "stars": 50,
-        "image": "top_ranker_badge.svg",
     },
 }
 
@@ -803,7 +799,7 @@ def badge_catalogue(db: Session, user_id: int) -> list[dict]:
         .filter(PointEvent.user_id == user_id, PointEvent.reason == "badge").all()
     )
     return [
-        {"key": key, **{k: badge[k] for k in ("name", "description", "condition", "stars", "image")},
+        {"key": key, **{k: badge[k] for k in ("name", "description", "condition", "stars")},
          "earned_at": earned.get(f"badge:{key}")}
         for key, badge in BADGES.items()
     ]

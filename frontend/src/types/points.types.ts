@@ -69,7 +69,6 @@ export interface BadgeInfo {
   description: string;
   condition: string;
   stars: number;
-  image: string;
   earned_at: string | null;
 }
 

@@ -3,6 +3,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Table, Text } from '@mantine/core';
+import { IconFlame, IconSchool, IconTargetArrow, IconTrophy, type Icon } from '@tabler/icons-react';
 import { ProtectedRoute } from '@/components/common/ProtectedRoute';
 import { DashboardLayout } from '@/components/common/DashboardLayout';
 import { Pager, usePagedRows } from '@/components/common/Pager';
@@ -25,6 +26,35 @@ const TIER_LABEL: Record<TierName, string> = {
 const TIER_CLASS: Record<TierName, string> = {
   basic: 'neutral', intermediate: 'badge-info', advanced: 'brand-badge', master: 'badge-success',
 };
+
+const BADGE_ICON: Record<string, Icon> = {
+  first_attempt: IconTargetArrow,
+  consecutive_30_days: IconFlame,
+  semester: IconSchool,
+  top_ranker: IconTrophy,
+};
+
+function BadgeArt({ badgeKey, earned }: { badgeKey: string; earned: boolean }) {
+  const BadgeIcon = BADGE_ICON[badgeKey] ?? IconTrophy;
+  return (
+    <div
+      aria-hidden="true"
+      style={{
+        width: 72,
+        height: 72,
+        borderRadius: '50%',
+        display: 'grid',
+        placeItems: 'center',
+        background: 'var(--brand-alice)',
+        color: 'var(--brand-lilac)',
+        opacity: earned ? 1 : 0.35,
+        filter: earned ? undefined : 'grayscale(1)',
+      }}
+    >
+      <BadgeIcon size={40} stroke={1.5} />
+    </div>
+  );
+}
 
 function formatEarned(iso: string) {
   return new Date(iso).toLocaleString(undefined, {
@@ -107,14 +137,7 @@ export default function StudentStarsPage() {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 14, marginBottom: 26 }}>
               {data.badges.map((b) => (
                 <article key={b.key} className="card" style={{ display: 'grid', gap: 8, justifyItems: 'center', textAlign: 'center' }}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={`/badges/${b.image}`}
-                    alt=""
-                    width={72}
-                    height={72}
-                    style={{ opacity: b.earned_at ? 1 : 0.35, filter: b.earned_at ? undefined : 'grayscale(1)' }}
-                  />
+                  <BadgeArt badgeKey={b.key} earned={!!b.earned_at} />
                   <strong>{b.name}</strong>
                   <Text size="sm" c="dimmed">{b.description}</Text>
                   {b.earned_at ? (

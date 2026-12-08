@@ -11,28 +11,41 @@ disagrees with other screens:
     lab is complete when every non-deleted task is solved (``lab_analytics`` /
     ``student_report.labs_completed_by_type``);
   - SQL/ER counts follow ``student_report.sql_questions_completed`` /
-    ``erd_questions_completed``, batched across all students.
+    ``erd_questions_completed``, batched across all students;
+  - an RA question is solved when every part is (``services/ra/questions.py``), and a
+    normalization question is completed once a submission is accepted.
+The overall counts additionally leave out items that hide correctness from students.
 """
 import copy
 import json
 import logging
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.models.er_diagram_question import ERDiagramQuestion
+from app.models.er_submission import ErSubmission
 from app.models.erd_tutor_conversation import ErdTutorConversation
 from app.models.lab import Lab
 from app.models.lab_task import LabTask
 from app.models.lab_task_submission import LabTaskSubmission
+from app.models.normalization import NormalizationQuestion, NormalizationSubmission
 from app.models.progress import UserProgress
 from app.models.question import Question
+from app.models.ra_attempt import RAAttempt
+from app.models.ra_question import RAQuestion
+from app.models.ra_question_part import RAQuestionPart
 from app.models.user import User, UserRole
 
 logger = logging.getLogger(__name__)
+
+# An RA attempt counts as correct when staff overrode it to correct, or the grader
+# said so and nobody overrode it (same rule as services/ra/assessment.py).
+RA_EFFECTIVE_CORRECT = func.coalesce(RAAttempt.override_is_correct, RAAttempt.is_correct)
 
 TASK_SOLVED = "solved"
 TASK_ATTEMPTED = "attempted"
@@ -40,10 +53,6 @@ TASK_NOT_ATTEMPTED = "not_attempted"
 
 
 def mask_name(name: Optional[str]) -> str:
-    """Keep the first two letters of each word and star the rest.
-
-    ``"Adolphus Chua"`` -> ``"Ad****** Ch**"``. A missing name becomes ``"Student"``.
-    """
     if not name or not name.strip():
         return "Student"
     return " ".join(w[:2] + "*" * max(len(w) - 2, 0) for w in name.split())
@@ -53,8 +62,7 @@ def _display_name(name: Optional[str], email: str) -> str:
     return name.strip() if name and name.strip() else email
 
 
-def _class_groups(db: Session) -> list[str]:
-    """Distinct class groups of active students, for the filter dropdown."""
+def class_groups(db: Session) -> list[str]:
     rows = (
         db.query(User.class_group)
         .filter(
@@ -69,7 +77,6 @@ def _class_groups(db: Session) -> list[str]:
 
 
 def _assign_ranks(rows: list[dict], key) -> None:
-    """Competition ranking (1, 1, 3) over rows already sorted by ``key``."""
     prev = None
     for idx, row in enumerate(rows):
         k = key(row)
@@ -192,32 +199,49 @@ def lab_leaderboard(db: Session, lab_id: int, class_group: Optional[str] = None)
             for t in tasks
         ],
         "rows": rows,
-        "class_groups": _class_groups(db),
+        "class_groups": class_groups(db),
         "my_rank": None,
         "correctness_hidden": False,
     }
 
 
-def _sql_completed_by_user(db: Session) -> dict[int, int]:
-    """Batched ``student_report.sql_questions_completed`` for every user."""
+# --- Overall: what each student has completed, and when -------------------------
+#
+# Each helper returns {user_id: {item_id: completed_at}} for practice items only.
+# Items that hide correctness from students are left out: counting them would let
+# a student see a submission was right. The completion time lets the Top Ranker
+# badge (services/points.py) rank only work done before the course ended.
+
+def _utc(dt: Optional[datetime]) -> Optional[datetime]:
+    """Comparable timestamps: naive values (SQLite) are already UTC."""
+    if dt is None:
+        return None
+    return dt.astimezone(timezone.utc) if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def _sql_completions(db: Session) -> dict[int, dict[int, datetime]]:
     rows = (
-        db.query(UserProgress.user_id, func.count(UserProgress.id))
+        db.query(UserProgress.user_id, UserProgress.question_id,
+                 UserProgress.first_completed_at, UserProgress.last_attempted_at)
         .join(Question, UserProgress.question_id == Question.id)
         .filter(
             UserProgress.completed == 1,
             Question.is_deleted == 0,
             Question.owner_assessment_id.is_(None),
+            Question.hide_correctness == 0,
         )
-        .group_by(UserProgress.user_id)
         .all()
     )
-    return {uid: n for uid, n in rows}
+    out: dict[int, dict[int, datetime]] = defaultdict(dict)
+    for uid, qid, first, last in rows:
+        out[uid][qid] = _utc(first or last)
+    return out
 
 
-def _erd_completed_by_user(db: Session) -> dict[int, int]:
-    """Batched ``student_report.erd_questions_completed`` for every user."""
+def _erd_completions(db: Session) -> dict[int, dict[int, datetime]]:
     rows = (
-        db.query(ErdTutorConversation.user_id, ErdTutorConversation.last_submit_score)
+        db.query(ErdTutorConversation.user_id, ErdTutorConversation.er_diagram_question_id,
+                 ErdTutorConversation.last_submit_score, ErdTutorConversation.updated_at)
         .join(
             ERDiagramQuestion,
             ERDiagramQuestion.id == ErdTutorConversation.er_diagram_question_id,
@@ -231,19 +255,31 @@ def _erd_completed_by_user(db: Session) -> dict[int, int]:
         )
         .all()
     )
-    completed: dict[int, int] = defaultdict(int)
-    for user_id, raw_score in rows:
+    passed: dict[int, dict[int, datetime]] = defaultdict(dict)
+    for user_id, qid, raw_score, updated_at in rows:
         try:
             data = json.loads(raw_score)
-            if isinstance(data, dict) and data.get("label") == "pass":
-                completed[user_id] += 1
         except (TypeError, ValueError):
             logger.warning("Unreadable last_submit_score for user %s", user_id)
-    return completed
+            continue
+        if isinstance(data, dict) and data.get("label") == "pass":
+            passed[user_id][qid] = _utc(updated_at)
+    if not passed:
+        return passed
+
+    first_pass = (
+        db.query(ErSubmission.user_id, ErSubmission.er_diagram_question_id, func.min(ErSubmission.created_at))
+        .filter(ErSubmission.score_label == "pass")
+        .group_by(ErSubmission.user_id, ErSubmission.er_diagram_question_id)
+        .all()
+    )
+    for user_id, qid, first in first_pass:
+        if first is not None and qid in passed.get(user_id, {}):
+            passed[user_id][qid] = _utc(first)
+    return passed
 
 
-def _labs_completed_by_user(db: Session) -> dict[int, int]:
-    """Batched ``student_report.labs_completed_by_type`` (SQL + graph summed)."""
+def _lab_completions(db: Session) -> dict[int, dict[int, datetime]]:
     lab_task_counts = dict(
         db.query(LabTask.lab_id, func.count(LabTask.id))
         .join(Lab, Lab.id == LabTask.lab_id)
@@ -251,6 +287,7 @@ def _labs_completed_by_user(db: Session) -> dict[int, int]:
             Lab.is_published == 1,
             Lab.is_deleted == 0,
             Lab.owner_assessment_id.is_(None),
+            func.coalesce(Lab.hide_correctness, 0) == 0,
             LabTask.is_deleted == 0,
         )
         .group_by(LabTask.lab_id)
@@ -259,11 +296,12 @@ def _labs_completed_by_user(db: Session) -> dict[int, int]:
     if not lab_task_counts:
         return {}
 
-    solved = (
+    first_correct = (
         db.query(
             LabTaskSubmission.user_id,
             LabTaskSubmission.lab_id,
-            func.count(func.distinct(LabTaskSubmission.task_id)),
+            LabTaskSubmission.task_id,
+            func.min(LabTaskSubmission.submitted_at),
         )
         .join(LabTask, LabTask.id == LabTaskSubmission.task_id)
         .filter(
@@ -271,18 +309,87 @@ def _labs_completed_by_user(db: Session) -> dict[int, int]:
             LabTaskSubmission.is_correct == 1,
             LabTask.is_deleted == 0,
         )
-        .group_by(LabTaskSubmission.user_id, LabTaskSubmission.lab_id)
+        .group_by(LabTaskSubmission.user_id, LabTaskSubmission.lab_id, LabTaskSubmission.task_id)
         .all()
     )
-    completed: dict[int, int] = defaultdict(int)
-    for user_id, lab_id, n_correct in solved:
-        if n_correct >= lab_task_counts[lab_id]:
-            completed[user_id] += 1
-    return completed
+    solved: dict[tuple[int, int], list[datetime]] = defaultdict(list)
+    for user_id, lab_id, _task_id, first in first_correct:
+        solved[(user_id, lab_id)].append(_utc(first))
+    out: dict[int, dict[int, datetime]] = defaultdict(dict)
+    for (user_id, lab_id), times in solved.items():
+        if len(times) >= lab_task_counts[lab_id]:
+            out[user_id][lab_id] = max(times)
+    return out
 
 
-def overall_leaderboard(db: Session, class_group: Optional[str] = None) -> dict:
-    """Rank every active student by SQL + ER + labs completed (ties share a rank)."""
+def ra_completions(db: Session, user_id: Optional[int] = None) -> dict[int, dict[int, datetime]]:
+    """Solved RA practice questions (every part correct, the rule the RA list
+    uses), dated at the latest part's first correct attempt. Empty while RA is off.
+    ``user_id`` limits it to one student (stars, services/points.py)."""
+    if not settings.RA_ENABLED:
+        return {}
+    part_question = dict(
+        db.query(RAQuestionPart.id, RAQuestionPart.question_id)
+        .join(RAQuestion, RAQuestion.id == RAQuestionPart.question_id)
+        .filter(
+            RAQuestionPart.is_deleted == 0,
+            RAQuestion.is_deleted == 0,
+            RAQuestion.owner_assessment_id.is_(None),
+            RAQuestion.hide_correctness == 0,
+        )
+        .all()
+    )
+    if not part_question:
+        return {}
+    parts_per_question: dict[int, int] = defaultdict(int)
+    for qid in part_question.values():
+        parts_per_question[qid] += 1
+
+    attempts_q = (
+        db.query(RAAttempt.user_id, RAAttempt.part_id, func.min(RAAttempt.created_at))
+        .filter(RAAttempt.part_id.in_(part_question.keys()), RA_EFFECTIVE_CORRECT == 1)
+    )
+    if user_id is not None:
+        attempts_q = attempts_q.filter(RAAttempt.user_id == user_id)
+    first_correct = attempts_q.group_by(RAAttempt.user_id, RAAttempt.part_id).all()
+    solved: dict[tuple[int, int], list[datetime]] = defaultdict(list)
+    for user_id, part_id, first in first_correct:
+        solved[(user_id, part_question[part_id])].append(_utc(first))
+    out: dict[int, dict[int, datetime]] = defaultdict(dict)
+    for (user_id, qid), times in solved.items():
+        if len(times) == parts_per_question[qid]:
+            out[user_id][qid] = max(times)
+    return out
+
+
+def normalization_completions(db: Session, user_id: Optional[int] = None) -> dict[int, dict[int, datetime]]:
+    """Normalization practice questions with an accepted submission (the
+    Questions page's "Completed"), dated at the first accepted one. ``user_id``
+    limits it to one student (stars, services/points.py)."""
+    rows_q = (
+        db.query(NormalizationSubmission.user_id, NormalizationSubmission.question_id,
+                 func.min(NormalizationSubmission.created_at))
+        .join(NormalizationQuestion, NormalizationQuestion.id == NormalizationSubmission.question_id)
+        .filter(
+            NormalizationSubmission.decision == "accepted",
+            NormalizationQuestion.is_deleted == 0,
+            NormalizationQuestion.owner_assessment_id.is_(None),
+            NormalizationQuestion.hide_correctness == 0,
+        )
+    )
+    if user_id is not None:
+        rows_q = rows_q.filter(NormalizationSubmission.user_id == user_id)
+    rows = rows_q.group_by(NormalizationSubmission.user_id, NormalizationSubmission.question_id).all()
+    out: dict[int, dict[int, datetime]] = defaultdict(dict)
+    for user_id, qid, first in rows:
+        out[user_id][qid] = _utc(first)
+    return out
+
+
+def overall_leaderboard(db: Session, class_group: Optional[str] = None,
+                        before: Optional[datetime] = None) -> dict:
+    """Rank every active student by SQL + ER + labs + RA + normalization completed
+    (ties share a rank). With ``before``, only completions earlier than it count."""
     student_q = db.query(User.id, User.name, User.email, User.class_group).filter(
         User.role == UserRole.STUDENT,
         User.is_active == 1,
@@ -291,13 +398,24 @@ def overall_leaderboard(db: Session, class_group: Optional[str] = None) -> dict:
         student_q = student_q.filter(User.class_group == class_group)
     students = student_q.all()
 
-    sql = _sql_completed_by_user(db)
-    erd = _erd_completed_by_user(db)
-    labs = _labs_completed_by_user(db)
+    cutoff = _utc(before)
+
+    def counts(completions: dict[int, dict[int, datetime]]) -> dict[int, int]:
+        return {
+            uid: sum(1 for t in items.values() if cutoff is None or (t is not None and t < cutoff))
+            for uid, items in completions.items()
+        }
+
+    sql = counts(_sql_completions(db))
+    erd = counts(_erd_completions(db))
+    labs = counts(_lab_completions(db))
+    ra = counts(ra_completions(db))
+    norm = counts(normalization_completions(db))
 
     rows = []
     for uid, name, email, group in students:
         s, e, l = sql.get(uid, 0), erd.get(uid, 0), labs.get(uid, 0)
+        r, n = ra.get(uid, 0), norm.get(uid, 0)
         rows.append({
             "rank": 0,
             "student_id": uid,
@@ -308,24 +426,24 @@ def overall_leaderboard(db: Session, class_group: Optional[str] = None) -> dict:
             "sql_completed": s,
             "erd_completed": e,
             "labs_completed": l,
-            "total": s + e + l,
+            "ra_completed": r,
+            "normalization_completed": n,
+            "total": s + e + l + r + n,
             "is_me": False,
         })
 
     rows.sort(key=lambda r: (-r["total"], r["display_name"].lower()))
     _assign_ranks(rows, key=lambda r: r["total"])
 
-    return {"rows": rows, "class_groups": _class_groups(db), "my_rank": None}
+    return {
+        "rows": rows,
+        "class_groups": class_groups(db),
+        "my_rank": None,
+        "ra_enabled": bool(settings.RA_ENABLED),
+    }
 
 
 def apply_viewer(payload: dict, viewer: User) -> dict:
-    """Tailor a cached, unmasked payload to the viewer.
-
-    Staff/admin get it unchanged (the raw ``name`` key is dropped by the response
-    model). Students get other students' names masked, every ``student_id``/``email``
-    and raw ``name`` removed, their own row flagged ``is_me`` (unmasked), and
-    ``my_rank`` set. Works on a deep copy so the cached payload is never mutated.
-    """
     if viewer.role != UserRole.STUDENT:
         return payload
 

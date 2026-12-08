@@ -8,12 +8,13 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery } from '@tanstack/react-query';
 import { competitionService } from '@/services/competition.service';
 import { queryKeys } from '@/services/query-keys';
+import { useMyStars } from "@/hooks/use-my-stars";
 
 export function HeaderNav() {
   const pathname = usePathname();
   const router = useRouter();
   const { user, logout, loading, isAuthenticated, isStaff, isAdmin } = useAuth();
-  
+
   const [pillStyle, setPillStyle] = useState({ width: 0, left: 0, opacity: 0 });
   const segmentedRef = useRef<HTMLDivElement>(null);
 
@@ -58,17 +59,18 @@ export function HeaderNav() {
     { label: "Report", href: "/student/report" },
     { label: "Leaderboard", href: "/student/leaderboard" },
   ];
-  
+  // Stars: a student-only ⭐ count beside the email, refreshed on page changes.
+  const { balance: stars } = useMyStars(isAuthenticated && !isStaffMember, pathname);
   const unauthLinks = [
     { label: "Home", href: "/", exact: true },
     { label: "SQL", href: "/login" },
     { label: "ER Diagram", href: "/login" },
   ];
 
-  const currentLinks = isStaffMember 
-    ? staffLinks 
-    : isAuthenticated 
-      ? studentLinks 
+  const currentLinks = isStaffMember
+    ? staffLinks
+    : isAuthenticated
+      ? studentLinks
       : unauthLinks;
 
   useEffect(() => {
@@ -116,8 +118,8 @@ export function HeaderNav() {
 
       <nav className="app-nav" aria-label="Main navigation">
         <div className="segmented-control" ref={segmentedRef}>
-          <div className="segmented-pill" style={{ 
-            width: `${pillStyle.width}px`, 
+          <div className="segmented-pill" style={{
+            width: `${pillStyle.width}px`,
             transform: `translateX(${pillStyle.left}px)`,
             opacity: pillStyle.opacity
           }} />
@@ -142,6 +144,11 @@ export function HeaderNav() {
       <div className="user-tools">
         {isAuthenticated ? (
           <>
+            {!isStaffMember && stars !== null && (
+              <Link href="/student/stars" title="Your stars" style={{ fontWeight: 600 }}>
+                ⭐ {stars}
+              </Link>
+            )}
             <span className="pii">{user?.email}</span>
             <button
               className="btn btn-ghost"

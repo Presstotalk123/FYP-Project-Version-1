@@ -49,7 +49,7 @@ class LabLeaderboardResponse(BaseModel):
 
 
 class OverallLeaderboardRow(BaseModel):
-    """One student's practice completions across SQL questions, ER questions and labs."""
+    """One student's practice completions across SQL, ER, labs, RA and normalization."""
     rank: int = Field(..., description="Competition rank (1, 1, 3) by total")
     student_id: Optional[int] = Field(None, description="Null for student viewers")
     display_name: str
@@ -58,6 +58,8 @@ class OverallLeaderboardRow(BaseModel):
     sql_completed: int
     erd_completed: int
     labs_completed: int
+    ra_completed: int = Field(0, description="Always 0 while RA is off")
+    normalization_completed: int
     total: int
     is_me: bool = False
 
@@ -66,3 +68,4 @@ class OverallLeaderboardResponse(BaseModel):
     rows: List[OverallLeaderboardRow]
     class_groups: List[str]
     my_rank: Optional[int] = None
+    ra_enabled: bool = Field(False, description="Whether to show the RA column")

@@ -6,9 +6,8 @@ import { Alert, Card, Group, Loader, Table, Text } from '@mantine/core';
 import { IconAlertCircle } from '@tabler/icons-react';
 import { leaderboardService } from '@/services/leaderboard.service';
 import { queryKeys } from '@/services/query-keys';
-import {
-  ClassGroupSelect, LeaderboardPager, MyRankText, RankBadge, ROW_ME_STYLE, apiErrorDetail, usePagedRows,
-} from './shared';
+import { Pager, usePagedRows } from '@/components/common/Pager';
+import { ClassGroupSelect, MyRankText, RankBadge, ROW_ME_STYLE, apiErrorDetail } from './shared';
 
 export function OverallLeaderboard({ showEmail }: { showEmail: boolean }) {
   const [classGroup, setClassGroup] = useState<string | null>(null);
@@ -28,7 +27,7 @@ export function OverallLeaderboard({ showEmail }: { showEmail: boolean }) {
       <Group gap="sm" align="flex-end">
         <ClassGroupSelect groups={board?.class_groups ?? []} value={classGroup} onChange={setClassGroup} />
         <Text c="dimmed" size="sm" pb={6}>
-          Total = SQL questions + ER questions + labs completed (same counts as the Report page).
+          Total = SQL questions + ER questions + labs{board?.ra_enabled ? ' + RA questions' : ''} + normalization questions completed.
         </Text>
       </Group>
 
@@ -57,6 +56,8 @@ export function OverallLeaderboard({ showEmail }: { showEmail: boolean }) {
                   <Table.Th ta="center">SQL</Table.Th>
                   <Table.Th ta="center">ER</Table.Th>
                   <Table.Th ta="center">Labs</Table.Th>
+                  {board.ra_enabled && <Table.Th ta="center">RA</Table.Th>}
+                  <Table.Th ta="center">Normalization</Table.Th>
                   <Table.Th ta="right">Total</Table.Th>
                 </Table.Tr>
               </Table.Thead>
@@ -74,13 +75,15 @@ export function OverallLeaderboard({ showEmail }: { showEmail: boolean }) {
                     <Table.Td ta="center">{r.sql_completed}</Table.Td>
                     <Table.Td ta="center">{r.erd_completed}</Table.Td>
                     <Table.Td ta="center">{r.labs_completed}</Table.Td>
+                    {board.ra_enabled && <Table.Td ta="center">{r.ra_completed}</Table.Td>}
+                    <Table.Td ta="center">{r.normalization_completed}</Table.Td>
                     <Table.Td ta="right"><Text fw={700} size="sm">{r.total}</Text></Table.Td>
                   </Table.Tr>
                 ))}
               </Table.Tbody>
             </Table>
           </Card>
-          <LeaderboardPager paged={paged} />
+          <Pager paged={paged} />
         </>
       )}
     </>

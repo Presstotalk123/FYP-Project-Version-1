@@ -43,6 +43,8 @@ export const queryKeys = {
   // The staff-tunable ERD toggle. Reads are open to any authenticated user, so
   // this is shared by the staff settings page and the student question list.
   erdSettings: ['erdSettings'] as const,
+  // Tiered-badge pilot settings (thresholds, control groups, course end). Staff only.
+  tierSettings: ['tierSettings'] as const,
   // Admin ERD tab: per-student engagement across every ERD question,
   // keyed by class group so each cohort caches separately.
   erdEngagement: (classGroup: string | null) =>
@@ -115,4 +117,11 @@ export const queryKeys = {
     ['labLeaderboard', labId, classGroup] as const,
   overallLeaderboard: (classGroup: string | null) =>
     ['overallLeaderboard', classGroup] as const,
+
+  // Stars (student-scoped). The nav count is invalidated on every page change so
+  // newly earned stars show up; the history page has its own Refresh.
+  myStars: ['myStars'] as const,
+  myStarsHistory: ['myStarsHistory'] as const,
+  // Per-item star values + earned set for the ⭐ badges; refreshed with myStars.
+  myStarBadges: ['myStarBadges'] as const,
 };

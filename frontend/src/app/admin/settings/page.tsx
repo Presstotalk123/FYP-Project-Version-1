@@ -29,6 +29,7 @@ import { settingsService } from '@/services/settings.service';
 import type { ErdPromptListItem, ErdPromptVersionSummary } from '@/types/erd-prompts.types';
 import { getApiErrorMessage } from '@/utils/api-error';
 import { CourseInfoSettings } from '@/components/admin/CourseInfoSettings';
+import { TierSettings } from '@/components/admin/TierSettings';
 
 function activeContent(p: ErdPromptListItem): string {
   return p.active ? p.active.content : p.default_content;
@@ -244,6 +245,7 @@ export default function AdminSettingsPage() {
             <Tabs.List>
               <Tabs.Tab value="prompts">AI Prompts</Tabs.Tab>
               <Tabs.Tab value="course">Course Info</Tabs.Tab>
+              <Tabs.Tab value="tiers">Tiered Badges</Tabs.Tab>
             </Tabs.List>
 
             <Tabs.Panel value="prompts" pt="md">
@@ -484,6 +486,10 @@ export default function AdminSettingsPage() {
 
             <Tabs.Panel value="course" pt="md">
               <CourseInfoSettings />
+            </Tabs.Panel>
+
+            <Tabs.Panel value="tiers" pt="md">
+              <TierSettings />
             </Tabs.Panel>
           </Tabs>
         </Stack>

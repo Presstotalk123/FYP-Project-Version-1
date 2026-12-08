@@ -26,6 +26,8 @@ import {
   RA_CATEGORY, RA_CATEGORY_LABEL, RaCardBadges, raCategoryFromUrl, raQuestionUrl, raStudentItems, useRaQuestions,
 } from '@/components/ra/raProblems';
 import { useERAbility } from '@/hooks/use-er-ability';
+import { useStarBadges } from '@/hooks/use-star-badges';
+import { StarBadge, starsSuffix } from '@/components/common/StarBadge';
 import { toERQuestionSubject } from '@/permissions/er-ability';
 
 // The pooled-questions shape mirrors /admin/problems: every source is mapped
@@ -121,6 +123,7 @@ export default function StudentDashboard() {
   const normalizationProgress = useQuery({ queryKey: queryKeys.normalizationProgress(user?.id ?? 0), queryFn: normalizationService.progress, refetchOnMount: true });
   const ability = useERAbility();
   const [category, setCategory] = useState<CategoryFilter>('all');
+  const { starsFor } = useStarBadges();
   const [difficulty, setDifficulty] = useState<string>('all');
   const [search, setSearch] = useState('');
   const [debouncedSearch] = useDebouncedValue(search, 500);
@@ -631,11 +634,24 @@ export default function StudentDashboard() {
                         <span className={`badge ${difficultyClass[item.difficulty] || 'neutral'}`}>
                           {capitalize(item.difficulty)}
                         </span>
+                        {/* Each problem type has its own id space, so the lookup must use
+                            the card's own kind. RA's badge is in RaCardBadges. SQL/ERD merge
+                            into their green Completed badge; normalization's status badge
+                            is neutral, so its stars stay a badge of their own. */}
+                        {(item.problemType === 'sql-question' || item.problemType === 'erd-question') && (
+                          <StarBadge
+                            stars={starsFor(item.problemType === 'erd-question' ? 'er_question' : 'question', item.id)}
+                            mergedIntoCompleted={item.completed}
+                          />
+                        )}
+                        {item.problemType === 'normalization-question' && !item.feedbackHidden && (
+                          <StarBadge stars={starsFor('normalization_question', item.id)} />
+                        )}
                         {item.problemType === 'sql-question' &&
                           (item.completed ? (
                             <span className="badge badge-success">
                               <IconCheck />
-                              Completed
+                              Completed{starsSuffix(starsFor('question', item.id))}
                             </span>
                           ) : (item.attempts_count || 0) > 0 ? (
                             <span className="badge neutral">
@@ -650,7 +666,7 @@ export default function StudentDashboard() {
                           (item.completed ? (
                             <span className="badge badge-success">
                               <IconCheck />
-                              Completed
+                              Completed{starsSuffix(starsFor('er_question', item.id))}
                             </span>
                           ) : item.attempted ? (
                             <span className="badge neutral">Attempted</span>
@@ -659,7 +675,7 @@ export default function StudentDashboard() {
                           <RaCardBadges item={item} completedBadge={(
                             <span className="badge badge-success">
                               <IconCheck />
-                              Completed
+                              Completed{starsSuffix(starsFor('ra_question', item.id))}
                             </span>
                           )} />
                         )}

@@ -20,6 +20,7 @@ from app.models.tutor_chat_conversation import TutorChatConversation
 from app.models.tutor_chat_message import TutorChatMessage
 from app.models.query_review import QueryReview
 from app.models.login_activity import LoginActivity
+
 # Akela multi-agent / learning-analytics models
 from app.models.sql_concept import SqlConcept
 from app.models.sql_concept_prerequisite import SqlConceptPrerequisite
@@ -30,6 +31,7 @@ from app.models.solo_classification import SoloClassification
 from app.models.sql_tutor_conversation import SqlTutorConversation
 from app.models.sql_tutor_message import SqlTutorMessage
 from app.models.user_preference import UserPreference
+
 # Relational Algebra (FYP). Imported here so create_all makes the tables; kept out of
 # __all__ below so the long line there never needs editing.
 from app.models.ra_question import RAQuestion  # noqa: F401
@@ -38,6 +40,45 @@ from app.models.ra_question_part import RAQuestionPart  # noqa: F401
 from app.models.ra_bagheera_message import RABagheeraMessage  # noqa: F401
 from app.models import competition  # noqa: F401 -- register the Rescue tables
 
-__all__ = ["User", "UserRole", "Question", "Difficulty", "ERDiagramQuestion", "Attempt", "UserProgress", "Lab", "LabSession", "LabAttempt", "LabTask", "LabTaskSubmission", "Assessment", "AssessmentItem", "AssessmentClassWindow", "ErdTutorConversation", "ErdTutorMessage", "ErdPromptVersion", "TutorChatConversation", "TutorChatMessage", "QueryReview", "LoginActivity", "SqlConcept", "SqlConceptPrerequisite", "QuestionConcept", "LearningEvent", "ConceptMastery", "SoloClassification", "SqlTutorConversation", "SqlTutorMessage", "UserPreference"]
+# Stars (points)
+from app.models.point_event import PointEvent  # noqa: F401
 
-from app.models.normalization import NormalizationQuestion, NormalizationSubmission, NormalizationReview  # noqa: F401
+__all__ = [
+    "User",
+    "UserRole",
+    "Question",
+    "Difficulty",
+    "ERDiagramQuestion",
+    "Attempt",
+    "UserProgress",
+    "Lab",
+    "LabSession",
+    "LabAttempt",
+    "LabTask",
+    "LabTaskSubmission",
+    "Assessment",
+    "AssessmentItem",
+    "AssessmentClassWindow",
+    "ErdTutorConversation",
+    "ErdTutorMessage",
+    "ErdPromptVersion",
+    "TutorChatConversation",
+    "TutorChatMessage",
+    "QueryReview",
+    "LoginActivity",
+    "SqlConcept",
+    "SqlConceptPrerequisite",
+    "QuestionConcept",
+    "LearningEvent",
+    "ConceptMastery",
+    "SoloClassification",
+    "SqlTutorConversation",
+    "SqlTutorMessage",
+    "UserPreference",
+]
+
+from app.models.normalization import (
+    NormalizationQuestion,
+    NormalizationSubmission,
+    NormalizationReview,
+)  # noqa: F401

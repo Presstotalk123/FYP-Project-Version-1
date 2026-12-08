@@ -2,6 +2,8 @@
 
 import { QuestionDetail } from '@/types/question.types';
 import { DescriptionMarkdown } from '@/components/common/DescriptionMarkdown';
+import { StarBadge } from '@/components/common/StarBadge';
+import { useStarBadges } from '@/hooks/use-star-badges';
 
 interface QuestionPanelProps {
   question: QuestionDetail;
@@ -15,14 +17,18 @@ const difficultyBadge: Record<string, string> = {
 };
 
 export function QuestionPanel({ question }: QuestionPanelProps) {
+  const { starsFor } = useStarBadges();
   return (
     <div style={{ height: '100%', overflow: 'auto' }}>
       <div style={{ padding: 16, display: 'grid', gap: 14 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
           <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>{question.title}</h3>
-          <span className={`badge ${difficultyBadge[question.difficulty] ?? 'neutral'}`}>
-            {question.difficulty.charAt(0).toUpperCase() + question.difficulty.slice(1)}
-          </span>
+          <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+            <span className={`badge ${difficultyBadge[question.difficulty] ?? 'neutral'}`}>
+              {question.difficulty.charAt(0).toUpperCase() + question.difficulty.slice(1)}
+            </span>
+            <StarBadge stars={starsFor('question', question.id)} />
+          </div>
         </div>
 
         <DescriptionMarkdown content={question.description} fontSize={13} />

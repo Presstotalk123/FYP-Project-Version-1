@@ -47,6 +47,8 @@ import { useErImageDraft } from "@/hooks/use-er-image-draft";
 import { useErdGuideDismissed } from "@/hooks/use-erd-guide";
 import { useBlockBrowserBack } from "@/hooks/use-block-browser-back";
 import { useWarnBeforeUnload } from "@/hooks/use-warn-before-unload";
+import { useStarBadges } from "@/hooks/use-star-badges";
+import { StarBadge } from "@/components/common/StarBadge";
 import type {
   ERRubricJson,
   ERSubmissionRequest,
@@ -194,6 +196,7 @@ export function ERDiagramWorkspace({ question, weight, backUrl }: WorkspaceProps
   const timer = useAssessmentTimer();
   useBlockBrowserBack(!!backUrl);
   useWarnBeforeUnload(!!backUrl);
+  const { starsFor } = useStarBadges();
   const [submissionMode, setSubmissionMode] = useState<"drawio" | "image" | null>(null);
   const [submissionImageFiles, setSubmissionImageFiles] = useState<File[]>([]);
   // Object URL for previewing the staged image (fresh drop or restored draft).
@@ -943,6 +946,7 @@ export function ERDiagramWorkspace({ question, weight, backUrl }: WorkspaceProps
             <Text c="dimmed" mt={4}>
               Difficulty: {question.difficulty}
             </Text>
+            <StarBadge stars={starsFor("er_question", question.id)} />
             <AssessmentTimer />
             <QuestionWeightBadge weight={weight} />
           </Group>

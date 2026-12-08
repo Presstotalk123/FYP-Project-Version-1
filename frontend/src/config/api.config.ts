@@ -102,6 +102,7 @@ export const API_ENDPOINTS = {
   },
   SETTINGS: {
     ERD: '/settings/erd',
+    TIERS: '/settings/tiers',
   },
   COURSE_INFO: {
     BASE: '/course-info',
@@ -197,5 +198,10 @@ export const API_ENDPOINTS = {
   LEADERBOARD: {
     LAB: (labId: number) => `/leaderboard/labs/${labId}`,
     OVERALL: '/leaderboard/overall',
+  },
+  POINTS: {
+    ME: '/points/me',
+    HISTORY: '/points/me/history',
+    BADGES: '/points/me/badges',
   },
 };

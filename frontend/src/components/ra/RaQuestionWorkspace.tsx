@@ -8,6 +8,8 @@ import { raQueryKeys, raService } from '@/services/ra.service';
 import { RaCheckResponse, RaError, RaSubmitResponse, RaVerdict as Verdict } from '@/types/ra.types';
 import { RaEditor } from './RaEditor';
 import { RA_DIFFICULTY_LABEL } from './RaOff';
+import { StarBadge, starsSuffix } from '@/components/common/StarBadge';
+import { useStarBadges } from '@/hooks/use-star-badges';
 import { RaRelations } from './RaRelations';
 import { RaStepStructure } from './RaStepStructure';
 import { RaSteps } from './RaSteps';
@@ -65,6 +67,8 @@ export function RaQuestionWorkspace({ questionId }: { questionId: number }) {
     staleTime: 0,
   });
   const question = questionQuery.data;
+  // Practice only: an assessment's copy has its own id, so no badge there.
+  const { starsFor } = useStarBadges();
   const parts = useMemo(() => question?.parts ?? [], [question]);
 
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -169,7 +173,8 @@ export function RaQuestionWorkspace({ questionId }: { questionId: number }) {
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             <span className="badge badge-ra">RA</span>
             <span className={`badge ${question.difficulty}`}>{RA_DIFFICULTY_LABEL[question.difficulty]}</span>
-            {question.solved && <span className="badge badge-success">✓ Solved</span>}
+            <StarBadge stars={starsFor('ra_question', question.id)} mergedIntoCompleted={question.solved} />
+            {question.solved && <span className="badge badge-success">✓ Solved{starsSuffix(starsFor('ra_question', question.id))}</span>}
             {multi && !question.solved && !question.hide_correctness && (
               <span className="badge neutral">{solvedCount} of {parts.length} parts solved</span>
             )}

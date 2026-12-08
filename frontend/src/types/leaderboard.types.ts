@@ -41,7 +41,7 @@ export interface LabLeaderboardResponse {
   correctness_hidden: boolean;
 }
 
-/** One student's practice completions across SQL questions, ER questions and labs. */
+/** One student's practice completions across SQL, ER, labs, RA and normalization. */
 export interface OverallLeaderboardRow {
   rank: number;
   student_id: number | null;
@@ -51,6 +51,9 @@ export interface OverallLeaderboardRow {
   sql_completed: number;
   erd_completed: number;
   labs_completed: number;
+  /** Always 0 while RA is off. */
+  ra_completed: number;
+  normalization_completed: number;
   total: number;
   is_me: boolean;
 }
@@ -59,4 +62,6 @@ export interface OverallLeaderboardResponse {
   rows: OverallLeaderboardRow[];
   class_groups: string[];
   my_rank: number | null;
+  /** Whether to show the RA column. */
+  ra_enabled: boolean;
 }

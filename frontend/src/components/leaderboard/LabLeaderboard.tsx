@@ -9,9 +9,8 @@ import { labService } from '@/services/lab.service';
 import { leaderboardService } from '@/services/leaderboard.service';
 import { queryKeys } from '@/services/query-keys';
 import { LabTaskStatus } from '@/types/leaderboard.types';
-import {
-  ClassGroupSelect, LeaderboardPager, MyRankText, RankBadge, ROW_ME_STYLE, apiErrorDetail, usePagedRows,
-} from './shared';
+import { Pager, usePagedRows } from '@/components/common/Pager';
+import { ClassGroupSelect, MyRankText, RankBadge, ROW_ME_STYLE, apiErrorDetail } from './shared';
 
 const TASK_MARK: Record<LabTaskStatus, { mark: string; color: string; label: string }> = {
   solved: { mark: '✓', color: 'green', label: 'Solved' },
@@ -31,8 +30,6 @@ export function LabLeaderboard({ showEmail }: { showEmail: boolean }) {
   const [pickedLabId, setPickedLabId] = useState<number | null>(null);
   const [classGroup, setClassGroup] = useState<string | null>(null);
 
-  // Reuse the lab list the Labs pages already cache: the backend returns only
-  // published labs to students, all non-deleted bank labs to staff.
   const labsQuery = useQuery({
     queryKey: isStaff ? queryKeys.labs : queryKeys.studentLabs,
     queryFn: () => labService.getLabs(),
@@ -158,7 +155,7 @@ export function LabLeaderboard({ showEmail }: { showEmail: boolean }) {
               </Table.Tbody>
             </Table>
           </Card>
-          <LeaderboardPager paged={paged} />
+          <Pager paged={paged} />
         </>
       )}
     </>

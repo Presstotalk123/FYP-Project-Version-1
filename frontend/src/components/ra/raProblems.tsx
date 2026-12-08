@@ -13,6 +13,8 @@ import { QueryClient, useQuery } from '@tanstack/react-query';
 import { useRaStatus } from '@/hooks/use-ra-status';
 import { raQueryKeys, raService } from '@/services/ra.service';
 import { RaQuestionListItem } from '@/types/ra.types';
+import { StarBadge } from '@/components/common/StarBadge';
+import { useStarBadges } from '@/hooks/use-star-badges';
 
 export const RA_CATEGORY = 'ra' as const;
 export const RA_CATEGORY_LABEL = 'Relational Algebra';
@@ -103,14 +105,16 @@ export function raCategoryFromUrl(): typeof RA_CATEGORY | null {
 
 /** The badges an RA card shows after its difficulty: parts, then the page's own Completed badge / progress / attempts. */
 export function RaCardBadges({ item, completedBadge }: {
-  item: { completed?: boolean; attempts_count?: number; parts_total?: number; parts_solved?: number };
+  item: { id: number; completed?: boolean; attempts_count?: number; parts_total?: number; parts_solved?: number };
   completedBadge: ReactNode;
 }) {
   const parts = item.parts_total ?? 1;
   const solved = item.parts_solved ?? 0;
   const attempts = item.attempts_count ?? 0;
+  const { starsFor } = useStarBadges();
   return (
     <>
+      <StarBadge stars={starsFor('ra_question', item.id)} mergedIntoCompleted={!!item.completed} />
       {parts > 1 && <span className="badge neutral" title="Sub-questions on the same schema">{parts} parts</span>}
       {item.completed ? completedBadge : parts > 1 && solved > 0 ? (
         <span className="badge neutral">{solved} of {parts} solved</span>

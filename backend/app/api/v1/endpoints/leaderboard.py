@@ -68,6 +68,6 @@ def get_overall_leaderboard(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Rank every active student by SQL questions + ER questions + labs completed."""
+    """Rank every active student by SQL + ER + labs + RA + normalization completed."""
     payload = leaderboard_service.overall_leaderboard(db, class_group)
     return leaderboard_service.apply_viewer(payload, current_user)

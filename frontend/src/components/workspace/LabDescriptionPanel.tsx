@@ -20,6 +20,8 @@ import { LabDetail, LabTask, LabTaskCreate, LabTaskProgress, LabQueryHistoryResp
 import { StudentQueryReviewPanel } from './StudentQueryReviewPanel';
 import { DescriptionMarkdown } from '@/components/common/DescriptionMarkdown';
 import { MarkdownDescriptionField } from '@/components/common/MarkdownDescriptionField';
+import { StarBadge } from '@/components/common/StarBadge';
+import { useStarBadges } from '@/hooks/use-star-badges';
 
 /* ── SVG icons ── */
 const IconPlus = () => (
@@ -232,6 +234,7 @@ export function LabDescriptionPanel({
   studentEmail = '',
 }: LabDescriptionPanelProps) {
   const [activeTab, setActiveTab] = useState<string>(reviewMode ? 'review' : 'description');
+  const { starsFor, labTooltip } = useStarBadges();
   const [isCreatingTask, setIsCreatingTask] = useState(false);
   const [taskTitle, setTaskTitle] = useState('');
   const [taskDescription, setTaskDescription] = useState('');
@@ -327,7 +330,10 @@ export function LabDescriptionPanel({
           <div style={{ padding: 16, display: 'grid', gap: 14 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
               <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>{lab.title}</h3>
-              {sessionId && <span className="badge badge-success">Active Session</span>}
+              <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                <StarBadge stars={starsFor('lab', lab.id)} title={labTooltip} />
+                {sessionId && <span className="badge badge-success">Active Session</span>}
+              </div>
             </div>
 
             <DescriptionMarkdown content={lab.description} fontSize={13} />

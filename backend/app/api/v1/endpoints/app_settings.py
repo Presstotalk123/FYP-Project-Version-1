@@ -5,8 +5,7 @@ offer an action before the user attempts it. Writes are staff/admin only.
 The tiered-badge settings are the exception: students never need them (their own
 tiers come with /points/me/history), so reads are staff-only and writes admin-only.
 """
-from datetime import datetime
-from typing import List, Optional
+from typing import List
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field, field_validator
@@ -56,7 +55,6 @@ def update_erd_settings(
 class TierSettingsUpdate(BaseModel):
     thresholds: List[int] = Field(..., description="Solves for Basic, Intermediate, Advanced, Master")
     single_tier_class_groups: List[str] = Field(..., description="The pilot's control group: no tiers shown")
-    course_ended_at: Optional[datetime] = Field(None, description="When the course ended (Top Ranker badge)")
 
     @field_validator("thresholds")
     @classmethod
@@ -76,7 +74,6 @@ def _tier_settings(db: Session) -> TierSettings:
     return TierSettings(
         thresholds=[thresholds[t] for t in points_service.TIERS],
         single_tier_class_groups=settings_service.get_json(db, settings_service.TIER_SINGLE_TIER_GROUPS) or [],
-        course_ended_at=points_service.course_ended_at(db),
         class_groups=leaderboard_service.class_groups(db),
     )
 
@@ -99,8 +96,5 @@ def update_tier_settings(
     settings_service.set_json(db, settings_service.TIER_THRESHOLDS, body.thresholds, updated_by=current_user.id)
     settings_service.set_json(db, settings_service.TIER_SINGLE_TIER_GROUPS,
                               sorted(set(body.single_tier_class_groups)), updated_by=current_user.id)
-    settings_service.set_json(db, settings_service.COURSE_ENDED_AT,
-                              body.course_ended_at.isoformat() if body.course_ended_at else None,
-                              updated_by=current_user.id)
     db.commit()
     return _tier_settings(db)

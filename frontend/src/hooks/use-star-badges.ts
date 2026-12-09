@@ -3,19 +3,20 @@ import { useAuth } from '@/contexts/AuthContext';
 import { pointsService } from '@/services/points.service';
 import { queryKeys } from '@/services/query-keys';
 
-export type StarItemKind = 'question' | 'er_question' | 'ra_question' | 'normalization_question' | 'lab';
+export type StarItemKind = 'question' | 'er_question' | 'ra_question' | 'normalization_question' | 'lab' | 'quest';
 
 export interface StarInfo {
   value: number;
   earned: boolean;
 }
 
-const VALUES_KEY: Record<StarItemKind, 'questions' | 'er_questions' | 'ra_questions' | 'normalization_questions' | 'labs'> = {
+const VALUES_KEY: Record<StarItemKind, 'questions' | 'er_questions' | 'ra_questions' | 'normalization_questions' | 'labs' | 'quests'> = {
   question: 'questions',
   er_question: 'er_questions',
   ra_question: 'ra_questions',
   normalization_question: 'normalization_questions',
   lab: 'labs',
+  quest: 'quests',
 };
 
 /**

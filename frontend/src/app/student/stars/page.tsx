@@ -98,7 +98,7 @@ export default function StudentStarsPage() {
         <div className="page-head">
           <div>
             <h2>My Stars</h2>
-            <p>Stars and badges you&apos;ve earned for completing practice, and how to earn more.</p>
+            <p>Stars and badges you&apos;ve earned for completing practice and quests, and how to earn more.</p>
           </div>
           <div className="button-row">
             <button className="btn btn-secondary" onClick={refresh} disabled={refreshing} title="Reload latest data from the server">
@@ -153,13 +153,15 @@ export default function StudentStarsPage() {
               <>
                 <h3 style={{ margin: '4px 0 6px' }}>Topic badges</h3>
                 <Text size="sm" c="dimmed" mb={12}>
-                  Reach {TIER_ORDER.map((t) => `${TIER_LABEL[t]} (${data.tiers!.thresholds[t]})`).join(', ')} solved
-                  practice questions in a topic. At most {data.tiers.daily_limit} per topic count each day.
+                  {TIER_LABEL.basic} needs {data.tiers.thresholds.basic} completed quest or solved practice question in a
+                  topic; {TIER_ORDER.slice(1).map((t) => `${TIER_LABEL[t]} (${data.tiers!.thresholds[t]})`).join(', ')} count
+                  quests scored 80% or more and solved practice questions. At most {data.tiers.daily_limit} per topic count
+                  each day.
                 </Text>
                 {data.tiers.topics.length === 0 ? (
                   <div className="da-alert alert-info" style={{ marginBottom: 26 }}>
                     <strong>No topics started yet</strong>
-                    <span>Solve a practice question to earn Basic in its topic.</span>
+                    <span>Complete a quest or solve a practice question to earn Basic in its topic.</span>
                   </div>
                 ) : (
                   <div className="card" style={{ marginBottom: 26, padding: 0, overflowX: 'auto' }}>
@@ -184,7 +186,7 @@ export default function StudentStarsPage() {
                               <Text size="sm">
                                 {t.next_tier
                                   ? `${t.counted} of ${t.next_threshold} to ${TIER_LABEL[t.next_tier]}`
-                                  : `${t.counted} solved · Master reached`}
+                                  : `${t.counted} counted · Master reached`}
                               </Text>
                             </Table.Td>
                           </Table.Tr>
@@ -225,7 +227,7 @@ export default function StudentStarsPage() {
             {data.events.length === 0 ? (
               <div className="da-alert alert-info">
                 <strong>No stars yet</strong>
-                <span>Solve a practice question or complete a lab to earn your first stars.</span>
+                <span>Solve a practice question, complete a lab or pass a quest to earn your first stars.</span>
               </div>
             ) : (
               <>

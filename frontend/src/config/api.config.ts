@@ -204,4 +204,17 @@ export const API_ENDPOINTS = {
     HISTORY: '/points/me/history',
     BADGES: '/points/me/badges',
   },
+  QUESTS: {
+    TOPICS: '/quests/topics',
+    LIST: '/quests',
+    DETAIL: (id: number) => `/quests/${id}`,
+    START: (id: number) => `/quests/${id}/start`,
+    HINT: (id: number, attemptId: number) => `/quests/${id}/attempts/${attemptId}/hint`,
+    SUBMIT: (id: number, attemptId: number) => `/quests/${id}/attempts/${attemptId}/submit`,
+    MANAGE: '/quests/manage',
+    MANAGE_DETAIL: (id: number) => `/quests/manage/${id}`,
+    MANAGE_PUBLISH: (id: number) => `/quests/manage/${id}/publish`,
+    MANAGE_RELEASE: (id: number) => `/quests/manage/${id}/release`,
+    MANAGE_RESULTS: (id: number) => `/quests/manage/${id}/results`,
+  },
 };

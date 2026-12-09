@@ -17,12 +17,16 @@ Rules shared by every award:
 Completion semantics mirror the leaderboard / Report page (services/leaderboard.py,
 services/student_report.py) so stars never disagree with what those pages show.
 
+Quests (services/quests.py) earn stars too, once, the first time an attempt
+reaches the pass mark.
+
 Two kinds of badge are credited here too, as ledger rows:
   * tiered topic badges (EduQuest 4th Gen): Basic / Intermediate / Advanced / Master
-    per topic, from qualifying practice solves (see ``_tier_events``);
+    per topic, from quests and practice solves (see ``_tier_events``);
   * EduQuest's single-tier badges that Akela has the data for (``BADGES``).
 Students in the pilot's single-tier (control) class groups don't see tiers; theirs
-are still recorded, with 0 stars, so both groups' progress can be compared.
+are still recorded so both groups' progress can be compared. Tiers pay no stars, so
+both groups earn stars by the same rules and badges are the only difference.
 """
 import json
 import logging
@@ -47,6 +51,7 @@ from app.models.login_activity import LoginActivity
 from app.models.normalization import NormalizationQuestion, NormalizationSubmission
 from app.models.point_event import PointEvent
 from app.models.progress import UserProgress
+from app.models.quest import Quest
 from app.models.question import Question
 from app.models.question_concept import QuestionConcept
 from app.models.ra_attempt import RAAttempt
@@ -55,6 +60,7 @@ from app.models.sql_concept import SqlConcept
 from app.models.user import User, UserRole
 from app.services import app_settings as settings_service
 from app.services import leaderboard as leaderboard_service
+from app.services import quests as quest_service
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +76,9 @@ POINT_RULES = {
     "lab_complete_bonus": 10,
     "lab_finish_rank": {1: 15, 2: 10, 3: 5},
     "login_day": 3,             # daily check-in: first login of each SGT calendar day
-    "topic_tier": {"basic": 10, "intermediate": 20, "advanced": 30, "master": 50},
+    "quest": quest_service.QUEST_STARS,  # by quest difficulty, at the first attempt >= PASS_PERCENT
+    # 0 so both pilot groups earn stars by the same rules (only the tiered group sees tiers)
+    "topic_tier": {"basic": 0, "intermediate": 0, "advanced": 0, "master": 0},
 }
 
 REASON_LABELS = {
@@ -81,6 +89,7 @@ REASON_LABELS = {
     "lab_complete": "Completed lab",
     "lab_finish_rank": "Top-3 finisher on a lab",
     "login_day": "Daily check-in",
+    "quest": "Passed a quest",
     "topic_tier": "Reached a topic tier",
     "badge": "Earned a badge",
 }
@@ -195,9 +204,11 @@ def rules(tiers_on: bool = True) -> list[dict]:
         {"label": "Be the 1st / 2nd / 3rd student to complete a lab",
          "stars": f"+{ranks[1]} / +{ranks[2]} / +{ranks[3]}"},
         {"label": "Log in (once per day)", "stars": f"+{POINT_RULES['login_day']}"},
+        {"label": f"Score {quest_service.PASS_PERCENT}% or more on a quest (once per quest)",
+         "stars": "+{easy} Easy / +{medium} Medium / +{hard} Hard".format(**POINT_RULES["quest"])},
     ]
-    if tiers_on:
-        tier_stars = POINT_RULES["topic_tier"]
+    tier_stars = POINT_RULES["topic_tier"]
+    if tiers_on and any(tier_stars.values()):
         out.append({"label": "Reach Basic / Intermediate / Advanced / Master in a topic",
                     "stars": " / ".join(f"+{tier_stars[t]}" for t in TIERS)})
     badge_stars = sorted({b["stars"] for b in BADGES.values()})
@@ -323,8 +334,6 @@ def _completion_times(db: Session, lab_id: int, task_ids: list[int]) -> dict[int
 
 
 def _earned_labs(db: Session, user_id: int) -> list[dict]:
-    """Lab stars arrive together when every task is solved: per-task stars + the
-    completion bonus, plus a finish-order bonus for the first three to complete."""
     solved_labs = [
         lab_id for (lab_id,) in
         db.query(LabTaskSubmission.lab_id)
@@ -374,6 +383,13 @@ def _earned_labs(db: Session, user_id: int) -> list[dict]:
     return earned
 
 
+def _earned_quests(quests: list[dict]) -> list[dict]:
+    return [
+        {"reason": "quest", "source_key": f"quest:{q['quest_id']}", "amount": q["stars"], "earned_at": q["passed_at"]}
+        for q in quests if q["passed_at"] is not None
+    ]
+
+
 def _login_time(login_date: date, created_at: Optional[datetime]) -> datetime:
     if created_at is not None and _utc(created_at).astimezone(SGT).date() == login_date:
         return _utc(created_at)
@@ -402,14 +418,8 @@ def _login_day_title(source_key: str) -> str:
 
 # --- Tiered topic badges -----------------------------------------------------------
 
-def _tier_events(db: Session, user_id: int, sql: list[dict], er: list[dict],
-                 ra: list[dict]) -> dict[str, list[datetime]]:
-    """{topic: [time of each qualifying solve]}. One solve per item per topic:
-      * SQL: a solved question counts toward every concept it is tagged with;
-      * ERD / RA: a passed / solved question (the same items that earn stars);
-      * normalization: a submission scoring NORMALIZATION_TIER_PERCENT or more;
-      * graph: a solved task in a graph lab.
-    SQL labs don't count. Practice only, hidden-correctness items left out."""
+def _tier_events(db: Session, user_id: int, sql: list[dict], er: list[dict], ra: list[dict],
+                 quests: list[dict]) -> tuple[dict[str, list[datetime]], dict[str, list[datetime]]]:
     topics: dict[str, list[datetime]] = defaultdict(list)
 
     sql_times = {e["question_id"]: _utc(e["earned_at"]) for e in sql}
@@ -462,7 +472,15 @@ def _tier_events(db: Session, user_id: int, sql: list[dict], er: list[dict],
     )
     topics["graph"].extend(_utc(first) for (first,) in graph_tasks)
 
-    return {topic: times for topic, times in topics.items() if times}
+    completed = defaultdict(list, {topic: list(times) for topic, times in topics.items()})
+    qualifying = defaultdict(list, {topic: list(times) for topic, times in topics.items()})
+    for q in quests:
+        for topic in q["topics"]:
+            completed[topic].append(_utc(q["completed_at"]))
+            if q["passed_at"] is not None:
+                qualifying[topic].append(_utc(q["passed_at"]))
+    return ({topic: times for topic, times in completed.items() if times},
+            {topic: times for topic, times in qualifying.items() if times})
 
 
 def _counted(times: list[datetime]) -> list[datetime]:
@@ -476,16 +494,16 @@ def _counted(times: list[datetime]) -> list[datetime]:
     return out
 
 
-def _earned_tiers(events: dict[str, list[datetime]], thresholds: dict[str, int],
-                  tiers_on: bool) -> list[dict]:
-    """A ledger row per tier reached, dated at the solve that reached it. Tiers come
-    in order (thresholds are strictly increasing) and are never taken back. The
-    control group's rows carry 0 stars."""
+def _earned_tiers(events: tuple[dict[str, list[datetime]], dict[str, list[datetime]]],
+                  thresholds: dict[str, int], tiers_on: bool) -> list[dict]:
+    completed, qualifying = events
     earned = []
-    for topic, times in events.items():
-        counted = _counted(times)
+    for topic in set(completed) | set(qualifying):
+        counted_completed = _counted(completed.get(topic, []))
+        counted_qualifying = _counted(qualifying.get(topic, []))
         for tier in TIERS:
             needed = thresholds[tier]
+            counted = counted_completed if tier == "basic" else counted_qualifying
             if len(counted) < needed:
                 break
             earned.append({
@@ -551,9 +569,6 @@ def _earned_badges(db: Session, user: User, days: dict[date, datetime]) -> list[
         reached = _streak_reached(days, length)
         if reached is not None:
             earned.append(_badge(key, reached))
-    # Top Ranker (EduQuest: highest in the course group once the course expires):
-    # rank 1 in the student's class group on the Overall leaderboard, counting only
-    # work done before the course ended. Ties all win.
     ended_at = course_ended_at(db)
     if ended_at is not None and user.class_group and datetime.now(timezone.utc) >= ended_at:
         if user.id in _top_ranker_winners(db, user.class_group, ended_at):
@@ -573,10 +588,12 @@ def sync_points(db: Session, user: User) -> int:
     sql = _earned_sql(db, user.id)
     er = _earned_er(db, user.id)
     ra = _earned_ra(db, user.id)
+    quests = quest_service.quest_progress(db, user.id)
     days = _login_days(db, user.id)
-    tiers = _earned_tiers(_tier_events(db, user.id, sql, er, ra), tier_thresholds(db), tiers_enabled(db, user))
+    tiers = _earned_tiers(_tier_events(db, user.id, sql, er, ra, quests), tier_thresholds(db),
+                          tiers_enabled(db, user))
     earned = (sql + er + ra + _earned_normalization(db, user.id) + _earned_labs(db, user.id)
-              + _earned_logins(days) + tiers + _earned_badges(db, user, days))
+              + _earned_quests(quests) + _earned_logins(days) + tiers + _earned_badges(db, user, days))
     new_rows = [
         PointEvent(user_id=user.id, **{**e, "earned_at": _utc(e["earned_at"])})
         for e in earned if (e["reason"], e["source_key"]) not in credited
@@ -595,13 +612,6 @@ def sync_points(db: Session, user: User) -> int:
 
 
 def badges(db: Session, user_id: int) -> dict:
-    """What each practice item is worth, and which ones the student has earned, for
-    the ⭐ badges on the question/lab/RA lists and workspaces.
-
-    Only published practice items are listed, so assessment-owned clones (different
-    ids) never get a badge. Items that currently hide correctness keep their value
-    but are left out of ``earned`` — showing "earned" would reveal the answer was right.
-    """
     questions = {
         qid: _difficulty_points(diff) for qid, diff in
         db.query(Question.id, Question.difficulty).filter(
@@ -653,7 +663,7 @@ def badges(db: Session, user_id: int) -> dict:
         db.query(PointEvent.source_key).filter(
             PointEvent.user_id == user_id,
             PointEvent.reason.in_(("sql_question", "er_question", "ra_question",
-                                   "normalization_question", "lab_complete")),
+                                   "normalization_question", "lab_complete", "quest")),
         ).all()
     } - hidden
 
@@ -663,6 +673,7 @@ def badges(db: Session, user_id: int) -> dict:
         "ra_questions": ra_questions,
         "normalization_questions": normalization_questions,
         "labs": labs,
+        "quests": quest_service.published_quest_stars(db),
         "lab_task": POINT_RULES["lab_task"],
         "lab_complete_bonus": POINT_RULES["lab_complete_bonus"],
         "lab_finish_rank": POINT_RULES["lab_finish_rank"],
@@ -683,7 +694,6 @@ def summary(db: Session, user_id: int) -> dict:
 
 
 def _topic_labels(db: Session, topics) -> dict[str, str]:
-    """Display names for topic keys; SQL topics use the concept's name."""
     slugs = [t.split(":", 1)[1] for t in topics if t.startswith("sql:")]
     names = dict(db.query(SqlConcept.slug, SqlConcept.display_name).filter(SqlConcept.slug.in_(slugs)).all()) \
         if slugs else {}
@@ -719,6 +729,7 @@ def history(db: Session, user_id: int) -> list[dict]:
     ra_titles = titles(RAQuestion, (e.ra_question_id for e in events))
     norm_titles = titles(NormalizationQuestion,
                          (key_id(e.source_key) for e in events if e.reason == "normalization_question"))
+    quest_titles = titles(Quest, (key_id(e.source_key) for e in events if e.reason == "quest"))
     # "tier:sql:inner_join:advanced" -> topic "sql:inner_join", tier "advanced"
     tier_parts = {e.id: e.source_key.split(":", 1)[1].rsplit(":", 1) for e in events if e.reason == "topic_tier"}
     topic_labels = _topic_labels(db, {topic for topic, _tier in tier_parts.values()})
@@ -734,6 +745,8 @@ def history(db: Session, user_id: int) -> list[dict]:
             return badge["name"] if badge else None
         if e.reason == "normalization_question":
             return norm_titles.get(key_id(e.source_key))
+        if e.reason == "quest":
+            return quest_titles.get(key_id(e.source_key))
         return (q_titles.get(e.question_id) or er_titles.get(e.er_diagram_question_id)
                 or lab_titles.get(e.lab_id) or ra_titles.get(e.ra_question_id))
 
@@ -755,7 +768,9 @@ def topic_tiers(db: Session, user: User) -> dict:
     sql = _earned_sql(db, user.id)
     er = _earned_er(db, user.id)
     ra = _earned_ra(db, user.id)
-    counted = {topic: len(_counted(times)) for topic, times in _tier_events(db, user.id, sql, er, ra).items()}
+    completed, qualifying = _tier_events(db, user.id, sql, er, ra, quest_service.quest_progress(db, user.id))
+    counted_completed = {topic: len(_counted(times)) for topic, times in completed.items()}
+    counted_qualifying = {topic: len(_counted(times)) for topic, times in qualifying.items()}
 
     reached: dict[str, int] = {}
     for (source_key,) in db.query(PointEvent.source_key).filter(
@@ -764,12 +779,14 @@ def topic_tiers(db: Session, user: User) -> dict:
         if tier in TIERS:
             reached[topic] = max(reached.get(topic, -1), TIERS.index(tier))
 
-    topics = set(counted) | set(reached)
+    topics = set(counted_completed) | set(counted_qualifying) | set(reached)
     labels = _topic_labels(db, topics)
     rows = []
     for topic in topics:
         level = reached.get(topic, -1)
         next_tier = TIERS[level + 1] if level + 1 < len(TIERS) else None
+        # Progress toward the next tier: completed items for Basic, qualifying ones after.
+        counted = counted_completed if next_tier == "basic" else counted_qualifying
         rows.append({
             "topic": topic,
             "label": labels[topic],
@@ -793,7 +810,6 @@ def topic_tiers(db: Session, user: User) -> dict:
 
 
 def badge_catalogue(db: Session, user_id: int) -> list[dict]:
-    """Every single-tier badge with when this student earned it (null if not yet)."""
     earned = dict(
         db.query(PointEvent.source_key, PointEvent.earned_at)
         .filter(PointEvent.user_id == user_id, PointEvent.reason == "badge").all()

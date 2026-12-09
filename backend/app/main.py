@@ -119,6 +119,7 @@ for _stmt in (
     "ALTER TABLE er_submissions ADD COLUMN regraded_at TIMESTAMP",
     "ALTER TABLE er_submissions ADD COLUMN deductions_json TEXT",
     "ALTER TABLE platform_sessions ADD COLUMN left_at TIMESTAMP",
+    "ALTER TABLE quests ADD COLUMN answers_released_at TIMESTAMP",
 ):
     with engine.connect() as _conn:
         try:
@@ -247,6 +248,10 @@ app.include_router(leaderboard.router, prefix="/api/v1")
 # Stars (points ledger)
 from app.api.v1.endpoints import points  # noqa: E402
 app.include_router(points.router, prefix="/api/v1")
+
+# Quests (staff-made multiple-choice quizzes)
+from app.api.v1.endpoints import quests  # noqa: E402
+app.include_router(quests.router, prefix="/api/v1")
 
 # Relational Algebra (FYP): switched off (404) unless RA_ENABLED=true. Imported on its
 # own line, not added to the long import above, to keep merges with main conflict-free.

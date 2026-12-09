@@ -1,4 +1,3 @@
-/** The ⭐ count in the nav. */
 export interface PointsSummary {
   balance: number;
   lifetime: number;
@@ -14,7 +13,7 @@ export interface PointRule {
 export interface PointEventRow {
   id: number;
   reason: 'sql_question' | 'er_question' | 'ra_question' | 'normalization_question' | 'lab_complete'
-    | 'lab_finish_rank' | 'login_day' | 'topic_tier' | 'badge' | string;
+    | 'lab_finish_rank' | 'login_day' | 'quest' | 'topic_tier' | 'badge' | string;
   label: string;
   item_title: string | null;
   amount: number;
@@ -31,11 +30,13 @@ export interface PointsBadges {
   normalization_questions: Record<string, number>;
   /** Lab id -> stars for completing it. */
   labs: Record<string, number>;
+  /** Published quest id -> stars for reaching the pass mark. */
+  quests: Record<string, number>;
   lab_task: number;
   lab_complete_bonus: number;
   /** Finish place ("1".."3") -> extra stars. */
   lab_finish_rank: Record<string, number>;
-  /** Credited items, e.g. "question:12", "lab:3". Items hiding correctness are left out. */
+  /** Credited items, e.g. "question:12", "lab:3", "quest:4". Items hiding correctness are left out. */
   earned: string[];
 }
 
@@ -48,7 +49,7 @@ export interface TopicTierRow {
   label: string;
   /** Highest tier reached; null before Basic. */
   tier: TierName | null;
-  /** Qualifying solves counted so far (daily limit applied). */
+  /** Items counted toward the next tier (daily limit applied): completed ones for Basic, qualifying ones after. */
   counted: number;
   /** Null once Master is reached. */
   next_tier: TierName | null;

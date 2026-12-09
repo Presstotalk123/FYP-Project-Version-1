@@ -124,4 +124,13 @@ export const queryKeys = {
   myStarsHistory: ['myStarsHistory'] as const,
   // Per-item star values + earned set for the ⭐ badges; refreshed with myStars.
   myStarBadges: ['myStarBadges'] as const,
+  
+  // Quests: student list/detail, staff list/detail/results, and the topic picker.
+  studentQuests: ['studentQuests'] as const,
+  studentQuest: (id: number) => ['studentQuest', id] as const,
+  staffQuests: ['staffQuests'] as const,
+  staffQuest: (id: number) => ['staffQuest', id] as const,
+  staffQuestResults: (id: number) => ['staffQuestResults', id] as const,
+  questTopics: ['questTopics'] as const,
+  questClassGroups: ['questClassGroups'] as const,
 };

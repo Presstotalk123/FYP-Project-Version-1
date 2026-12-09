@@ -31,6 +31,7 @@ export function HeaderNav() {
   const staffLinks = [
     { label: "Dashboard", href: "/admin", exact: true },
     { label: "Problems", href: "/admin/problems" },
+    { label: "Quests", href: "/admin/quests" },
     { label: "Labs", href: "/admin/labs" },
     { label: "Competition", href: "/admin/competitions" },
     { label: "Assessments", href: "/admin/assessments" },
@@ -53,6 +54,7 @@ export function HeaderNav() {
     { label: "Course Info", href: "/student/course" },
     { label: "Questions", href: "/student", exact: true },
     { label: "SQL Labs", href: "/student/labs" },
+    { label: "Quests", href: "/student/quests" },
     ...(competitionCapability.data?.enabled ? [{ label: "Competition", href: "/student/competitions" }] : []),
     { label: "Assessments", href: "/student/assessments" },
     { label: "My Learning", href: "/student/analytics" },

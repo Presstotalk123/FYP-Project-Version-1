@@ -209,8 +209,8 @@ def lab_leaderboard(db: Session, lab_id: int, class_group: Optional[str] = None)
 #
 # Each helper returns {user_id: {item_id: completed_at}} for practice items only.
 # Items that hide correctness from students are left out: counting them would let
-# a student see a submission was right. The completion time lets the Top Ranker
-# badge (services/points.py) rank only work done before the course ended.
+# a student see a submission was right. The completion time lets
+# overall_leaderboard(before=...) rank only work done before a given time.
 
 def _utc(dt: Optional[datetime]) -> Optional[datetime]:
     """Comparable timestamps: naive values (SQLite) are already UTC."""

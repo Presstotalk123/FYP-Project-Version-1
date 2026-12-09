@@ -3,7 +3,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Table, Text } from '@mantine/core';
-import { IconFlame, IconSchool, IconTargetArrow, IconTrophy, type Icon } from '@tabler/icons-react';
+import { IconDiamond, IconFlame, IconSchool, IconTargetArrow, IconTrophy, type Icon } from '@tabler/icons-react';
 import { ProtectedRoute } from '@/components/common/ProtectedRoute';
 import { DashboardLayout } from '@/components/common/DashboardLayout';
 import { Pager, usePagedRows } from '@/components/common/Pager';
@@ -31,7 +31,7 @@ const BADGE_ICON: Record<string, Icon> = {
   first_attempt: IconTargetArrow,
   consecutive_30_days: IconFlame,
   semester: IconSchool,
-  top_ranker: IconTrophy,
+  perfectionist: IconDiamond,
 };
 
 function BadgeArt({ badgeKey, earned }: { badgeKey: string; earned: boolean }) {

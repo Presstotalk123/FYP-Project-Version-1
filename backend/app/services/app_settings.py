@@ -18,8 +18,6 @@ ERD_STUDENT_AUTHORING = "erd.student_authoring_enabled"
 TIER_THRESHOLDS = "tiers.thresholds"
 #: Class groups in the single-tier (control) group of the tiered-badge pilot.
 TIER_SINGLE_TIER_GROUPS = "tiers.single_tier_class_groups"
-#: When the course ended (ISO datetime), for the Top Ranker badge. Unset = not ended.
-COURSE_ENDED_AT = "tiers.course_ended_at"
 
 DEFAULTS: dict[str, bool] = {
     ERD_STUDENT_AUTHORING: False,
@@ -28,7 +26,6 @@ DEFAULTS: dict[str, bool] = {
 JSON_DEFAULTS: dict[str, Any] = {
     TIER_THRESHOLDS: [1, 3, 5, 7],
     TIER_SINGLE_TIER_GROUPS: [],
-    COURSE_ENDED_AT: None,
 }
 
 _TRUE = {"1", "true", "yes", "on"}

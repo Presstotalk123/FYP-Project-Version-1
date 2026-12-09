@@ -253,6 +253,10 @@ app.include_router(points.router, prefix="/api/v1")
 from app.api.v1.endpoints import quests  # noqa: E402
 app.include_router(quests.router, prefix="/api/v1")
 
+# Tutorial attendance (Wooclap results uploaded by staff)
+from app.api.v1.endpoints import tutorial_attendance  # noqa: E402
+app.include_router(tutorial_attendance.router, prefix="/api/v1")
+
 # Relational Algebra (FYP): switched off (404) unless RA_ENABLED=true. Imported on its
 # own line, not added to the long import above, to keep merges with main conflict-free.
 from app.api.v1.endpoints import ra  # noqa: E402

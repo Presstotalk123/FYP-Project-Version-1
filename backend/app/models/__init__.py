@@ -46,6 +46,9 @@ from app.models.point_event import PointEvent  # noqa: F401
 # Quests
 from app.models.quest import Quest, QuestTopic, QuestQuestion, QuestAttempt  # noqa: F401
 
+# Tutorial attendance (Wooclap imports)
+from app.models.tutorial_attendance import TutorialSession, TutorialAttendance  # noqa: F401
+
 __all__ = [
     "User",
     "UserRole",

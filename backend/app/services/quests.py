@@ -167,7 +167,8 @@ def _apply_fields(quest: Quest, data) -> None:
 
 def create_quest(db: Session, data, user: User) -> dict:
     _check_topics(db, data.topics)
-    quest = Quest(difficulty=data.difficulty, created_by=user.id, source="staff", is_published=0, is_deleted=0)
+    quest = Quest(difficulty=data.difficulty, created_by=user.id,
+                  source="generated" if data.generated else "staff", is_published=0, is_deleted=0)
     _apply_fields(quest, data)
     quest.topics = [QuestTopic(topic=t) for t in data.topics]
     _set_questions(quest, data.questions or [])
@@ -193,6 +194,8 @@ def update_quest(db: Session, quest_id: int, data) -> dict:
             quest.topics = [QuestTopic(topic=t) for t in data.topics]
         if data.questions is not None:
             _set_questions(quest, data.questions)
+            if data.generated:
+                quest.source = "generated" 
     _apply_fields(quest, data)
     if quest.is_published == 1:
         _check_publishable(quest)

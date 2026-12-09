@@ -177,6 +177,13 @@ class Settings(BaseSettings):
     # so the two do not share a number.
     ERD_RUBRIC_TIMEOUT_SECONDS: int = 300
 
+    # Azure OpenAI for quest generation from lecture slides. QUEST_-prefixed so it can
+    # get its own key or deployment later; unset, each falls back to the ERD value
+    # (endpoint and key as a pair; the deployment to ERD_AZURE_OPENAI_GRADE_DEPLOYMENT).
+    QUEST_AZURE_OPENAI_ENDPOINT: Optional[str] = None
+    QUEST_AZURE_OPENAI_API_KEY: Optional[str] = None
+    QUEST_AZURE_OPENAI_DEPLOYMENT: Optional[str] = None
+
     # --- Akela multi-agent / learning-analytics platform ---------------------
     # Two independent flags so telemetry + mastery can be built and validated
     # dark (writing learning_events silently) before any student-facing chat

@@ -36,6 +36,16 @@ export interface QuestIn {
   topics: string[];
   /** Omit to keep the current questions (required once anyone has attempted). */
   questions?: QuestQuestionIn[];
+  /** Some questions were drafted from slides: the quest is saved with source "generated". */
+  generated?: boolean;
+}
+
+export interface QuestGenerateResult {
+  questions: QuestQuestionIn[];
+  /** Questions the AI returned that broke the quest rules, so were left out. */
+  dropped: number;
+  /** The file was too long, so only its start was used. */
+  truncated: boolean;
 }
 
 export interface QuestQuestionOut {

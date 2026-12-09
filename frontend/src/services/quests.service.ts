@@ -1,6 +1,8 @@
 import api from './api.service';
 import { API_ENDPOINTS } from '@/config/api.config';
 import {
+  QuestDifficulty,
+  QuestGenerateResult,
   QuestIn,
   QuestResults,
   QuestStaffDetail,
@@ -71,5 +73,13 @@ export const questsService = {
 
   async results(id: number): Promise<QuestResults> {
     return (await api.get<QuestResults>(Q.MANAGE_RESULTS(id))).data;
+  },
+
+  async generate(file: File, numQuestions: number, difficulty: QuestDifficulty): Promise<QuestGenerateResult> {
+    const body = new FormData();
+    body.append('file', file);
+    body.append('num_questions', String(numQuestions));
+    body.append('difficulty', difficulty);
+    return (await api.post<QuestGenerateResult>(Q.GENERATE, body, { timeout: 240000 })).data;
   },
 };

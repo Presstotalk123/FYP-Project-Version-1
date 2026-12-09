@@ -1,12 +1,14 @@
 from typing import List
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.dependencies import get_current_user, require_staff_role
 from app.models.user import User, UserRole
 from app.schemas.quest import (
+    Difficulty,
+    QuestGenerateResult,
     QuestHintIn,
     QuestHintOut,
     QuestIn,
@@ -19,6 +21,7 @@ from app.schemas.quest import (
     StudentQuestDetail,
     StudentQuestSummary,
 )
+from app.services import quest_generation
 from app.services import quests as quest_service
 
 router = APIRouter(prefix="/quests", tags=["quests"])
@@ -79,6 +82,17 @@ def delete_quest(quest_id: int, db: Session = Depends(get_db), current_user: Use
 @router.get("/manage/{quest_id}/results", response_model=QuestResults)
 def quest_results(quest_id: int, db: Session = Depends(get_db), current_user: User = Depends(require_staff_role)):
     return quest_service.results(db, quest_id)
+
+
+@router.post("/generate", response_model=QuestGenerateResult)
+async def generate_questions(
+    file: UploadFile = File(..., description="Lecture slides: PDF or PPTX"),
+    num_questions: int = Form(5, ge=1, le=20),
+    difficulty: Difficulty = Form("medium"),
+    current_user: User = Depends(require_staff_role),
+):
+    data = await file.read(quest_generation.MAX_FILE_BYTES + 1)
+    return await quest_generation.generate(file.filename, data, num_questions, difficulty)
 
 
 # --- Students ---------------------------------------------------------------------

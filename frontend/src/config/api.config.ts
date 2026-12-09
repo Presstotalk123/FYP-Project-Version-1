@@ -216,5 +216,6 @@ export const API_ENDPOINTS = {
     MANAGE_PUBLISH: (id: number) => `/quests/manage/${id}/publish`,
     MANAGE_RELEASE: (id: number) => `/quests/manage/${id}/release`,
     MANAGE_RESULTS: (id: number) => `/quests/manage/${id}/results`,
+    GENERATE: '/quests/generate',
   },
 };

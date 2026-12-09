@@ -46,6 +46,7 @@ class QuestIn(BaseModel):
     topics: List[str] = Field(default_factory=list)
     questions: Optional[List[QuestQuestionIn]] = Field(
         None, description="Omit to keep the current questions (required once anyone has attempted)")
+    generated: bool = Field(False, description="Some questions were drafted from slides (marks source 'generated')")
 
     @field_validator("class_groups", "topics")
     @classmethod
@@ -62,6 +63,12 @@ class QuestIn(BaseModel):
         if self.opens_at and self.due_at and self.due_at <= self.opens_at:
             raise ValueError("The due date must be after the open date")
         return self
+
+
+class QuestGenerateResult(BaseModel):
+    questions: List[QuestQuestionIn] = Field(..., description="Drafts for the quest form; nothing is saved")
+    dropped: int = Field(0, description="Questions the AI returned that broke the quest rules")
+    truncated: bool = Field(False, description="The file was too long, so only its start was used")
 
 
 class QuestOptionOut(BaseModel):

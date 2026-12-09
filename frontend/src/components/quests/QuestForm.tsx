@@ -3,12 +3,16 @@
 import { useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Group, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
+import { Dropzone, MIME_TYPES } from '@mantine/dropzone';
+import { IconPresentation, IconUpload, IconX } from '@tabler/icons-react';
+import dropzoneStyles from '@/app/er-diagram/add/page.module.css';
 import { isoToSgtInput, sgtInputToIso } from '@/components/admin/TimingGatewaySection';
 import { assessmentService } from '@/services/assessment.service';
 import { questsService } from '@/services/quests.service';
 import { queryKeys } from '@/services/query-keys';
-import type { QuestDifficulty, QuestIn, QuestStaffDetail, QuestTopicOption } from '@/types/quest.types';
+import type { QuestDifficulty, QuestGenerateResult, QuestIn, QuestStaffDetail, QuestTopicOption } from '@/types/quest.types';
 import { errorDetail } from './quest-format';
 
 const labelStyle: React.CSSProperties = { fontSize: 13, fontWeight: 700, color: 'var(--brand-charcoal)' };
@@ -56,6 +60,23 @@ function toDrafts(quest?: QuestStaffDetail): QuestionDraft[] {
   }));
 }
 
+const isBlank = (q: QuestionDraft) =>
+  !q.text.trim() && !q.explanation.trim() && !q.hint.trim() && q.options.every((o) => !o.text.trim() && !o.reason.trim());
+
+function generatedDrafts(result: QuestGenerateResult): QuestionDraft[] {
+  return result.questions.map((q) => ({
+    key: ++draftKey,
+    text: q.text,
+    options: q.options.map((o) => ({ text: o.text, reason: o.reason ?? '' })),
+    correct: Math.max(0, q.options.findIndex((o) => o.is_correct)),
+    explanation: q.explanation ?? '',
+    hint: q.hint ?? '',
+  }));
+}
+
+const MAX_GENERATE = 20;
+const SLIDES_MAX_BYTES = 20 * 1024 ** 2; // matches the backend's limit
+
 function groupTopics(topics: QuestTopicOption[]): [string, QuestTopicOption[]][] {
   const groups = new Map<string, QuestTopicOption[]>();
   for (const t of topics) {
@@ -84,6 +105,12 @@ export function QuestForm({ quest }: { quest?: QuestStaffDetail }) {
   const [questions, setQuestions] = useState<QuestionDraft[]>(() => toDrafts(quest));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [slides, setSlides] = useState<File | null>(null);
+  const [generateCount, setGenerateCount] = useState(5);
+  const [generating, setGenerating] = useState(false);
+  const [generateError, setGenerateError] = useState<string | null>(null);
+  // Any question drafted from slides marks the quest as generated when it is saved.
+  const [usedGenerator, setUsedGenerator] = useState(false);
 
   const topicsQuery = useQuery({ queryKey: queryKeys.questTopics, queryFn: () => questsService.getTopics() });
   const groupsQuery = useQuery({ queryKey: queryKeys.questClassGroups, queryFn: () => assessmentService.getAllClassGroups() });
@@ -120,6 +147,31 @@ export function QuestForm({ quest }: { quest?: QuestStaffDetail }) {
       next.splice(index + delta, 0, item);
       return next;
     });
+
+  const handleGenerate = async () => {
+    if (!slides) return;
+    setGenerateError(null);
+    setGenerating(true);
+    try {
+      const result = await questsService.generate(slides, generateCount, difficulty);
+      // Add after the questions already here; only untouched blank ones make way.
+      setQuestions((qs) => [...qs.filter((q) => !isBlank(q)), ...generatedDrafts(result)]);
+      setUsedGenerator(true);
+      const notes = [
+        result.dropped > 0 ? `${result.dropped} more didn't meet the question rules and were left out.` : '',
+        result.truncated ? 'The file was long, so only its first part was used.' : '',
+      ].filter(Boolean).join(' ');
+      notifications.show({
+        title: 'Questions added',
+        message: `Added ${result.questions.length} draft question${result.questions.length === 1 ? '' : 's'}. Check them before saving. ${notes}`.trim(),
+        color: 'green',
+      });
+    } catch (err) {
+      setGenerateError(errorDetail(err, 'Failed to generate questions'));
+    } finally {
+      setGenerating(false);
+    }
+  };
 
   const validate = (): string | null => {
     if (!title.trim()) return 'Enter a title.';
@@ -158,6 +210,7 @@ export function QuestForm({ quest }: { quest?: QuestStaffDetail }) {
           explanation: q.explanation.trim() || null,
           hint: q.hint.trim() || null,
         })),
+        generated: usedGenerator,
       }),
     };
     try {
@@ -292,6 +345,69 @@ export function QuestForm({ quest }: { quest?: QuestStaffDetail }) {
           wrong; they, and the explanation, are shown to students only once you release the answers. A hint is optional
           and students choose whether to open it.
         </p>
+        {!locked && (
+          <div style={{ ...boxStyle, display: 'grid', gap: 10 }}>
+            <span style={labelStyle}>Generate from slides</span>
+            <p style={helpStyle}>
+              Upload lecture slides (PDF or PowerPoint .pptx) and the AI drafts questions at the difficulty chosen
+              above. They are added below for you to check and edit; nothing is saved until you save the quest. The
+              file isn&apos;t stored. Scanned PDFs and picture-only slides can&apos;t be used.
+            </p>
+            <Dropzone
+              className={dropzoneStyles.dropzoneRoot}
+              onDrop={(files) => { setSlides(files[0] ?? null); setGenerateError(null); }}
+              onReject={(rejected) => {
+                const tooBig = rejected[0]?.errors.some((e) => e.code === 'file-too-large');
+                setGenerateError(tooBig ? 'That file is over 20 MB.' : 'Choose a PDF or PowerPoint (.pptx) file.');
+              }}
+              maxSize={SLIDES_MAX_BYTES}
+              accept={[MIME_TYPES.pdf, MIME_TYPES.pptx]}
+              multiple={false}
+              disabled={generating}
+            >
+              <Group justify="center" gap="xl" mih={110} className={dropzoneStyles.dropzoneInner}>
+                <Dropzone.Accept>
+                  <IconUpload size={52} color="var(--mantine-color-blue-6)" stroke={1.5} />
+                </Dropzone.Accept>
+                <Dropzone.Reject>
+                  <IconX size={52} color="var(--mantine-color-red-6)" stroke={1.5} />
+                </Dropzone.Reject>
+                <Dropzone.Idle>
+                  <IconPresentation size={52} color="var(--mantine-color-dimmed)" stroke={1.5} />
+                </Dropzone.Idle>
+                <div>
+                  <Text size="xl" inline>
+                    {slides ? slides.name : 'Drag slides here or click to select a file'}
+                  </Text>
+                  <Text size="sm" c="dimmed" inline mt={7} component="div">
+                    {slides ? 'Click or drop another file to replace it' : 'PDF or PowerPoint (.pptx), up to 20 MB'}
+                  </Text>
+                </div>
+              </Group>
+            </Dropzone>
+            <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+              <div style={{ display: 'grid', gap: 6 }}>
+                <label htmlFor="quest-generate-count" style={{ ...labelStyle, fontWeight: 600 }}>Questions</label>
+                <input id="quest-generate-count" className="da-input" type="number" min={1} max={MAX_GENERATE}
+                  style={{ width: 90 }} disabled={generating} value={generateCount}
+                  onChange={(e) => setGenerateCount(Math.min(MAX_GENERATE, Math.max(1, Number(e.target.value) || 1)))} />
+              </div>
+              <button type="button" className="btn btn-secondary" disabled={!slides || generating || saving}
+                onClick={handleGenerate}>
+                {generating ? 'Generating…' : 'Generate questions'}
+              </button>
+            </div>
+            {generating && (
+              <p role="status" style={helpStyle}>Reading the slides and writing questions. This can take a minute or two.</p>
+            )}
+            {generateError && (
+              <div className="da-alert alert-error" role="alert">
+                <strong>Couldn&apos;t generate</strong>
+                <span>{generateError}</span>
+              </div>
+            )}
+          </div>
+        )}
         {questions.map((q, qi) => (
           <div key={q.key} className="card" style={{ display: 'grid', gap: 10 }}>
             <div className="button-row">
@@ -367,7 +483,7 @@ export function QuestForm({ quest }: { quest?: QuestStaffDetail }) {
         <button type="button" className="btn btn-secondary" onClick={() => router.push('/admin/quests')} disabled={saving}>
           Cancel
         </button>
-        <button type="submit" className="btn btn-brand" disabled={saving}>
+        <button type="submit" className="btn btn-brand" disabled={saving || generating}>
           {saving ? 'Saving…' : isEdit ? 'Save Changes' : 'Create Quest'}
         </button>
       </div>

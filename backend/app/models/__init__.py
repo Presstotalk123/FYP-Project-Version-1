@@ -43,6 +43,9 @@ from app.models import competition  # noqa: F401 -- register the Rescue tables
 # Stars (points)
 from app.models.point_event import PointEvent  # noqa: F401
 
+# Quests
+from app.models.quest import Quest, QuestTopic, QuestQuestion, QuestAttempt  # noqa: F401
+
 __all__ = [
     "User",
     "UserRole",

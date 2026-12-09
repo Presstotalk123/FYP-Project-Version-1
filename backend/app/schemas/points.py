@@ -17,7 +17,7 @@ class PointRule(BaseModel):
 class PointEventRow(BaseModel):
     id: int
     reason: str = Field(..., description="sql_question | er_question | ra_question | normalization_question | "
-                                         "lab_complete | lab_finish_rank | login_day | topic_tier | badge")
+                                         "lab_complete | lab_finish_rank | login_day | quest | topic_tier | badge")
     label: str = Field(..., description="Human-readable reason, e.g. 'Completed lab'")
     item_title: Optional[str] = Field(None, description="The question or lab the stars were for")
     amount: int
@@ -30,10 +30,11 @@ class PointsBadges(BaseModel):
     ra_questions: Dict[int, int] = Field(..., description="RA question id -> stars (empty while RA is off)")
     normalization_questions: Dict[int, int] = Field(..., description="Normalization question id -> stars")
     labs: Dict[int, int] = Field(..., description="Lab id -> stars for completing it (tasks x per-task + bonus)")
+    quests: Dict[int, int] = Field(..., description="Published quest id -> stars for reaching the pass mark")
     lab_task: int
     lab_complete_bonus: int
     lab_finish_rank: Dict[int, int] = Field(..., description="Finish place -> extra stars")
-    earned: List[str] = Field(..., description='Credited items, e.g. "question:12", "lab:3"; hidden items left out')
+    earned: List[str] = Field(..., description='Credited items, e.g. "question:12", "lab:3", "quest:4"; hidden items left out')
 
 
 class TopicTierRow(BaseModel):
@@ -41,13 +42,13 @@ class TopicTierRow(BaseModel):
     topic: str = Field(..., description='Stable topic key, e.g. "sql:inner_join", "erd", "graph"')
     label: str
     tier: Optional[str] = Field(None, description="basic | intermediate | advanced | master; null before Basic")
-    counted: int = Field(..., description="Qualifying solves counted so far (daily limit applied)")
+    counted: int = Field(..., description="Items counted toward the next tier (daily limit applied): completed ones for Basic, qualifying ones after")
     next_tier: Optional[str] = Field(None, description="Null once Master is reached")
     next_threshold: Optional[int] = None
 
 
 class TopicTiers(BaseModel):
-    thresholds: Dict[str, int] = Field(..., description="Tier -> qualifying solves needed")
+    thresholds: Dict[str, int] = Field(..., description="Tier -> items needed")
     daily_limit: int = Field(..., description="Solves per topic per day that count toward tiers")
     topics: List[TopicTierRow] = Field(..., description="Topics the student has started")
     topics_not_started: int

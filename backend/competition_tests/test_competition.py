@@ -14,7 +14,7 @@ from app.core.competition_comparator import matches
 from app.core.competition_executor import execute, fixture_path
 from app.database import Base
 from app.models.competition import Competition, CompetitionDraft, CompetitionIncident, CompetitionIncidentVersion, CompetitionParticipation, CompetitionReward, CompetitionSubmission, CompetitionSurvey
-from app.models.user import User
+from app.models.user import User, UserRole
 from app.services.incident_authoring import adaptation, mutate, normalise_source, validate_document
 from conftest import document
 
@@ -671,6 +671,81 @@ def test_delete_published_competition_hides_access_and_retains_history(published
     assert session.get(CompetitionParticipation, part)
     assert session.get(CompetitionSubmission, submitted["id"])
     assert session.query(CompetitionReward).filter_by(participation_id=part).one().xp == 10
+
+
+@pytest.mark.parametrize("role", [UserRole.STAFF, UserRole.ADMIN])
+@pytest.mark.parametrize("resource", ["competition-incidents", "competitions"])
+def test_delete_all_includes_drafts_preserves_history_and_keeps_other_resource(published, role, resource):
+    client, session, identity, comp_id, part = published
+    submitted, _ = report(client, part, "gameplay:0", correct=True)
+    identity["id"] = 1
+    session.get(User, 1).role = role
+    session.commit()
+    version = session.query(CompetitionIncidentVersion).order_by(CompetitionIncidentVersion.id).first()
+    client.post("/api/v1/admin/competition-incidents", json={"document": document("Draft")})
+    client.post("/api/v1/admin/competitions", json={"title": "Draft", "description": "", "topic": "joins", "config": {"missions": [version.id]}})
+    base = f"/api/v1/admin/{resource}"
+    items = client.get(base).json()
+    assert len(items) == (4 if resource == "competition-incidents" else 2)
+    # Already deleted records must not be counted again or have their revisions changed.
+    removed_id = items[0]["id"]
+    assert client.delete(f"{base}/{removed_id}").status_code == 200
+    model = CompetitionIncident if resource == "competition-incidents" else Competition
+    session.expire_all()
+    previous_revision = session.get(model, removed_id).revision if resource == "competition-incidents" else None
+    assert client.delete(base).json() == {"deleted_count": len(items) - 1}
+    assert client.get(base).json() == []
+    assert client.delete(base).json() == {"deleted_count": 0}
+    session.expire_all()
+    assert all(session.get(model, row["id"]).is_deleted for row in items)
+    assert session.get(CompetitionParticipation, part)
+    assert session.get(CompetitionSubmission, submitted["id"])
+    assert session.query(CompetitionReward).filter_by(participation_id=part).one().xp == 10
+    assert client.get(f"/api/v1/admin/competition-incident-versions/{version.id}").status_code == 200
+    if resource == "competition-incidents":
+        assert session.get(model, removed_id).revision == previous_revision
+        assert client.get("/api/v1/admin/competition-incident-versions").json() == []
+        assert all(not v.is_approved for v in session.query(CompetitionIncidentVersion))
+        assert len(client.get("/api/v1/admin/competitions").json()) == 2
+        identity["id"] = 2
+        assert client.get(f"/api/v1/competition-sessions/{part}/items/gameplay:0").status_code == 200
+        assert client.get(f"/api/v1/competitions/{comp_id}").json()["participation"]["points"] == 9.75
+    else:
+        assert len(client.get("/api/v1/admin/competition-incidents").json()) == 4
+        assert all(not c.published for c in session.query(Competition))
+        identity["id"] = 2
+        assert client.get("/api/v1/competitions").json() == []
+        assert client.get(f"/api/v1/competition-sessions/{part}/items/gameplay:0").status_code == 404
+
+
+@pytest.mark.parametrize("resource", ["competition-incidents", "competitions"])
+def test_delete_all_requires_staff(published, resource):
+    client, session, identity, comp_id, part = published
+    assert client.delete(f"/api/v1/admin/{resource}").status_code == 403
+    identity["id"] = 1
+    assert client.get(f"/api/v1/admin/{resource}").json()
+
+
+def test_delete_all_incidents_rolls_back_both_changes_on_database_failure(published):
+    client, session, identity, comp_id, part = published
+    identity["id"] = 1
+    engine = session.get_bind()
+
+    def fail_incident_update(conn, cursor, statement, parameters, context, executemany):
+        if statement.startswith("UPDATE competition_incidents SET"):
+            raise RuntimeError("Simulated database failure")
+
+    event.listen(engine, "before_cursor_execute", fail_incident_update)
+    try:
+        with pytest.raises(RuntimeError, match="Simulated database failure"):
+            client.delete("/api/v1/admin/competition-incidents")
+    finally:
+        event.remove(engine, "before_cursor_execute", fail_incident_update)
+    session.expire_all()
+    assert len(client.get("/api/v1/admin/competition-incidents").json()) == 3
+    assert len(client.get("/api/v1/admin/competition-incident-versions").json()) == 3
+    assert all(not row.is_deleted for row in session.query(CompetitionIncident))
+    assert all(row.is_approved for row in session.query(CompetitionIncidentVersion))
 
 
 @pytest.mark.parametrize("method,path", [

@@ -34,6 +34,8 @@ def migrate(bind=engine):
         ):
             if column not in {c["name"] for c in inspect(conn).get_columns(table)}:
                 conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} INTEGER NOT NULL DEFAULT {default}"))
+        if "explanation_grade" not in {c["name"] for c in inspect(conn).get_columns("competition_submissions")}:
+            conn.execute(text("ALTER TABLE competition_submissions ADD COLUMN explanation_grade JSON"))
     return [t.name for t in tables]
 
 

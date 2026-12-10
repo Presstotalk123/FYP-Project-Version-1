@@ -14,7 +14,7 @@ export default function CompetitionsPage() {
   const capability = useQuery({ queryKey: queryKeys.competitionCapabilities(user?.id ?? 0), queryFn: competitionService.capabilities, enabled: !!user, staleTime: 0, refetchOnMount: true });
   const query = useQuery({ queryKey: queryKeys.studentCompetitions(user?.id ?? 0), queryFn: competitionService.list, enabled: !!user && !!capability.data?.enabled, staleTime: 0, refetchOnMount: true });
   return <CompetitionShell>
-    <div className={styles.hero}><span className={styles.eyebrow}>Database Rescue</span><h1>Find the fault. Restore the feature.</h1><p>Investigate application complaints, gather evidence and repair SQL that runs but returns the wrong results. Earn answer points for restored incidents. Participation comes from submitting the required answers, regardless of correctness or speed.</p></div>
+    <div className={styles.hero}><span className={styles.eyebrow}>Database Rescue</span><h1>Find the fault. Restore the feature.</h1><p>Investigate application complaints, gather evidence and repair SQL that runs but returns the wrong results. Earn answer points from SQL correctness (75%) and your explanation (25%). Participation comes from submitting the required answers, regardless of correctness or speed.</p></div>
     <div className={styles.between}><h2>Competitions</h2><button className="btn btn-secondary" disabled={query.isFetching} onClick={() => { void capability.refetch(); void query.refetch(); }}>Refresh</button></div>
     <ErrorNotice message={query.error ? getApiErrorMessage(query.error) : capability.error ? getApiErrorMessage(capability.error) : null} />
     {(capability.isLoading || query.isLoading) && <p role="status">Loading competitions…</p>}

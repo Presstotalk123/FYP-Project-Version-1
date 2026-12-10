@@ -1,5 +1,7 @@
 from pydantic_settings import BaseSettings
+from pydantic import Field
 from typing import Optional
+from pathlib import Path
 
 
 class Settings(BaseSettings):
@@ -98,6 +100,13 @@ class Settings(BaseSettings):
     AI_ENABLE_TEMPERATURE: bool = True      # Set to False to disable passing temperature (e.g., for o1/o3/gpt-5 models)
     AI_AZURE_ENDPOINT: str = ""             # https://<resource>.openai.azure.com/
     AI_AZURE_API_VERSION: str = "2024-02-01"
+
+    # Competition explanations use Azure's unified v1 API. When all three are
+    # unset, reuse the ERD Azure grading deployment, then the AI_* Azure settings.
+    COMPETITION_AZURE_OPENAI_ENDPOINT: Optional[str] = None
+    COMPETITION_AZURE_OPENAI_API_KEY: Optional[str] = None
+    COMPETITION_AZURE_OPENAI_DEPLOYMENT: Optional[str] = None
+    COMPETITION_EXPLANATION_TIMEOUT_SECONDS: int = Field(default=30, ge=1, le=120)
 
     # AskNarelle Flask API
     ASKNARELLE_API_URL: str = ""
@@ -234,7 +243,7 @@ class Settings(BaseSettings):
     NORMALIZATION_SEMANTIC_MODEL: str = ""
 
     class Config:
-        env_file = ".env"
+        env_file = Path(__file__).resolve().parents[1] / ".env"
         case_sensitive = True
 
 

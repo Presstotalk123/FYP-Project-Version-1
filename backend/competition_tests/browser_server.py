@@ -28,6 +28,19 @@ from app.models.competition import Competition, CompetitionIncident, Competition
 from app.core.competition_executor import digest
 from app.services.incident_authoring import validate_document, PARSER_VERSION
 
+# Only automated browser tests opt into a fake provider. Manual previews use
+# normal Azure configuration and report missing credentials honestly.
+if os.environ.get("RESCUE_TEST_MOCK_EXPLANATION_GRADING") == "1":
+    from app.services import competition_explanation_grading
+
+    def mock_grade(*_args):
+        return ({"diagnosis_score": 4, "explanation_score": 5,
+                 "diagnosis_feedback": "Identifies the SQL mechanism with a minor omission.",
+                 "explanation_feedback": "Connects the fault to the affected records and corrected output."},
+                "mock-azure-deployment", "mock-response")
+
+    competition_explanation_grading._request_grade = mock_grade
+
 
 @asynccontextmanager
 async def lifespan(_app):

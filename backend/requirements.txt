@@ -15,7 +15,7 @@ sqlglot==30.25.0  # Pin the parser used by reproducible Database Rescue artifact
 z3-solver==4.15.4.0  # RA grading: proves answers equivalent (pinned: same verdicts everywhere)
 google-auth>=2.0.0
 requests>=2.31.0
-openai>=1.0.0
+openai>=2.6.1  # Structured explanation grading via chat.completions.parse
 pandas>=2.0.0
 openpyxl>=3.1.0
 xlrd>=2.0.0

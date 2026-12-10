@@ -121,6 +121,7 @@ class CompetitionSubmission(Base):
     help_level = Column(Integer, nullable=False, default=0)
     status = Column(String(20), nullable=False, default="pending")
     result = Column(JSON)
+    explanation_grade = Column(JSON)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     graded_at = Column(DateTime(timezone=True))
 

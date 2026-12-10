@@ -64,6 +64,31 @@ async def lifespan(_app):
         db.add(Competition(id=1, title="Database Rescue: Joins", description="Investigate the Easy and Medium incidents from the presentation. Restore the student directory (10 points) and support dashboard (20 points).", topic="joins", published=1, content_hash=digest(definitions), created_by=1,
                            config={"missions": versions, "class_groups": [], "leaderboard": True, "time_tiebreak": True, "points": {"easy": 10, "medium": 20, "hard": 30}}))
         db.commit()
+        # The same private pack used for Azure imports is ready to play locally.
+        # This bootstrap runs only in the disposable preview, never app.main.
+        pack = json.loads((Path(__file__).resolve().parents[1] / "app/data/database_rescue_dev_competitions.json").read_text(encoding="utf-8"))
+        dev_versions = {}
+        for entry in pack["incidents"]:
+            doc = entry["document"]
+            checked = validate_document(doc)
+            if not checked["valid"]:
+                raise RuntimeError(f"{entry['key']}: {checked['errors']}")
+            incident = CompetitionIncident(title=doc["title"], document=doc, created_by=1, status="approved",
+                                           validation=checked, validated_hash=checked["content_hash"])
+            db.add(incident); db.flush()
+            version = CompetitionIncidentVersion(incident_id=incident.id, document=doc,
+                content_hash=digest({"document": doc, "source_hash": None, "parser_version": checked["parser_version"]}),
+                parser_version=checked["parser_version"], approved_by=1)
+            db.add(version); db.flush()
+            dev_versions[entry["key"]] = version
+        for definition in pack["competitions"]:
+            selected = [dev_versions[key] for key in definition["incident_keys"]]
+            config = {**definition["config"], "missions": [version.id for version in selected]}
+            db.add(Competition(title=definition["title"], description=definition["description"], topic=definition["topic"],
+                config=config, opens_at=definition["opens_at"], closes_at=definition["closes_at"], published=1, created_by=1,
+                content_hash=digest({"title": definition["title"], "topic": definition["topic"], "config": config,
+                                     "versions": [version.content_hash for version in selected]})))
+        db.commit()
     yield
     engine.dispose()
     scratch.cleanup()

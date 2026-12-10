@@ -1,0 +1,2863 @@
+{
+  "version": "rescue-dev-competitions-v1",
+  "origin": "Original synthetic teaching and development fixtures; no external question-bank content.",
+  "notes": "Private instructor material. Expected SQL outputs are exact. LLM score bands are proposed calibration labels, not measured scores or guarantees. All incidents deliberately contain an incorrect query.",
+  "incidents": [
+    {
+      "key": "E01",
+      "document": {
+        "title": "E01 - Student departments are mismatched",
+        "topic": "joins",
+        "difficulty": "easy",
+        "report_style": "verdict",
+        "complaint": "The student directory shows the wrong department or loses registered students.",
+        "business_rules": "Show each student with their department name, ordered by student_id. A student's department_id identifies their department.",
+        "schema_sql": "CREATE TABLE E01Departments(department_id INTEGER PRIMARY KEY, department_name TEXT);\nCREATE TABLE E01Students(student_id INTEGER PRIMARY KEY, student_name TEXT, department_id INTEGER REFERENCES E01Departments(department_id));",
+        "components": [
+          {
+            "id": "report",
+            "label": "Application report",
+            "purpose": "Show each student with their department name, ordered by student_id. A student's department_id identifies their department.",
+            "query": "SELECT s.student_id, s.student_name, d.department_name FROM E01Students s JOIN E01Departments d ON s.student_id=d.department_id ORDER BY s.student_id;",
+            "reference_query": "SELECT s.student_id, s.student_name, d.department_name FROM E01Students s JOIN E01Departments d ON s.department_id=d.department_id ORDER BY s.student_id;",
+            "order_sensitive": true,
+            "numeric_tolerance": 0
+          }
+        ],
+        "culprit_component": "report",
+        "fault_template": "wrong_join_key:v1",
+        "fault_cause": "Student IDs and department IDs identify different entities. Comparing s.student_id with d.department_id loses students when those IDs do not overlap and assigns the wrong department when they happen to overlap. Match s.department_id to d.department_id instead. In the visible records Alice belongs to Business and Ben to Engineering; both students must appear once in student_id order.",
+        "checkpoints": [
+          "Compare the required records and counts with the displayed report.",
+          "Trace the join, grouping or NULL handling for a record that is missing or counted incorrectly.",
+          "Student IDs and department IDs identify different entities. Comparing s.student_id with d.department_id loses students when those IDs do not overlap and assigns the wrong department when they happen to overlap. Match s.department_id to d.department_id instead. In the visible records Alice belongs to Business and Ben to Engineering; both students must appear once in student_id order."
+        ],
+        "scenarios": [
+          {
+            "id": "visible",
+            "label": "Visible",
+            "visible": true,
+            "seed_sql": "INSERT INTO E01Departments VALUES (10, 'Engineering'), (20, 'Business');\nINSERT INTO E01Students VALUES (1, 'Alice', 20), (2, 'Ben', 10);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "student_id",
+                  "student_name",
+                  "department_name"
+                ],
+                "rows": [
+                  [
+                    1,
+                    "Alice",
+                    "Business"
+                  ],
+                  [
+                    2,
+                    "Ben",
+                    "Engineering"
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "overlapping_ids",
+            "label": "Overlapping Ids",
+            "visible": false,
+            "seed_sql": "INSERT INTO E01Departments VALUES (1, 'Arts'), (2, 'Science');\nINSERT INTO E01Students VALUES (1, 'Dana', 2), (2, 'Eli', 1);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "student_id",
+                  "student_name",
+                  "department_name"
+                ],
+                "rows": [
+                  [
+                    1,
+                    "Dana",
+                    "Science"
+                  ],
+                  [
+                    2,
+                    "Eli",
+                    "Arts"
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "shared_department",
+            "label": "Shared Department",
+            "visible": false,
+            "seed_sql": "INSERT INTO E01Departments VALUES (9, 'Law');\nINSERT INTO E01Students VALUES (30, 'Same', 9), (10, 'Same', 9);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "student_id",
+                  "student_name",
+                  "department_name"
+                ],
+                "rows": [
+                  [
+                    10,
+                    "Same",
+                    "Law"
+                  ],
+                  [
+                    30,
+                    "Same",
+                    "Law"
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "empty",
+            "label": "Empty",
+            "visible": false,
+            "seed_sql": "INSERT INTO E01Departments VALUES (5, 'Unused');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "student_id",
+                  "student_name",
+                  "department_name"
+                ],
+                "rows": []
+              }
+            }
+          }
+        ],
+        "oracle_confirmed": true,
+        "alternative_repairs": []
+      },
+      "sample_answers": [
+        {
+          "label": "Correct repair and complete explanation",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT s.student_id, s.student_name, d.department_name FROM E01Students s JOIN E01Departments d ON s.department_id=d.department_id ORDER BY s.student_id;",
+            "explanation": "Student IDs and department IDs identify different entities. Comparing s.student_id with d.department_id loses students when those IDs do not overlap and assigns the wrong department when they happen to overlap. Match s.department_id to d.department_id instead. In the visible records Alice belongs to Business and Ben to Engineering; both students must appear once in student_id order."
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              4,
+              5
+            ],
+            "explanation_score_band": [
+              4,
+              5
+            ]
+          }
+        },
+        {
+          "label": "Correct repair but no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT s.student_id, s.student_name, d.department_name FROM E01Students s JOIN E01Departments d ON s.department_id=d.department_id ORDER BY s.student_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "label": "Unrepaired SQL and no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT s.student_id, s.student_name, d.department_name FROM E01Students s JOIN E01Departments d ON s.student_id=d.department_id ORDER BY s.student_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": false,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "E02",
+      "document": {
+        "title": "E02 - Library members disappear",
+        "topic": "joins",
+        "difficulty": "easy",
+        "report_style": "verdict",
+        "complaint": "Members with no current loan are missing from the library member report.",
+        "business_rules": "Show every member, one row per loan and a NULL loan_id when there is no loan. Order by member_id then loan_id.",
+        "schema_sql": "CREATE TABLE E02Members(member_id INTEGER PRIMARY KEY, member_name TEXT);\nCREATE TABLE E02Loans(loan_id INTEGER PRIMARY KEY, member_id INTEGER REFERENCES E02Members(member_id));",
+        "components": [
+          {
+            "id": "report",
+            "label": "Application report",
+            "purpose": "Show every member, one row per loan and a NULL loan_id when there is no loan. Order by member_id then loan_id.",
+            "query": "SELECT m.member_id, m.member_name, l.loan_id FROM E02Members m INNER JOIN E02Loans l ON l.member_id=m.member_id ORDER BY m.member_id, l.loan_id;",
+            "reference_query": "SELECT m.member_id, m.member_name, l.loan_id FROM E02Members m LEFT JOIN E02Loans l ON l.member_id=m.member_id ORDER BY m.member_id, l.loan_id;",
+            "order_sensitive": true,
+            "numeric_tolerance": 0
+          }
+        ],
+        "culprit_component": "report",
+        "fault_template": "left_to_inner:v1",
+        "fault_cause": "The INNER JOIN retains only members with a matching loan, so a member without a loan disappears. A LEFT JOIN from Members to Loans preserves every member and supplies NULL for an unmatched loan_id. Ava's two loans must produce two rows, while Ben must still appear once with a NULL loan_id; DISTINCT would wrongly hide valid loan rows.",
+        "checkpoints": [
+          "Compare the required records and counts with the displayed report.",
+          "Trace the join, grouping or NULL handling for a record that is missing or counted incorrectly.",
+          "The INNER JOIN retains only members with a matching loan, so a member without a loan disappears. A LEFT JOIN from Members to Loans preserves every member and supplies NULL for an unmatched loan_id. Ava's two loans must produce two rows, while Ben must still appear once with a NULL loan_id; DISTINCT would wrongly hide valid loan rows."
+        ],
+        "scenarios": [
+          {
+            "id": "visible",
+            "label": "Visible",
+            "visible": true,
+            "seed_sql": "INSERT INTO E02Members VALUES (1, 'Ava'), (2, 'Ben');\nINSERT INTO E02Loans VALUES (101, 1), (102, 1);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "member_id",
+                  "member_name",
+                  "loan_id"
+                ],
+                "rows": [
+                  [
+                    1,
+                    "Ava",
+                    101
+                  ],
+                  [
+                    1,
+                    "Ava",
+                    102
+                  ],
+                  [
+                    2,
+                    "Ben",
+                    null
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "no_loans",
+            "label": "No Loans",
+            "visible": false,
+            "seed_sql": "INSERT INTO E02Members VALUES (9, 'Same'), (4, 'Same');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "member_id",
+                  "member_name",
+                  "loan_id"
+                ],
+                "rows": [
+                  [
+                    4,
+                    "Same",
+                    null
+                  ],
+                  [
+                    9,
+                    "Same",
+                    null
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "all_matched",
+            "label": "All Matched",
+            "visible": false,
+            "seed_sql": "INSERT INTO E02Members VALUES (3, 'Cara');\nINSERT INTO E02Loans VALUES (40, 3);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "member_id",
+                  "member_name",
+                  "loan_id"
+                ],
+                "rows": [
+                  [
+                    3,
+                    "Cara",
+                    40
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "empty",
+            "label": "Empty",
+            "visible": false,
+            "seed_sql": "",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "member_id",
+                  "member_name",
+                  "loan_id"
+                ],
+                "rows": []
+              }
+            }
+          }
+        ],
+        "oracle_confirmed": true,
+        "alternative_repairs": []
+      },
+      "sample_answers": [
+        {
+          "label": "Correct repair and complete explanation",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT m.member_id, m.member_name, l.loan_id FROM E02Members m LEFT JOIN E02Loans l ON l.member_id=m.member_id ORDER BY m.member_id, l.loan_id;",
+            "explanation": "The INNER JOIN retains only members with a matching loan, so a member without a loan disappears. A LEFT JOIN from Members to Loans preserves every member and supplies NULL for an unmatched loan_id. Ava's two loans must produce two rows, while Ben must still appear once with a NULL loan_id; DISTINCT would wrongly hide valid loan rows."
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              4,
+              5
+            ],
+            "explanation_score_band": [
+              4,
+              5
+            ]
+          }
+        },
+        {
+          "label": "Correct repair but no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT m.member_id, m.member_name, l.loan_id FROM E02Members m LEFT JOIN E02Loans l ON l.member_id=m.member_id ORDER BY m.member_id, l.loan_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "label": "Unrepaired SQL and no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT m.member_id, m.member_name, l.loan_id FROM E02Members m INNER JOIN E02Loans l ON l.member_id=m.member_id ORDER BY m.member_id, l.loan_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": false,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "E03",
+      "document": {
+        "title": "E03 - Outreach targets existing buyers",
+        "topic": "joins",
+        "difficulty": "easy",
+        "report_style": "verdict",
+        "complaint": "The outreach list includes customers who already ordered and omits customers who never ordered.",
+        "business_rules": "List the customer_id and customer_name of customers with no orders, ordered by customer_id. Customers are identified by ID.",
+        "schema_sql": "CREATE TABLE E03Customers(customer_id INTEGER PRIMARY KEY, customer_name TEXT);\nCREATE TABLE E03Orders(order_id INTEGER PRIMARY KEY, customer_id INTEGER REFERENCES E03Customers(customer_id));",
+        "components": [
+          {
+            "id": "report",
+            "label": "Application report",
+            "purpose": "List the customer_id and customer_name of customers with no orders, ordered by customer_id. Customers are identified by ID.",
+            "query": "SELECT c.customer_id, c.customer_name FROM E03Customers c WHERE EXISTS (SELECT 1 FROM E03Orders o WHERE o.customer_id=c.customer_id) ORDER BY c.customer_id;",
+            "reference_query": "SELECT c.customer_id, c.customer_name FROM E03Customers c WHERE NOT EXISTS (SELECT 1 FROM E03Orders o WHERE o.customer_id=c.customer_id) ORDER BY c.customer_id;",
+            "order_sensitive": true,
+            "numeric_tolerance": 0
+          }
+        ],
+        "culprit_component": "report",
+        "fault_template": "invert_exists:v1",
+        "fault_cause": "EXISTS selects customers who have an order, which reverses the outreach requirement. Correlated NOT EXISTS selects a customer only when no order belongs to that customer's ID. In the visible data Ava has two orders and must be excluded, while Ben has none and must be included once. Repeated names do not make different customers the same person.",
+        "checkpoints": [
+          "Compare the required records and counts with the displayed report.",
+          "Trace the join, grouping or NULL handling for a record that is missing or counted incorrectly.",
+          "EXISTS selects customers who have an order, which reverses the outreach requirement. Correlated NOT EXISTS selects a customer only when no order belongs to that customer's ID. In the visible data Ava has two orders and must be excluded, while Ben has none and must be included once. Repeated names do not make different customers the same person."
+        ],
+        "scenarios": [
+          {
+            "id": "visible",
+            "label": "Visible",
+            "visible": true,
+            "seed_sql": "INSERT INTO E03Customers VALUES (1, 'Ava'), (2, 'Ben');\nINSERT INTO E03Orders VALUES (10, 1), (11, 1);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "customer_id",
+                  "customer_name"
+                ],
+                "rows": [
+                  [
+                    2,
+                    "Ben"
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "same_name",
+            "label": "Same Name",
+            "visible": false,
+            "seed_sql": "INSERT INTO E03Customers VALUES (7, 'Same'), (8, 'Same');\nINSERT INTO E03Orders VALUES (90, 8);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "customer_id",
+                  "customer_name"
+                ],
+                "rows": [
+                  [
+                    7,
+                    "Same"
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "no_orders",
+            "label": "No Orders",
+            "visible": false,
+            "seed_sql": "INSERT INTO E03Customers VALUES (20, 'Dee'), (10, 'Eli');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "customer_id",
+                  "customer_name"
+                ],
+                "rows": [
+                  [
+                    10,
+                    "Eli"
+                  ],
+                  [
+                    20,
+                    "Dee"
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "empty",
+            "label": "Empty",
+            "visible": false,
+            "seed_sql": "",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "customer_id",
+                  "customer_name"
+                ],
+                "rows": []
+              }
+            }
+          }
+        ],
+        "oracle_confirmed": true,
+        "alternative_repairs": []
+      },
+      "sample_answers": [
+        {
+          "label": "Correct repair and complete explanation",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT c.customer_id, c.customer_name FROM E03Customers c WHERE NOT EXISTS (SELECT 1 FROM E03Orders o WHERE o.customer_id=c.customer_id) ORDER BY c.customer_id;",
+            "explanation": "EXISTS selects customers who have an order, which reverses the outreach requirement. Correlated NOT EXISTS selects a customer only when no order belongs to that customer's ID. In the visible data Ava has two orders and must be excluded, while Ben has none and must be included once. Repeated names do not make different customers the same person."
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              4,
+              5
+            ],
+            "explanation_score_band": [
+              4,
+              5
+            ]
+          }
+        },
+        {
+          "label": "Correct repair but no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT c.customer_id, c.customer_name FROM E03Customers c WHERE NOT EXISTS (SELECT 1 FROM E03Orders o WHERE o.customer_id=c.customer_id) ORDER BY c.customer_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "label": "Unrepaired SQL and no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT c.customer_id, c.customer_name FROM E03Customers c WHERE EXISTS (SELECT 1 FROM E03Orders o WHERE o.customer_id=c.customer_id) ORDER BY c.customer_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": false,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "E04",
+      "document": {
+        "title": "E04 - Club roster repeats members",
+        "topic": "joins",
+        "difficulty": "easy",
+        "report_style": "verdict",
+        "complaint": "A club member is listed several times when they attend more than one event.",
+        "business_rules": "List each member who has attended at least one event exactly once, including their ID, ordered by member_id.",
+        "schema_sql": "CREATE TABLE E04Members(member_id INTEGER PRIMARY KEY, member_name TEXT);\nCREATE TABLE E04Attendance(attendance_id INTEGER PRIMARY KEY, member_id INTEGER REFERENCES E04Members(member_id), event_name TEXT);",
+        "components": [
+          {
+            "id": "report",
+            "label": "Application report",
+            "purpose": "List each member who has attended at least one event exactly once, including their ID, ordered by member_id.",
+            "query": "SELECT m.member_id, m.member_name FROM E04Members m JOIN E04Attendance a ON a.member_id=m.member_id ORDER BY m.member_id;",
+            "reference_query": "SELECT DISTINCT m.member_id, m.member_name FROM E04Members m JOIN E04Attendance a ON a.member_id=m.member_id ORDER BY m.member_id;",
+            "order_sensitive": true,
+            "numeric_tolerance": 0
+          }
+        ],
+        "culprit_component": "report",
+        "fault_template": "remove_distinct:v1",
+        "fault_cause": "The one-to-many join produces one row per attendance record, so a member attending several events is repeated. DISTINCT on both member_id and member_name reduces those rows to one per member without merging different people who share a name. Ava's two attendances should yield one roster row, Ben's single attendance one row, and Cara with no attendance no row.",
+        "checkpoints": [
+          "Compare the required records and counts with the displayed report.",
+          "Trace the join, grouping or NULL handling for a record that is missing or counted incorrectly.",
+          "The one-to-many join produces one row per attendance record, so a member attending several events is repeated. DISTINCT on both member_id and member_name reduces those rows to one per member without merging different people who share a name. Ava's two attendances should yield one roster row, Ben's single attendance one row, and Cara with no attendance no row."
+        ],
+        "scenarios": [
+          {
+            "id": "visible",
+            "label": "Visible",
+            "visible": true,
+            "seed_sql": "INSERT INTO E04Members VALUES (1, 'Ava'), (2, 'Ben'), (3, 'Cara');\nINSERT INTO E04Attendance VALUES (10, 1, 'Talk'), (11, 1, 'Trip'), (12, 2, 'Talk');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "member_id",
+                  "member_name"
+                ],
+                "rows": [
+                  [
+                    1,
+                    "Ava"
+                  ],
+                  [
+                    2,
+                    "Ben"
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "shared_names",
+            "label": "Shared Names",
+            "visible": false,
+            "seed_sql": "INSERT INTO E04Members VALUES (8, 'Same'), (4, 'Same');\nINSERT INTO E04Attendance VALUES (1, 8, 'A'), (2, 4, 'B'), (3, 4, 'B');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "member_id",
+                  "member_name"
+                ],
+                "rows": [
+                  [
+                    4,
+                    "Same"
+                  ],
+                  [
+                    8,
+                    "Same"
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "no_attendance",
+            "label": "No Attendance",
+            "visible": false,
+            "seed_sql": "INSERT INTO E04Members VALUES (20, 'Dee');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "member_id",
+                  "member_name"
+                ],
+                "rows": []
+              }
+            }
+          },
+          {
+            "id": "empty",
+            "label": "Empty",
+            "visible": false,
+            "seed_sql": "",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "member_id",
+                  "member_name"
+                ],
+                "rows": []
+              }
+            }
+          }
+        ],
+        "oracle_confirmed": true,
+        "alternative_repairs": []
+      },
+      "sample_answers": [
+        {
+          "label": "Correct repair and complete explanation",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT DISTINCT m.member_id, m.member_name FROM E04Members m JOIN E04Attendance a ON a.member_id=m.member_id ORDER BY m.member_id;",
+            "explanation": "The one-to-many join produces one row per attendance record, so a member attending several events is repeated. DISTINCT on both member_id and member_name reduces those rows to one per member without merging different people who share a name. Ava's two attendances should yield one roster row, Ben's single attendance one row, and Cara with no attendance no row."
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              4,
+              5
+            ],
+            "explanation_score_band": [
+              4,
+              5
+            ]
+          }
+        },
+        {
+          "label": "Correct repair but no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT DISTINCT m.member_id, m.member_name FROM E04Members m JOIN E04Attendance a ON a.member_id=m.member_id ORDER BY m.member_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "label": "Unrepaired SQL and no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT m.member_id, m.member_name FROM E04Members m JOIN E04Attendance a ON a.member_id=m.member_id ORDER BY m.member_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": false,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "E05",
+      "document": {
+        "title": "E05 - Salary alerts select the wrong staff",
+        "topic": "joins",
+        "difficulty": "easy",
+        "report_style": "verdict",
+        "complaint": "Payroll alerts identify employees earning less than their manager instead of more.",
+        "business_rules": "Show employees whose salary is strictly greater than their own manager's salary, ordered by employee_id. Equal salaries and employees without a manager must be excluded.",
+        "schema_sql": "CREATE TABLE E05Employees(employee_id INTEGER PRIMARY KEY, employee_name TEXT, salary INTEGER, manager_id INTEGER REFERENCES E05Employees(employee_id));",
+        "components": [
+          {
+            "id": "report",
+            "label": "Application report",
+            "purpose": "Show employees whose salary is strictly greater than their own manager's salary, ordered by employee_id. Equal salaries and employees without a manager must be excluded.",
+            "query": "SELECT e.employee_id, e.employee_name FROM E05Employees e JOIN E05Employees m ON e.manager_id=m.employee_id WHERE e.salary<m.salary ORDER BY e.employee_id;",
+            "reference_query": "SELECT e.employee_id, e.employee_name FROM E05Employees e JOIN E05Employees m ON e.manager_id=m.employee_id WHERE e.salary>m.salary ORDER BY e.employee_id;",
+            "order_sensitive": true,
+            "numeric_tolerance": 0
+          }
+        ],
+        "culprit_component": "report",
+        "fault_template": "reverse_comparison:v1",
+        "fault_cause": "The self join correctly finds each employee's own manager, but the less-than comparison reverses the salary rule. Use e.salary > m.salary, excluding equal salaries. The manager without a manager has no matching self-join row and must not be reported. In the visible records only Ava earns more than Lead; Ben earns less and Peer earns the same.",
+        "checkpoints": [
+          "Compare the required records and counts with the displayed report.",
+          "Trace the join, grouping or NULL handling for a record that is missing or counted incorrectly.",
+          "The self join correctly finds each employee's own manager, but the less-than comparison reverses the salary rule. Use e.salary > m.salary, excluding equal salaries. The manager without a manager has no matching self-join row and must not be reported. In the visible records only Ava earns more than Lead; Ben earns less and Peer earns the same."
+        ],
+        "scenarios": [
+          {
+            "id": "visible",
+            "label": "Visible",
+            "visible": true,
+            "seed_sql": "INSERT INTO E05Employees VALUES (1, 'Lead', 100, NULL), (2, 'Ava', 120, 1), (3, 'Ben', 80, 1), (4, 'Peer', 100, 1);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "employee_id",
+                  "employee_name"
+                ],
+                "rows": [
+                  [
+                    2,
+                    "Ava"
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "own_manager",
+            "label": "Own Manager",
+            "visible": false,
+            "seed_sql": "INSERT INTO E05Employees VALUES (10, 'Low lead', 50, NULL), (20, 'High lead', 200, NULL), (30, 'Same', 100, 10), (40, 'Same', 100, 20);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "employee_id",
+                  "employee_name"
+                ],
+                "rows": [
+                  [
+                    30,
+                    "Same"
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "equal_and_unmanaged",
+            "label": "Equal And Unmanaged",
+            "visible": false,
+            "seed_sql": "INSERT INTO E05Employees VALUES (8, 'Lead', 90, NULL), (9, 'Equal', 90, 8), (7, 'Solo', 999, NULL);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "employee_id",
+                  "employee_name"
+                ],
+                "rows": []
+              }
+            }
+          },
+          {
+            "id": "empty",
+            "label": "Empty",
+            "visible": false,
+            "seed_sql": "",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "employee_id",
+                  "employee_name"
+                ],
+                "rows": []
+              }
+            }
+          }
+        ],
+        "oracle_confirmed": true,
+        "alternative_repairs": []
+      },
+      "sample_answers": [
+        {
+          "label": "Correct repair and complete explanation",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT e.employee_id, e.employee_name FROM E05Employees e JOIN E05Employees m ON e.manager_id=m.employee_id WHERE e.salary>m.salary ORDER BY e.employee_id;",
+            "explanation": "The self join correctly finds each employee's own manager, but the less-than comparison reverses the salary rule. Use e.salary > m.salary, excluding equal salaries. The manager without a manager has no matching self-join row and must not be reported. In the visible records only Ava earns more than Lead; Ben earns less and Peer earns the same."
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              4,
+              5
+            ],
+            "explanation_score_band": [
+              4,
+              5
+            ]
+          }
+        },
+        {
+          "label": "Correct repair but no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT e.employee_id, e.employee_name FROM E05Employees e JOIN E05Employees m ON e.manager_id=m.employee_id WHERE e.salary>m.salary ORDER BY e.employee_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "label": "Unrepaired SQL and no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT e.employee_id, e.employee_name FROM E05Employees e JOIN E05Employees m ON e.manager_id=m.employee_id WHERE e.salary<m.salary ORDER BY e.employee_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": false,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "M01",
+      "document": {
+        "title": "M01 - Residents with no open ticket vanish",
+        "topic": "joins",
+        "difficulty": "medium",
+        "report_style": "verdict",
+        "complaint": "The support dashboard drops residents who have no open ticket instead of showing zero.",
+        "business_rules": "Show every resident and their number of OPEN tickets, including zero, ordered by resident_id. Ignore CLOSED and NULL statuses.",
+        "schema_sql": "CREATE TABLE M01Residents(resident_id INTEGER PRIMARY KEY, resident_name TEXT);\nCREATE TABLE M01Tickets(ticket_id INTEGER PRIMARY KEY, resident_id INTEGER REFERENCES M01Residents(resident_id), status TEXT);",
+        "components": [
+          {
+            "id": "report",
+            "label": "Application report",
+            "purpose": "Show every resident and their number of OPEN tickets, including zero, ordered by resident_id. Ignore CLOSED and NULL statuses.",
+            "query": "SELECT r.resident_id, r.resident_name, COUNT(t.ticket_id) AS open_tickets FROM M01Residents r LEFT JOIN M01Tickets t ON t.resident_id=r.resident_id WHERE t.status='OPEN' GROUP BY r.resident_id, r.resident_name ORDER BY r.resident_id;",
+            "reference_query": "SELECT r.resident_id, r.resident_name, COUNT(t.ticket_id) AS open_tickets FROM M01Residents r LEFT JOIN M01Tickets t ON t.resident_id=r.resident_id AND t.status='OPEN' GROUP BY r.resident_id, r.resident_name ORDER BY r.resident_id;",
+            "order_sensitive": true,
+            "numeric_tolerance": 0
+          }
+        ],
+        "culprit_component": "report",
+        "fault_template": "left_join_where:v1",
+        "fault_cause": "WHERE t.status='OPEN' filters after the LEFT JOIN, removing unmatched NULL rows and residents whose only tickets are closed. Put the status predicate in ON so only open tickets match while every resident remains. COUNT(t.ticket_id) ignores the unmatched NULL and gives zero. Ava has one open ticket; Ben has none and Cara has only a closed ticket, so both Ben and Cara must appear with zero.",
+        "checkpoints": [
+          "Compare the required records and counts with the displayed report.",
+          "Trace the join, grouping or NULL handling for a record that is missing or counted incorrectly.",
+          "WHERE t.status='OPEN' filters after the LEFT JOIN, removing unmatched NULL rows and residents whose only tickets are closed. Put the status predicate in ON so only open tickets match while every resident remains. COUNT(t.ticket_id) ignores the unmatched NULL and gives zero. Ava has one open ticket; Ben has none and Cara has only a closed ticket, so both Ben and Cara must appear with zero."
+        ],
+        "scenarios": [
+          {
+            "id": "visible",
+            "label": "Visible",
+            "visible": true,
+            "seed_sql": "INSERT INTO M01Residents VALUES (1, 'Ava'), (2, 'Ben'), (3, 'Cara');\nINSERT INTO M01Tickets VALUES (10, 1, 'OPEN'), (11, 1, 'CLOSED'), (12, 3, 'CLOSED');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "resident_id",
+                  "resident_name",
+                  "open_tickets"
+                ],
+                "rows": [
+                  [
+                    1,
+                    "Ava",
+                    1
+                  ],
+                  [
+                    2,
+                    "Ben",
+                    0
+                  ],
+                  [
+                    3,
+                    "Cara",
+                    0
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "multiple_and_null",
+            "label": "Multiple And Null",
+            "visible": false,
+            "seed_sql": "INSERT INTO M01Residents VALUES (9, 'Same'), (4, 'Same');\nINSERT INTO M01Tickets VALUES (20, 4, 'OPEN'), (21, 4, 'OPEN'), (22, 9, NULL);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "resident_id",
+                  "resident_name",
+                  "open_tickets"
+                ],
+                "rows": [
+                  [
+                    4,
+                    "Same",
+                    2
+                  ],
+                  [
+                    9,
+                    "Same",
+                    0
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "no_tickets",
+            "label": "No Tickets",
+            "visible": false,
+            "seed_sql": "INSERT INTO M01Residents VALUES (7, 'Dee');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "resident_id",
+                  "resident_name",
+                  "open_tickets"
+                ],
+                "rows": [
+                  [
+                    7,
+                    "Dee",
+                    0
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "empty",
+            "label": "Empty",
+            "visible": false,
+            "seed_sql": "",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "resident_id",
+                  "resident_name",
+                  "open_tickets"
+                ],
+                "rows": []
+              }
+            }
+          }
+        ],
+        "oracle_confirmed": true,
+        "alternative_repairs": []
+      },
+      "sample_answers": [
+        {
+          "label": "Correct repair and complete explanation",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT r.resident_id, r.resident_name, COUNT(t.ticket_id) AS open_tickets FROM M01Residents r LEFT JOIN M01Tickets t ON t.resident_id=r.resident_id AND t.status='OPEN' GROUP BY r.resident_id, r.resident_name ORDER BY r.resident_id;",
+            "explanation": "WHERE t.status='OPEN' filters after the LEFT JOIN, removing unmatched NULL rows and residents whose only tickets are closed. Put the status predicate in ON so only open tickets match while every resident remains. COUNT(t.ticket_id) ignores the unmatched NULL and gives zero. Ava has one open ticket; Ben has none and Cara has only a closed ticket, so both Ben and Cara must appear with zero."
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              4,
+              5
+            ],
+            "explanation_score_band": [
+              4,
+              5
+            ]
+          }
+        },
+        {
+          "label": "Correct repair but no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT r.resident_id, r.resident_name, COUNT(t.ticket_id) AS open_tickets FROM M01Residents r LEFT JOIN M01Tickets t ON t.resident_id=r.resident_id AND t.status='OPEN' GROUP BY r.resident_id, r.resident_name ORDER BY r.resident_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "label": "Unrepaired SQL and no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT r.resident_id, r.resident_name, COUNT(t.ticket_id) AS open_tickets FROM M01Residents r LEFT JOIN M01Tickets t ON t.resident_id=r.resident_id WHERE t.status='OPEN' GROUP BY r.resident_id, r.resident_name ORDER BY r.resident_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": false,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "M02",
+      "document": {
+        "title": "M02 - Empty projects report one worker",
+        "topic": "joins",
+        "difficulty": "medium",
+        "report_style": "verdict",
+        "complaint": "Projects with no assignments incorrectly show one assigned employee.",
+        "business_rules": "Show every project with the count of assignment records, including zero, ordered by project_id.",
+        "schema_sql": "CREATE TABLE M02Projects(project_id INTEGER PRIMARY KEY, project_name TEXT);\nCREATE TABLE M02Assignments(assignment_id INTEGER PRIMARY KEY, project_id INTEGER REFERENCES M02Projects(project_id), employee_id INTEGER);",
+        "components": [
+          {
+            "id": "report",
+            "label": "Application report",
+            "purpose": "Show every project with the count of assignment records, including zero, ordered by project_id.",
+            "query": "SELECT p.project_id, p.project_name, COUNT(*) AS assigned_workers FROM M02Projects p LEFT JOIN M02Assignments a ON a.project_id=p.project_id GROUP BY p.project_id, p.project_name ORDER BY p.project_id;",
+            "reference_query": "SELECT p.project_id, p.project_name, COUNT(a.assignment_id) AS assigned_workers FROM M02Projects p LEFT JOIN M02Assignments a ON a.project_id=p.project_id GROUP BY p.project_id, p.project_name ORDER BY p.project_id;",
+            "order_sensitive": true,
+            "numeric_tolerance": 0
+          }
+        ],
+        "culprit_component": "report",
+        "fault_template": "count_all:v1",
+        "fault_cause": "A LEFT JOIN produces one NULL-extended row for a project with no assignments. COUNT(*) counts that placeholder and incorrectly returns one. COUNT(a.assignment_id) counts only real assignment records because the assignment primary key cannot be NULL. Thus Build has two workers while Empty must show zero; preserving the LEFT JOIN also keeps projects without any assignment.",
+        "checkpoints": [
+          "Compare the required records and counts with the displayed report.",
+          "Trace the join, grouping or NULL handling for a record that is missing or counted incorrectly.",
+          "A LEFT JOIN produces one NULL-extended row for a project with no assignments. COUNT(*) counts that placeholder and incorrectly returns one. COUNT(a.assignment_id) counts only real assignment records because the assignment primary key cannot be NULL. Thus Build has two workers while Empty must show zero; preserving the LEFT JOIN also keeps projects without any assignment."
+        ],
+        "scenarios": [
+          {
+            "id": "visible",
+            "label": "Visible",
+            "visible": true,
+            "seed_sql": "INSERT INTO M02Projects VALUES (1, 'Build'), (2, 'Empty');\nINSERT INTO M02Assignments VALUES (10, 1, 100), (11, 1, 200);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "project_id",
+                  "project_name",
+                  "assigned_workers"
+                ],
+                "rows": [
+                  [
+                    1,
+                    "Build",
+                    2
+                  ],
+                  [
+                    2,
+                    "Empty",
+                    0
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "shared_names",
+            "label": "Shared Names",
+            "visible": false,
+            "seed_sql": "INSERT INTO M02Projects VALUES (9, 'Same'), (4, 'Same');\nINSERT INTO M02Assignments VALUES (20, 9, 300);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "project_id",
+                  "project_name",
+                  "assigned_workers"
+                ],
+                "rows": [
+                  [
+                    4,
+                    "Same",
+                    0
+                  ],
+                  [
+                    9,
+                    "Same",
+                    1
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "no_assignments",
+            "label": "No Assignments",
+            "visible": false,
+            "seed_sql": "INSERT INTO M02Projects VALUES (8, 'Solo');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "project_id",
+                  "project_name",
+                  "assigned_workers"
+                ],
+                "rows": [
+                  [
+                    8,
+                    "Solo",
+                    0
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "empty",
+            "label": "Empty",
+            "visible": false,
+            "seed_sql": "",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "project_id",
+                  "project_name",
+                  "assigned_workers"
+                ],
+                "rows": []
+              }
+            }
+          }
+        ],
+        "oracle_confirmed": true,
+        "alternative_repairs": []
+      },
+      "sample_answers": [
+        {
+          "label": "Correct repair and complete explanation",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT p.project_id, p.project_name, COUNT(a.assignment_id) AS assigned_workers FROM M02Projects p LEFT JOIN M02Assignments a ON a.project_id=p.project_id GROUP BY p.project_id, p.project_name ORDER BY p.project_id;",
+            "explanation": "A LEFT JOIN produces one NULL-extended row for a project with no assignments. COUNT(*) counts that placeholder and incorrectly returns one. COUNT(a.assignment_id) counts only real assignment records because the assignment primary key cannot be NULL. Thus Build has two workers while Empty must show zero; preserving the LEFT JOIN also keeps projects without any assignment."
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              4,
+              5
+            ],
+            "explanation_score_band": [
+              4,
+              5
+            ]
+          }
+        },
+        {
+          "label": "Correct repair but no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT p.project_id, p.project_name, COUNT(a.assignment_id) AS assigned_workers FROM M02Projects p LEFT JOIN M02Assignments a ON a.project_id=p.project_id GROUP BY p.project_id, p.project_name ORDER BY p.project_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "label": "Unrepaired SQL and no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT p.project_id, p.project_name, COUNT(*) AS assigned_workers FROM M02Projects p LEFT JOIN M02Assignments a ON a.project_id=p.project_id GROUP BY p.project_id, p.project_name ORDER BY p.project_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": false,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "M03",
+      "document": {
+        "title": "M03 - Payment joins inflate order totals",
+        "topic": "joins",
+        "difficulty": "medium",
+        "report_style": "verdict",
+        "complaint": "Orders with several payment records show an inflated total value of their line items.",
+        "business_rules": "Show each order and the sum of its line-item quantity times unit_price, including zero for an order with no items. Payment records must not multiply item totals. Order by order_id.",
+        "schema_sql": "CREATE TABLE M03Orders(order_id INTEGER PRIMARY KEY);\nCREATE TABLE M03Items(item_id INTEGER PRIMARY KEY, order_id INTEGER REFERENCES M03Orders(order_id), quantity INTEGER, unit_price INTEGER);\nCREATE TABLE M03Payments(payment_id INTEGER PRIMARY KEY, order_id INTEGER REFERENCES M03Orders(order_id), amount INTEGER);",
+        "components": [
+          {
+            "id": "report",
+            "label": "Application report",
+            "purpose": "Show each order and the sum of its line-item quantity times unit_price, including zero for an order with no items. Payment records must not multiply item totals. Order by order_id.",
+            "query": "SELECT o.order_id, COALESCE(SUM(i.quantity*i.unit_price),0) AS item_total FROM M03Orders o LEFT JOIN M03Items i ON i.order_id=o.order_id LEFT JOIN M03Payments p ON p.order_id=o.order_id GROUP BY o.order_id ORDER BY o.order_id;",
+            "reference_query": "SELECT o.order_id, COALESCE(SUM(i.quantity*i.unit_price),0) AS item_total FROM M03Orders o LEFT JOIN M03Items i ON i.order_id=o.order_id GROUP BY o.order_id ORDER BY o.order_id;",
+            "order_sensitive": true,
+            "numeric_tolerance": 0
+          }
+        ],
+        "culprit_component": "report",
+        "fault_template": "manual:v1",
+        "fault_cause": "Joining both Items and Payments by order creates one joined row for every item/payment combination. SUM therefore counts each item's value once per payment. Payments are not needed for the required item total; remove that join or aggregate each child before joining. Order 1 has item values 20 and 20, so its total must be 40 rather than 80 despite two payments. Order 2 has no items and must remain with zero. SUM(DISTINCT item value) is invalid because different items can legitimately have equal values.",
+        "checkpoints": [
+          "Compare the required records and counts with the displayed report.",
+          "Trace the join, grouping or NULL handling for a record that is missing or counted incorrectly.",
+          "Joining both Items and Payments by order creates one joined row for every item/payment combination. SUM therefore counts each item's value once per payment. Payments are not needed for the required item total; remove that join or aggregate each child before joining. Order 1 has item values 20 and 20, so its total must be 40 rather than 80 despite two payments. Order 2 has no items and must remain with zero. SUM(DISTINCT item value) is invalid because different items can legitimately have equal values."
+        ],
+        "scenarios": [
+          {
+            "id": "visible",
+            "label": "Visible",
+            "visible": true,
+            "seed_sql": "INSERT INTO M03Orders VALUES (1), (2);\nINSERT INTO M03Items VALUES (10, 1, 2, 10), (11, 1, 1, 20);\nINSERT INTO M03Payments VALUES (100, 1, 20), (101, 1, 20);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "order_id",
+                  "item_total"
+                ],
+                "rows": [
+                  [
+                    1,
+                    40
+                  ],
+                  [
+                    2,
+                    0
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "equal_item_values",
+            "label": "Equal Item Values",
+            "visible": false,
+            "seed_sql": "INSERT INTO M03Orders VALUES (7);\nINSERT INTO M03Items VALUES (20, 7, 1, 15), (21, 7, 3, 5);\nINSERT INTO M03Payments VALUES (1, 7, 10), (2, 7, 10), (3, 7, 10);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "order_id",
+                  "item_total"
+                ],
+                "rows": [
+                  [
+                    7,
+                    30
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "no_payments",
+            "label": "No Payments",
+            "visible": false,
+            "seed_sql": "INSERT INTO M03Orders VALUES (8), (9);\nINSERT INTO M03Items VALUES (30, 8, 2, 7);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "order_id",
+                  "item_total"
+                ],
+                "rows": [
+                  [
+                    8,
+                    14
+                  ],
+                  [
+                    9,
+                    0
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "empty",
+            "label": "Empty",
+            "visible": false,
+            "seed_sql": "",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "order_id",
+                  "item_total"
+                ],
+                "rows": []
+              }
+            }
+          }
+        ],
+        "oracle_confirmed": true,
+        "alternative_repairs": []
+      },
+      "sample_answers": [
+        {
+          "label": "Correct repair and complete explanation",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT o.order_id, COALESCE(SUM(i.quantity*i.unit_price),0) AS item_total FROM M03Orders o LEFT JOIN M03Items i ON i.order_id=o.order_id GROUP BY o.order_id ORDER BY o.order_id;",
+            "explanation": "Joining both Items and Payments by order creates one joined row for every item/payment combination. SUM therefore counts each item's value once per payment. Payments are not needed for the required item total; remove that join or aggregate each child before joining. Order 1 has item values 20 and 20, so its total must be 40 rather than 80 despite two payments. Order 2 has no items and must remain with zero. SUM(DISTINCT item value) is invalid because different items can legitimately have equal values."
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              4,
+              5
+            ],
+            "explanation_score_band": [
+              4,
+              5
+            ]
+          }
+        },
+        {
+          "label": "Correct repair but no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT o.order_id, COALESCE(SUM(i.quantity*i.unit_price),0) AS item_total FROM M03Orders o LEFT JOIN M03Items i ON i.order_id=o.order_id GROUP BY o.order_id ORDER BY o.order_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "label": "Unrepaired SQL and no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT o.order_id, COALESCE(SUM(i.quantity*i.unit_price),0) AS item_total FROM M03Orders o LEFT JOIN M03Items i ON i.order_id=o.order_id LEFT JOIN M03Payments p ON p.order_id=o.order_id GROUP BY o.order_id ORDER BY o.order_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": false,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "M04",
+      "document": {
+        "title": "M04 - Same-name departments share payroll",
+        "topic": "joins",
+        "difficulty": "medium",
+        "report_style": "verdict",
+        "complaint": "Separate departments that share a name are merged into one payroll total.",
+        "business_rules": "Show every department's ID, name and total employee salary, including zero if unstaffed. Group departments by identity, not just their display name, and order by department_id.",
+        "schema_sql": "CREATE TABLE M04Departments(department_id INTEGER PRIMARY KEY, department_name TEXT);\nCREATE TABLE M04Employees(employee_id INTEGER PRIMARY KEY, department_id INTEGER REFERENCES M04Departments(department_id), salary INTEGER);",
+        "components": [
+          {
+            "id": "report",
+            "label": "Application report",
+            "purpose": "Show every department's ID, name and total employee salary, including zero if unstaffed. Group departments by identity, not just their display name, and order by department_id.",
+            "query": "SELECT d.department_id, d.department_name, COALESCE(SUM(e.salary),0) AS payroll FROM M04Departments d LEFT JOIN M04Employees e ON e.department_id=d.department_id GROUP BY d.department_name ORDER BY d.department_id;",
+            "reference_query": "SELECT d.department_id, d.department_name, COALESCE(SUM(e.salary),0) AS payroll FROM M04Departments d LEFT JOIN M04Employees e ON e.department_id=d.department_id GROUP BY d.department_id, d.department_name ORDER BY d.department_id;",
+            "order_sensitive": true,
+            "numeric_tolerance": 0
+          }
+        ],
+        "culprit_component": "report",
+        "fault_template": "manual:v1",
+        "fault_cause": "GROUP BY department_name merges distinct departments with the same display name and sums their employees together. Group by department_id and department_name so each department retains its own payroll. Departments 1 and 2 are both called Support but must have separate totals 100 and 250, while the unstaffed Lab stays at zero through LEFT JOIN and COALESCE. SQLite permits the faulty non-grouped ID selection, so the query executes while giving semantically wrong groups.",
+        "checkpoints": [
+          "Compare the required records and counts with the displayed report.",
+          "Trace the join, grouping or NULL handling for a record that is missing or counted incorrectly.",
+          "GROUP BY department_name merges distinct departments with the same display name and sums their employees together. Group by department_id and department_name so each department retains its own payroll. Departments 1 and 2 are both called Support but must have separate totals 100 and 250, while the unstaffed Lab stays at zero through LEFT JOIN and COALESCE. SQLite permits the faulty non-grouped ID selection, so the query executes while giving semantically wrong groups."
+        ],
+        "scenarios": [
+          {
+            "id": "visible",
+            "label": "Visible",
+            "visible": true,
+            "seed_sql": "INSERT INTO M04Departments VALUES (1, 'Support'), (2, 'Support'), (3, 'Lab');\nINSERT INTO M04Employees VALUES (10, 1, 100), (11, 2, 200), (12, 2, 50);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "department_id",
+                  "department_name",
+                  "payroll"
+                ],
+                "rows": [
+                  [
+                    1,
+                    "Support",
+                    100
+                  ],
+                  [
+                    2,
+                    "Support",
+                    250
+                  ],
+                  [
+                    3,
+                    "Lab",
+                    0
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "empty_same_names",
+            "label": "Empty Same Names",
+            "visible": false,
+            "seed_sql": "INSERT INTO M04Departments VALUES (8, 'Same'), (4, 'Same');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "department_id",
+                  "department_name",
+                  "payroll"
+                ],
+                "rows": [
+                  [
+                    4,
+                    "Same",
+                    0
+                  ],
+                  [
+                    8,
+                    "Same",
+                    0
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "unique_names",
+            "label": "Unique Names",
+            "visible": false,
+            "seed_sql": "INSERT INTO M04Departments VALUES (9, 'Arts');\nINSERT INTO M04Employees VALUES (20, 9, 30), (21, 9, 40);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "department_id",
+                  "department_name",
+                  "payroll"
+                ],
+                "rows": [
+                  [
+                    9,
+                    "Arts",
+                    70
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "empty",
+            "label": "Empty",
+            "visible": false,
+            "seed_sql": "",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "department_id",
+                  "department_name",
+                  "payroll"
+                ],
+                "rows": []
+              }
+            }
+          }
+        ],
+        "oracle_confirmed": true,
+        "alternative_repairs": []
+      },
+      "sample_answers": [
+        {
+          "label": "Correct repair and complete explanation",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT d.department_id, d.department_name, COALESCE(SUM(e.salary),0) AS payroll FROM M04Departments d LEFT JOIN M04Employees e ON e.department_id=d.department_id GROUP BY d.department_id, d.department_name ORDER BY d.department_id;",
+            "explanation": "GROUP BY department_name merges distinct departments with the same display name and sums their employees together. Group by department_id and department_name so each department retains its own payroll. Departments 1 and 2 are both called Support but must have separate totals 100 and 250, while the unstaffed Lab stays at zero through LEFT JOIN and COALESCE. SQLite permits the faulty non-grouped ID selection, so the query executes while giving semantically wrong groups."
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              4,
+              5
+            ],
+            "explanation_score_band": [
+              4,
+              5
+            ]
+          }
+        },
+        {
+          "label": "Correct repair but no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT d.department_id, d.department_name, COALESCE(SUM(e.salary),0) AS payroll FROM M04Departments d LEFT JOIN M04Employees e ON e.department_id=d.department_id GROUP BY d.department_id, d.department_name ORDER BY d.department_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "label": "Unrepaired SQL and no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT d.department_id, d.department_name, COALESCE(SUM(e.salary),0) AS payroll FROM M04Departments d LEFT JOIN M04Employees e ON e.department_id=d.department_id GROUP BY d.department_name ORDER BY d.department_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": false,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "M05",
+      "document": {
+        "title": "M05 - Course rosters mix academic terms",
+        "topic": "joins",
+        "difficulty": "medium",
+        "report_style": "verdict",
+        "complaint": "A student's enrolment is repeated against course offerings from other academic terms.",
+        "business_rules": "Show each enrolment with the instructor of that exact course_id and term. Both columns identify an offering. Order by enrolment_id.",
+        "schema_sql": "CREATE TABLE M05Offerings(course_id INTEGER, term TEXT, instructor TEXT, PRIMARY KEY(course_id,term));\nCREATE TABLE M05Enrolments(enrolment_id INTEGER PRIMARY KEY, student_name TEXT, course_id INTEGER, term TEXT, FOREIGN KEY(course_id,term) REFERENCES M05Offerings(course_id,term));",
+        "components": [
+          {
+            "id": "report",
+            "label": "Application report",
+            "purpose": "Show each enrolment with the instructor of that exact course_id and term. Both columns identify an offering. Order by enrolment_id.",
+            "query": "SELECT e.enrolment_id, e.student_name, e.course_id, e.term, o.instructor FROM M05Enrolments e JOIN M05Offerings o ON o.course_id=e.course_id ORDER BY e.enrolment_id;",
+            "reference_query": "SELECT e.enrolment_id, e.student_name, e.course_id, e.term, o.instructor FROM M05Enrolments e JOIN M05Offerings o ON o.course_id=e.course_id AND o.term=e.term ORDER BY e.enrolment_id;",
+            "order_sensitive": true,
+            "numeric_tolerance": 0
+          }
+        ],
+        "culprit_component": "report",
+        "fault_template": "wrong_join_key:v1",
+        "fault_cause": "Course ID alone does not identify an offering because the same course runs in multiple terms. Joining only course_id combines each enrolment with instructors from other terms and duplicates rows. Add o.term=e.term to the join so the composite key matches exactly. Ava's 2026-T1 enrolment must list Dr Tan once and Ben's 2026-T2 enrolment Dr Lim once, without cross-term instructors.",
+        "checkpoints": [
+          "Compare the required records and counts with the displayed report.",
+          "Trace the join, grouping or NULL handling for a record that is missing or counted incorrectly.",
+          "Course ID alone does not identify an offering because the same course runs in multiple terms. Joining only course_id combines each enrolment with instructors from other terms and duplicates rows. Add o.term=e.term to the join so the composite key matches exactly. Ava's 2026-T1 enrolment must list Dr Tan once and Ben's 2026-T2 enrolment Dr Lim once, without cross-term instructors."
+        ],
+        "scenarios": [
+          {
+            "id": "visible",
+            "label": "Visible",
+            "visible": true,
+            "seed_sql": "INSERT INTO M05Offerings VALUES (101, '2026-T1', 'Dr Tan'), (101, '2026-T2', 'Dr Lim');\nINSERT INTO M05Enrolments VALUES (1, 'Ava', 101, '2026-T1'), (2, 'Ben', 101, '2026-T2');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "enrolment_id",
+                  "student_name",
+                  "course_id",
+                  "term",
+                  "instructor"
+                ],
+                "rows": [
+                  [
+                    1,
+                    "Ava",
+                    101,
+                    "2026-T1",
+                    "Dr Tan"
+                  ],
+                  [
+                    2,
+                    "Ben",
+                    101,
+                    "2026-T2",
+                    "Dr Lim"
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "same_term_many_courses",
+            "label": "Same Term Many Courses",
+            "visible": false,
+            "seed_sql": "INSERT INTO M05Offerings VALUES (7, 'T1', 'A'), (8, 'T1', 'B'), (7, 'T2', 'C');\nINSERT INTO M05Enrolments VALUES (9, 'Same', 8, 'T1'), (4, 'Same', 7, 'T2');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "enrolment_id",
+                  "student_name",
+                  "course_id",
+                  "term",
+                  "instructor"
+                ],
+                "rows": [
+                  [
+                    4,
+                    "Same",
+                    7,
+                    "T2",
+                    "C"
+                  ],
+                  [
+                    9,
+                    "Same",
+                    8,
+                    "T1",
+                    "B"
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "unselected_offering",
+            "label": "Unselected Offering",
+            "visible": false,
+            "seed_sql": "INSERT INTO M05Offerings VALUES (6, 'T3', 'Unused');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "enrolment_id",
+                  "student_name",
+                  "course_id",
+                  "term",
+                  "instructor"
+                ],
+                "rows": []
+              }
+            }
+          },
+          {
+            "id": "empty",
+            "label": "Empty",
+            "visible": false,
+            "seed_sql": "",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "enrolment_id",
+                  "student_name",
+                  "course_id",
+                  "term",
+                  "instructor"
+                ],
+                "rows": []
+              }
+            }
+          }
+        ],
+        "oracle_confirmed": true,
+        "alternative_repairs": []
+      },
+      "sample_answers": [
+        {
+          "label": "Correct repair and complete explanation",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT e.enrolment_id, e.student_name, e.course_id, e.term, o.instructor FROM M05Enrolments e JOIN M05Offerings o ON o.course_id=e.course_id AND o.term=e.term ORDER BY e.enrolment_id;",
+            "explanation": "Course ID alone does not identify an offering because the same course runs in multiple terms. Joining only course_id combines each enrolment with instructors from other terms and duplicates rows. Add o.term=e.term to the join so the composite key matches exactly. Ava's 2026-T1 enrolment must list Dr Tan once and Ben's 2026-T2 enrolment Dr Lim once, without cross-term instructors."
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              4,
+              5
+            ],
+            "explanation_score_band": [
+              4,
+              5
+            ]
+          }
+        },
+        {
+          "label": "Correct repair but no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT e.enrolment_id, e.student_name, e.course_id, e.term, o.instructor FROM M05Enrolments e JOIN M05Offerings o ON o.course_id=e.course_id AND o.term=e.term ORDER BY e.enrolment_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "label": "Unrepaired SQL and no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT e.enrolment_id, e.student_name, e.course_id, e.term, o.instructor FROM M05Enrolments e JOIN M05Offerings o ON o.course_id=e.course_id ORDER BY e.enrolment_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": false,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "M06",
+      "document": {
+        "title": "M06 - Unpaid-customer list becomes empty",
+        "topic": "joins",
+        "difficulty": "medium",
+        "report_style": "verdict",
+        "complaint": "Adding a paid invoice without an assigned customer makes the unpaid-customer report unexpectedly empty.",
+        "business_rules": "Show customers with no PAID invoice, ordered by customer_id. Ignore unpaid invoices and invoices whose customer_id is NULL.",
+        "schema_sql": "CREATE TABLE M06Customers(customer_id INTEGER PRIMARY KEY, customer_name TEXT);\nCREATE TABLE M06Invoices(invoice_id INTEGER PRIMARY KEY, customer_id INTEGER REFERENCES M06Customers(customer_id), status TEXT);",
+        "components": [
+          {
+            "id": "report",
+            "label": "Application report",
+            "purpose": "Show customers with no PAID invoice, ordered by customer_id. Ignore unpaid invoices and invoices whose customer_id is NULL.",
+            "query": "SELECT c.customer_id, c.customer_name FROM M06Customers c WHERE c.customer_id NOT IN (SELECT i.customer_id FROM M06Invoices i WHERE i.status='PAID') ORDER BY c.customer_id;",
+            "reference_query": "SELECT c.customer_id, c.customer_name FROM M06Customers c WHERE NOT EXISTS (SELECT 1 FROM M06Invoices i WHERE i.customer_id=c.customer_id AND i.status='PAID') ORDER BY c.customer_id;",
+            "order_sensitive": true,
+            "numeric_tolerance": 0
+          }
+        ],
+        "culprit_component": "report",
+        "fault_template": "manual:v1",
+        "fault_cause": "The NOT IN subquery includes a NULL customer_id from the unassigned paid invoice. SQL comparisons against NULL are unknown, so NOT IN does not evaluate to true for the other customers and wrongly removes them. Correlated NOT EXISTS checks only paid invoices belonging to each customer's ID and safely ignores NULL customer IDs. Ava has a paid invoice and must be excluded; Ben has only an unpaid invoice and Cara has none, so both must be listed.",
+        "checkpoints": [
+          "Compare the required records and counts with the displayed report.",
+          "Trace the join, grouping or NULL handling for a record that is missing or counted incorrectly.",
+          "The NOT IN subquery includes a NULL customer_id from the unassigned paid invoice. SQL comparisons against NULL are unknown, so NOT IN does not evaluate to true for the other customers and wrongly removes them. Correlated NOT EXISTS checks only paid invoices belonging to each customer's ID and safely ignores NULL customer IDs. Ava has a paid invoice and must be excluded; Ben has only an unpaid invoice and Cara has none, so both must be listed."
+        ],
+        "scenarios": [
+          {
+            "id": "visible",
+            "label": "Visible",
+            "visible": true,
+            "seed_sql": "INSERT INTO M06Customers VALUES (1, 'Ava'), (2, 'Ben'), (3, 'Cara');\nINSERT INTO M06Invoices VALUES (10, 1, 'PAID'), (11, 2, 'UNPAID'), (12, NULL, 'PAID');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "customer_id",
+                  "customer_name"
+                ],
+                "rows": [
+                  [
+                    2,
+                    "Ben"
+                  ],
+                  [
+                    3,
+                    "Cara"
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "null_invoice_only",
+            "label": "Null Invoice Only",
+            "visible": false,
+            "seed_sql": "INSERT INTO M06Customers VALUES (9, 'Same'), (4, 'Same');\nINSERT INTO M06Invoices VALUES (20, NULL, 'PAID');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "customer_id",
+                  "customer_name"
+                ],
+                "rows": [
+                  [
+                    4,
+                    "Same"
+                  ],
+                  [
+                    9,
+                    "Same"
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "no_invoices",
+            "label": "No Invoices",
+            "visible": false,
+            "seed_sql": "INSERT INTO M06Customers VALUES (7, 'Dee');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "customer_id",
+                  "customer_name"
+                ],
+                "rows": [
+                  [
+                    7,
+                    "Dee"
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "empty",
+            "label": "Empty",
+            "visible": false,
+            "seed_sql": "",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "customer_id",
+                  "customer_name"
+                ],
+                "rows": []
+              }
+            }
+          }
+        ],
+        "oracle_confirmed": true,
+        "alternative_repairs": []
+      },
+      "sample_answers": [
+        {
+          "label": "Correct repair and complete explanation",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT c.customer_id, c.customer_name FROM M06Customers c WHERE NOT EXISTS (SELECT 1 FROM M06Invoices i WHERE i.customer_id=c.customer_id AND i.status='PAID') ORDER BY c.customer_id;",
+            "explanation": "The NOT IN subquery includes a NULL customer_id from the unassigned paid invoice. SQL comparisons against NULL are unknown, so NOT IN does not evaluate to true for the other customers and wrongly removes them. Correlated NOT EXISTS checks only paid invoices belonging to each customer's ID and safely ignores NULL customer IDs. Ava has a paid invoice and must be excluded; Ben has only an unpaid invoice and Cara has none, so both must be listed."
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              4,
+              5
+            ],
+            "explanation_score_band": [
+              4,
+              5
+            ]
+          }
+        },
+        {
+          "label": "Correct repair but no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT c.customer_id, c.customer_name FROM M06Customers c WHERE NOT EXISTS (SELECT 1 FROM M06Invoices i WHERE i.customer_id=c.customer_id AND i.status='PAID') ORDER BY c.customer_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "label": "Unrepaired SQL and no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT c.customer_id, c.customer_name FROM M06Customers c WHERE c.customer_id NOT IN (SELECT i.customer_id FROM M06Invoices i WHERE i.status='PAID') ORDER BY c.customer_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": false,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "M07",
+      "document": {
+        "title": "M07 - Unreserved stock shows no availability",
+        "topic": "joins",
+        "difficulty": "medium",
+        "report_style": "verdict",
+        "complaint": "Products without reservation records show NULL available stock instead of their full on-hand quantity.",
+        "business_rules": "For every product show on_hand minus the total reserved quantity, using zero reservations when none exist. Order by product_id.",
+        "schema_sql": "CREATE TABLE M07Stock(product_id INTEGER PRIMARY KEY, product_name TEXT, on_hand INTEGER);\nCREATE TABLE M07Reservations(reservation_id INTEGER PRIMARY KEY, product_id INTEGER REFERENCES M07Stock(product_id), quantity INTEGER NOT NULL);",
+        "components": [
+          {
+            "id": "report",
+            "label": "Application report",
+            "purpose": "For every product show on_hand minus the total reserved quantity, using zero reservations when none exist. Order by product_id.",
+            "query": "SELECT s.product_id, s.product_name, s.on_hand-SUM(r.quantity) AS available FROM M07Stock s LEFT JOIN M07Reservations r ON r.product_id=s.product_id GROUP BY s.product_id, s.product_name, s.on_hand ORDER BY s.product_id;",
+            "reference_query": "SELECT s.product_id, s.product_name, s.on_hand-COALESCE(SUM(r.quantity),0) AS available FROM M07Stock s LEFT JOIN M07Reservations r ON r.product_id=s.product_id GROUP BY s.product_id, s.product_name, s.on_hand ORDER BY s.product_id;",
+            "order_sensitive": true,
+            "numeric_tolerance": 0
+          }
+        ],
+        "culprit_component": "report",
+        "fault_template": "manual:v1",
+        "fault_cause": "For a product with no matching reservations, SUM(r.quantity) is NULL and subtracting NULL from on_hand also yields NULL. Replace only the missing reservation sum with zero using COALESCE(SUM(r.quantity),0), then subtract it from stock. The visible Pen has 10 minus 5 reserved, leaving 5; the Book has no reservations, so it must retain all 8 units. COALESCE(on_hand-SUM(...),0) would incorrectly turn Book's availability into zero.",
+        "checkpoints": [
+          "Compare the required records and counts with the displayed report.",
+          "Trace the join, grouping or NULL handling for a record that is missing or counted incorrectly.",
+          "For a product with no matching reservations, SUM(r.quantity) is NULL and subtracting NULL from on_hand also yields NULL. Replace only the missing reservation sum with zero using COALESCE(SUM(r.quantity),0), then subtract it from stock. The visible Pen has 10 minus 5 reserved, leaving 5; the Book has no reservations, so it must retain all 8 units. COALESCE(on_hand-SUM(...),0) would incorrectly turn Book's availability into zero."
+        ],
+        "scenarios": [
+          {
+            "id": "visible",
+            "label": "Visible",
+            "visible": true,
+            "seed_sql": "INSERT INTO M07Stock VALUES (1, 'Pen', 10), (2, 'Book', 8);\nINSERT INTO M07Reservations VALUES (10, 1, 2), (11, 1, 3);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "product_id",
+                  "product_name",
+                  "available"
+                ],
+                "rows": [
+                  [
+                    1,
+                    "Pen",
+                    5
+                  ],
+                  [
+                    2,
+                    "Book",
+                    8
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "zero_and_full",
+            "label": "Zero And Full",
+            "visible": false,
+            "seed_sql": "INSERT INTO M07Stock VALUES (9, 'Same', 0), (4, 'Same', 6);\nINSERT INTO M07Reservations VALUES (20, 4, 6);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "product_id",
+                  "product_name",
+                  "available"
+                ],
+                "rows": [
+                  [
+                    4,
+                    "Same",
+                    0
+                  ],
+                  [
+                    9,
+                    "Same",
+                    0
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "no_reservations",
+            "label": "No Reservations",
+            "visible": false,
+            "seed_sql": "INSERT INTO M07Stock VALUES (7, 'Lamp', 13);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "product_id",
+                  "product_name",
+                  "available"
+                ],
+                "rows": [
+                  [
+                    7,
+                    "Lamp",
+                    13
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "empty",
+            "label": "Empty",
+            "visible": false,
+            "seed_sql": "",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "product_id",
+                  "product_name",
+                  "available"
+                ],
+                "rows": []
+              }
+            }
+          }
+        ],
+        "oracle_confirmed": true,
+        "alternative_repairs": []
+      },
+      "sample_answers": [
+        {
+          "label": "Correct repair and complete explanation",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT s.product_id, s.product_name, s.on_hand-COALESCE(SUM(r.quantity),0) AS available FROM M07Stock s LEFT JOIN M07Reservations r ON r.product_id=s.product_id GROUP BY s.product_id, s.product_name, s.on_hand ORDER BY s.product_id;",
+            "explanation": "For a product with no matching reservations, SUM(r.quantity) is NULL and subtracting NULL from on_hand also yields NULL. Replace only the missing reservation sum with zero using COALESCE(SUM(r.quantity),0), then subtract it from stock. The visible Pen has 10 minus 5 reserved, leaving 5; the Book has no reservations, so it must retain all 8 units. COALESCE(on_hand-SUM(...),0) would incorrectly turn Book's availability into zero."
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              4,
+              5
+            ],
+            "explanation_score_band": [
+              4,
+              5
+            ]
+          }
+        },
+        {
+          "label": "Correct repair but no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT s.product_id, s.product_name, s.on_hand-COALESCE(SUM(r.quantity),0) AS available FROM M07Stock s LEFT JOIN M07Reservations r ON r.product_id=s.product_id GROUP BY s.product_id, s.product_name, s.on_hand ORDER BY s.product_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "label": "Unrepaired SQL and no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT s.product_id, s.product_name, s.on_hand-SUM(r.quantity) AS available FROM M07Stock s LEFT JOIN M07Reservations r ON r.product_id=s.product_id GROUP BY s.product_id, s.product_name, s.on_hand ORDER BY s.product_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": false,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "M08",
+      "document": {
+        "title": "M08 - Latest readings omit quieter devices",
+        "topic": "joins",
+        "difficulty": "medium",
+        "report_style": "verdict",
+        "complaint": "The device dashboard keeps readings only from devices updated at the latest time across the entire fleet.",
+        "business_rules": "Show every device with its latest reading by recorded_at, keeping every reading tied at that device's latest timestamp. Devices with no readings appear once with NULL reading fields. Order by device_id then reading_id.",
+        "schema_sql": "CREATE TABLE M08Devices(device_id INTEGER PRIMARY KEY, device_name TEXT);\nCREATE TABLE M08Readings(reading_id INTEGER PRIMARY KEY, device_id INTEGER REFERENCES M08Devices(device_id), recorded_at INTEGER, value INTEGER);",
+        "components": [
+          {
+            "id": "report",
+            "label": "Application report",
+            "purpose": "Show every device with its latest reading by recorded_at, keeping every reading tied at that device's latest timestamp. Devices with no readings appear once with NULL reading fields. Order by device_id then reading_id.",
+            "query": "SELECT d.device_id, d.device_name, r.reading_id, r.value FROM M08Devices d LEFT JOIN M08Readings r ON r.device_id=d.device_id WHERE r.recorded_at=(SELECT MAX(recorded_at) FROM M08Readings) ORDER BY d.device_id, r.reading_id;",
+            "reference_query": "SELECT d.device_id, d.device_name, r.reading_id, r.value FROM M08Devices d LEFT JOIN M08Readings r ON r.device_id=d.device_id AND r.recorded_at=(SELECT MAX(x.recorded_at) FROM M08Readings x WHERE x.device_id=d.device_id) ORDER BY d.device_id, r.reading_id;",
+            "order_sensitive": true,
+            "numeric_tolerance": 0
+          }
+        ],
+        "culprit_component": "report",
+        "fault_template": "manual:v1",
+        "fault_cause": "The uncorrelated MAX uses the newest timestamp for the entire fleet, so a device whose own latest reading is older disappears. The WHERE predicate also removes devices with no readings. Correlate MAX by device_id and place the timestamp condition in the LEFT JOIN's ON clause. Alpha must show its reading at time 20, Beta its own latest at time 15, and Silent a NULL reading. If a device has several readings at its maximum timestamp, retain all of them rather than choosing an arbitrary one.",
+        "checkpoints": [
+          "Compare the required records and counts with the displayed report.",
+          "Trace the join, grouping or NULL handling for a record that is missing or counted incorrectly.",
+          "The uncorrelated MAX uses the newest timestamp for the entire fleet, so a device whose own latest reading is older disappears. The WHERE predicate also removes devices with no readings. Correlate MAX by device_id and place the timestamp condition in the LEFT JOIN's ON clause. Alpha must show its reading at time 20, Beta its own latest at time 15, and Silent a NULL reading. If a device has several readings at its maximum timestamp, retain all of them rather than choosing an arbitrary one."
+        ],
+        "scenarios": [
+          {
+            "id": "visible",
+            "label": "Visible",
+            "visible": true,
+            "seed_sql": "INSERT INTO M08Devices VALUES (1, 'Alpha'), (2, 'Beta'), (3, 'Silent');\nINSERT INTO M08Readings VALUES (10, 1, 10, 40), (11, 1, 20, 42), (12, 2, 15, 30);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "device_id",
+                  "device_name",
+                  "reading_id",
+                  "value"
+                ],
+                "rows": [
+                  [
+                    1,
+                    "Alpha",
+                    11,
+                    42
+                  ],
+                  [
+                    2,
+                    "Beta",
+                    12,
+                    30
+                  ],
+                  [
+                    3,
+                    "Silent",
+                    null,
+                    null
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "tied_latest",
+            "label": "Tied Latest",
+            "visible": false,
+            "seed_sql": "INSERT INTO M08Devices VALUES (9, 'Same'), (4, 'Same');\nINSERT INTO M08Readings VALUES (20, 4, 5, 1), (21, 4, 8, 2), (22, 4, 8, 3), (23, 9, 7, 4);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "device_id",
+                  "device_name",
+                  "reading_id",
+                  "value"
+                ],
+                "rows": [
+                  [
+                    4,
+                    "Same",
+                    21,
+                    2
+                  ],
+                  [
+                    4,
+                    "Same",
+                    22,
+                    3
+                  ],
+                  [
+                    9,
+                    "Same",
+                    23,
+                    4
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "no_readings",
+            "label": "No Readings",
+            "visible": false,
+            "seed_sql": "INSERT INTO M08Devices VALUES (7, 'Unused');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "device_id",
+                  "device_name",
+                  "reading_id",
+                  "value"
+                ],
+                "rows": [
+                  [
+                    7,
+                    "Unused",
+                    null,
+                    null
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "empty",
+            "label": "Empty",
+            "visible": false,
+            "seed_sql": "",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "device_id",
+                  "device_name",
+                  "reading_id",
+                  "value"
+                ],
+                "rows": []
+              }
+            }
+          }
+        ],
+        "oracle_confirmed": true,
+        "alternative_repairs": []
+      },
+      "sample_answers": [
+        {
+          "label": "Correct repair and complete explanation",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT d.device_id, d.device_name, r.reading_id, r.value FROM M08Devices d LEFT JOIN M08Readings r ON r.device_id=d.device_id AND r.recorded_at=(SELECT MAX(x.recorded_at) FROM M08Readings x WHERE x.device_id=d.device_id) ORDER BY d.device_id, r.reading_id;",
+            "explanation": "The uncorrelated MAX uses the newest timestamp for the entire fleet, so a device whose own latest reading is older disappears. The WHERE predicate also removes devices with no readings. Correlate MAX by device_id and place the timestamp condition in the LEFT JOIN's ON clause. Alpha must show its reading at time 20, Beta its own latest at time 15, and Silent a NULL reading. If a device has several readings at its maximum timestamp, retain all of them rather than choosing an arbitrary one."
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              4,
+              5
+            ],
+            "explanation_score_band": [
+              4,
+              5
+            ]
+          }
+        },
+        {
+          "label": "Correct repair but no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT d.device_id, d.device_name, r.reading_id, r.value FROM M08Devices d LEFT JOIN M08Readings r ON r.device_id=d.device_id AND r.recorded_at=(SELECT MAX(x.recorded_at) FROM M08Readings x WHERE x.device_id=d.device_id) ORDER BY d.device_id, r.reading_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "label": "Unrepaired SQL and no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT d.device_id, d.device_name, r.reading_id, r.value FROM M08Devices d LEFT JOIN M08Readings r ON r.device_id=d.device_id WHERE r.recorded_at=(SELECT MAX(recorded_at) FROM M08Readings) ORDER BY d.device_id, r.reading_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": false,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "M09",
+      "document": {
+        "title": "M09 - Course completion accepts repeated passes",
+        "topic": "joins",
+        "difficulty": "medium",
+        "report_style": "verdict",
+        "complaint": "Students passing one required course several times are marked complete while students passing all distinct required courses can be missed.",
+        "business_rules": "List students who passed every distinct required course, ordered by student_id. Repeated passes count once per required course; optional courses do not count. If no courses are required, every student qualifies.",
+        "schema_sql": "CREATE TABLE M09Students(student_id INTEGER PRIMARY KEY, student_name TEXT);\nCREATE TABLE M09RequiredCourses(course_id INTEGER PRIMARY KEY);\nCREATE TABLE M09Passes(pass_id INTEGER PRIMARY KEY, student_id INTEGER REFERENCES M09Students(student_id), course_id INTEGER);",
+        "components": [
+          {
+            "id": "report",
+            "label": "Application report",
+            "purpose": "List students who passed every distinct required course, ordered by student_id. Repeated passes count once per required course; optional courses do not count. If no courses are required, every student qualifies.",
+            "query": "SELECT s.student_id, s.student_name FROM M09Students s WHERE (SELECT COUNT(*) FROM M09Passes p JOIN M09RequiredCourses r ON r.course_id=p.course_id WHERE p.student_id=s.student_id)=(SELECT COUNT(*) FROM M09RequiredCourses) ORDER BY s.student_id;",
+            "reference_query": "SELECT s.student_id, s.student_name FROM M09Students s WHERE NOT EXISTS (SELECT 1 FROM M09RequiredCourses r WHERE NOT EXISTS (SELECT 1 FROM M09Passes p WHERE p.student_id=s.student_id AND p.course_id=r.course_id)) ORDER BY s.student_id;",
+            "order_sensitive": true,
+            "numeric_tolerance": 0
+          }
+        ],
+        "culprit_component": "report",
+        "fault_template": "manual:v1",
+        "fault_cause": "COUNT(*) counts pass records rather than coverage of distinct required courses, so two passes for course 101 can incorrectly stand in for courses 101 and 102. Extra repeat passes can also make a fully qualified student's count too large. The double NOT EXISTS checks that no required course lacks a pass for this student; COUNT(DISTINCT required course) is another valid approach. Ava passed both required courses and qualifies, Ben passed only 101 twice and does not, and Cara's repeat pass must not disqualify her. Optional courses never replace a required course; with no required courses all students satisfy the rule.",
+        "checkpoints": [
+          "Compare the required records and counts with the displayed report.",
+          "Trace the join, grouping or NULL handling for a record that is missing or counted incorrectly.",
+          "COUNT(*) counts pass records rather than coverage of distinct required courses, so two passes for course 101 can incorrectly stand in for courses 101 and 102. Extra repeat passes can also make a fully qualified student's count too large. The double NOT EXISTS checks that no required course lacks a pass for this student; COUNT(DISTINCT required course) is another valid approach. Ava passed both required courses and qualifies, Ben passed only 101 twice and does not, and Cara's repeat pass must not disqualify her. Optional courses never replace a required course; with no required courses all students satisfy the rule."
+        ],
+        "scenarios": [
+          {
+            "id": "visible",
+            "label": "Visible",
+            "visible": true,
+            "seed_sql": "INSERT INTO M09Students VALUES (1, 'Ava'), (2, 'Ben'), (3, 'Cara');\nINSERT INTO M09RequiredCourses VALUES (101), (102);\nINSERT INTO M09Passes VALUES (10, 1, 101), (11, 1, 102), (12, 2, 101), (13, 2, 101), (14, 3, 101), (15, 3, 102), (16, 3, 102);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "student_id",
+                  "student_name"
+                ],
+                "rows": [
+                  [
+                    1,
+                    "Ava"
+                  ],
+                  [
+                    3,
+                    "Cara"
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "optional_courses",
+            "label": "Optional Courses",
+            "visible": false,
+            "seed_sql": "INSERT INTO M09Students VALUES (9, 'Same'), (4, 'Same');\nINSERT INTO M09RequiredCourses VALUES (7);\nINSERT INTO M09Passes VALUES (20, 4, 8), (21, 9, 7), (22, 9, 8);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "student_id",
+                  "student_name"
+                ],
+                "rows": [
+                  [
+                    9,
+                    "Same"
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "no_requirements",
+            "label": "No Requirements",
+            "visible": false,
+            "seed_sql": "INSERT INTO M09Students VALUES (8, 'Dee'), (3, 'Eli');\nINSERT INTO M09Passes VALUES (30, 8, 999);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "student_id",
+                  "student_name"
+                ],
+                "rows": [
+                  [
+                    3,
+                    "Eli"
+                  ],
+                  [
+                    8,
+                    "Dee"
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "empty",
+            "label": "Empty",
+            "visible": false,
+            "seed_sql": "",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "student_id",
+                  "student_name"
+                ],
+                "rows": []
+              }
+            }
+          }
+        ],
+        "oracle_confirmed": true,
+        "alternative_repairs": []
+      },
+      "sample_answers": [
+        {
+          "label": "Correct repair and complete explanation",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT s.student_id, s.student_name FROM M09Students s WHERE NOT EXISTS (SELECT 1 FROM M09RequiredCourses r WHERE NOT EXISTS (SELECT 1 FROM M09Passes p WHERE p.student_id=s.student_id AND p.course_id=r.course_id)) ORDER BY s.student_id;",
+            "explanation": "COUNT(*) counts pass records rather than coverage of distinct required courses, so two passes for course 101 can incorrectly stand in for courses 101 and 102. Extra repeat passes can also make a fully qualified student's count too large. The double NOT EXISTS checks that no required course lacks a pass for this student; COUNT(DISTINCT required course) is another valid approach. Ava passed both required courses and qualifies, Ben passed only 101 twice and does not, and Cara's repeat pass must not disqualify her. Optional courses never replace a required course; with no required courses all students satisfy the rule."
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              4,
+              5
+            ],
+            "explanation_score_band": [
+              4,
+              5
+            ]
+          }
+        },
+        {
+          "label": "Correct repair but no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT s.student_id, s.student_name FROM M09Students s WHERE NOT EXISTS (SELECT 1 FROM M09RequiredCourses r WHERE NOT EXISTS (SELECT 1 FROM M09Passes p WHERE p.student_id=s.student_id AND p.course_id=r.course_id)) ORDER BY s.student_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "label": "Unrepaired SQL and no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT s.student_id, s.student_name FROM M09Students s WHERE (SELECT COUNT(*) FROM M09Passes p JOIN M09RequiredCourses r ON r.course_id=p.course_id WHERE p.student_id=s.student_id)=(SELECT COUNT(*) FROM M09RequiredCourses) ORDER BY s.student_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": false,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "M10",
+      "document": {
+        "title": "M10 - Loyalty totals ignore small payments",
+        "topic": "joins",
+        "difficulty": "medium",
+        "report_style": "verdict",
+        "complaint": "Customers whose combined payments reach the loyalty threshold are omitted when no single payment reaches it.",
+        "business_rules": "Show customers whose total completed-payment amount is at least 100, including that full total, ordered by customer_id. Amounts are nonnegative and stored as integer units.",
+        "schema_sql": "CREATE TABLE M10Customers(customer_id INTEGER PRIMARY KEY, customer_name TEXT);\nCREATE TABLE M10Payments(payment_id INTEGER PRIMARY KEY, customer_id INTEGER REFERENCES M10Customers(customer_id), amount INTEGER NOT NULL);",
+        "components": [
+          {
+            "id": "report",
+            "label": "Application report",
+            "purpose": "Show customers whose total completed-payment amount is at least 100, including that full total, ordered by customer_id. Amounts are nonnegative and stored as integer units.",
+            "query": "SELECT c.customer_id, c.customer_name, SUM(p.amount) AS total_paid FROM M10Customers c JOIN M10Payments p ON p.customer_id=c.customer_id WHERE p.amount>=100 GROUP BY c.customer_id, c.customer_name ORDER BY c.customer_id;",
+            "reference_query": "SELECT c.customer_id, c.customer_name, SUM(p.amount) AS total_paid FROM M10Customers c JOIN M10Payments p ON p.customer_id=c.customer_id GROUP BY c.customer_id, c.customer_name HAVING SUM(p.amount)>=100 ORDER BY c.customer_id;",
+            "order_sensitive": true,
+            "numeric_tolerance": 0
+          }
+        ],
+        "culprit_component": "report",
+        "fault_template": "manual:v1",
+        "fault_cause": "WHERE p.amount>=100 filters individual payment rows before aggregation, omitting customers who qualify through several smaller payments and undercounting a qualifying customer with mixed payment sizes. Group every payment by customer first, then apply HAVING SUM(p.amount)>=100. Ava's payments 60 and 60 sum to 120 and must qualify; Ben's 120 and 20 must total 140 rather than 120. Cara's total 90 is below the threshold and must be absent. A total exactly 100 qualifies.",
+        "checkpoints": [
+          "Compare the required records and counts with the displayed report.",
+          "Trace the join, grouping or NULL handling for a record that is missing or counted incorrectly.",
+          "WHERE p.amount>=100 filters individual payment rows before aggregation, omitting customers who qualify through several smaller payments and undercounting a qualifying customer with mixed payment sizes. Group every payment by customer first, then apply HAVING SUM(p.amount)>=100. Ava's payments 60 and 60 sum to 120 and must qualify; Ben's 120 and 20 must total 140 rather than 120. Cara's total 90 is below the threshold and must be absent. A total exactly 100 qualifies."
+        ],
+        "scenarios": [
+          {
+            "id": "visible",
+            "label": "Visible",
+            "visible": true,
+            "seed_sql": "INSERT INTO M10Customers VALUES (1, 'Ava'), (2, 'Ben'), (3, 'Cara'), (4, 'Dee');\nINSERT INTO M10Payments VALUES (10, 1, 60), (11, 1, 60), (12, 2, 120), (13, 2, 20), (14, 3, 90);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "customer_id",
+                  "customer_name",
+                  "total_paid"
+                ],
+                "rows": [
+                  [
+                    1,
+                    "Ava",
+                    120
+                  ],
+                  [
+                    2,
+                    "Ben",
+                    140
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "threshold_and_names",
+            "label": "Threshold And Names",
+            "visible": false,
+            "seed_sql": "INSERT INTO M10Customers VALUES (9, 'Same'), (4, 'Same');\nINSERT INTO M10Payments VALUES (20, 4, 40), (21, 4, 60), (22, 9, 99);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "customer_id",
+                  "customer_name",
+                  "total_paid"
+                ],
+                "rows": [
+                  [
+                    4,
+                    "Same",
+                    100
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "no_payments",
+            "label": "No Payments",
+            "visible": false,
+            "seed_sql": "INSERT INTO M10Customers VALUES (7, 'Unused');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "customer_id",
+                  "customer_name",
+                  "total_paid"
+                ],
+                "rows": []
+              }
+            }
+          },
+          {
+            "id": "empty",
+            "label": "Empty",
+            "visible": false,
+            "seed_sql": "",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "customer_id",
+                  "customer_name",
+                  "total_paid"
+                ],
+                "rows": []
+              }
+            }
+          }
+        ],
+        "oracle_confirmed": true,
+        "alternative_repairs": []
+      },
+      "sample_answers": [
+        {
+          "label": "Correct repair and complete explanation",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT c.customer_id, c.customer_name, SUM(p.amount) AS total_paid FROM M10Customers c JOIN M10Payments p ON p.customer_id=c.customer_id GROUP BY c.customer_id, c.customer_name HAVING SUM(p.amount)>=100 ORDER BY c.customer_id;",
+            "explanation": "WHERE p.amount>=100 filters individual payment rows before aggregation, omitting customers who qualify through several smaller payments and undercounting a qualifying customer with mixed payment sizes. Group every payment by customer first, then apply HAVING SUM(p.amount)>=100. Ava's payments 60 and 60 sum to 120 and must qualify; Ben's 120 and 20 must total 140 rather than 120. Cara's total 90 is below the threshold and must be absent. A total exactly 100 qualifies."
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              4,
+              5
+            ],
+            "explanation_score_band": [
+              4,
+              5
+            ]
+          }
+        },
+        {
+          "label": "Correct repair but no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT c.customer_id, c.customer_name, SUM(p.amount) AS total_paid FROM M10Customers c JOIN M10Payments p ON p.customer_id=c.customer_id GROUP BY c.customer_id, c.customer_name HAVING SUM(p.amount)>=100 ORDER BY c.customer_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "label": "Unrepaired SQL and no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT c.customer_id, c.customer_name, SUM(p.amount) AS total_paid FROM M10Customers c JOIN M10Payments p ON p.customer_id=c.customer_id WHERE p.amount>=100 GROUP BY c.customer_id, c.customer_name ORDER BY c.customer_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": false,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "competitions": [
+    {
+      "key": "easy",
+      "title": "DEV - Database Rescue - Easy",
+      "description": "Development test competition: 5 easy SQL incidents. Judge the query, repair it and explain its effect. Submission is final. Answer points are 75% SQL and 25% explanation.",
+      "topic": "joins",
+      "incident_keys": [
+        "E01",
+        "E02",
+        "E03",
+        "E04",
+        "E05"
+      ],
+      "config": {
+        "class_groups": [],
+        "leaderboard": true,
+        "points": {
+          "easy": 10,
+          "medium": 20,
+          "hard": 30
+        },
+        "time_tiebreak": true
+      },
+      "opens_at": null,
+      "closes_at": null
+    },
+    {
+      "key": "medium",
+      "title": "DEV - Database Rescue - Medium",
+      "description": "Development test competition: 10 medium SQL incidents. Judge the query, repair it and explain its effect. Submission is final. Answer points are 75% SQL and 25% explanation.",
+      "topic": "joins",
+      "incident_keys": [
+        "M01",
+        "M02",
+        "M03",
+        "M04",
+        "M05",
+        "M06",
+        "M07",
+        "M08",
+        "M09",
+        "M10"
+      ],
+      "config": {
+        "class_groups": [],
+        "leaderboard": true,
+        "points": {
+          "easy": 10,
+          "medium": 20,
+          "hard": 30
+        },
+        "time_tiebreak": true
+      },
+      "opens_at": null,
+      "closes_at": null
+    }
+  ]
+}

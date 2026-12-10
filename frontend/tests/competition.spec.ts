@@ -19,7 +19,7 @@ test('presentation missions open directly, autosave, judge repairs and complete 
   await page.goto('/student/competitions');
   await expect(page.getByRole('heading', { name: 'Find the fault. Restore the feature.' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Competition', exact: true })).toBeVisible();
-  await page.getByRole('link', { name: 'View competition' }).click();
+  await page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Database Rescue: Joins', exact: true }) }).getByRole('link', { name: 'View competition' }).click();
   await page.getByRole('button', { name: 'Join competition' }).click();
   await expect(page.getByRole('tab', { name: 'Dashboard', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('heading', { name: 'Your dashboard', exact: true })).toBeVisible();
@@ -133,6 +133,35 @@ test('presentation missions open directly, autosave, judge repairs and complete 
   await page.screenshot({ path: 'test-results/competition-missions-mobile.png', fullPage: true });
 });
 
+test('local preview includes published Easy and Medium competitions with all imported missions', async ({ page, request }) => {
+  const token = (await (await request.get(`${api}/test-token/student`)).json()).token as string;
+  await page.addInitScript(value => localStorage.setItem('access_token', value), token);
+  for (const example of [
+    { title: 'DEV - Database Rescue - Easy', count: 5, first: 'E01 - Student departments are mismatched' },
+    { title: 'DEV - Database Rescue - Medium', count: 10, first: 'M01 - Residents with no open ticket vanish' },
+  ]) {
+    await page.goto('/student/competitions');
+    const card = page.getByRole('article').filter({ has: page.getByRole('heading', { name: example.title, exact: true }) });
+    await expect(card.getByText(`${example.count} missions`, { exact: true })).toBeVisible();
+    await card.getByRole('link', { name: 'View competition', exact: true }).click();
+    await page.getByRole('button', { name: 'Join competition', exact: true }).click();
+    await expect(page.getByText(`0 / ${example.count} answers submitted`, { exact: true })).toBeVisible();
+    await page.getByRole('tab', { name: 'Missions', exact: true }).click();
+    await expect(page.getByRole('link', { name: 'Open mission', exact: true })).toHaveCount(example.count);
+    await page.getByRole('link', { name: 'Open mission', exact: true }).first().click();
+    await expect(page.getByRole('heading', { name: example.first, exact: true })).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'Short explanation', exact: true })).toBeEnabled();
+    const lines = () => page.locator('.monaco-editor .view-lines .view-line').allTextContents().then(rows => rows.map(row => row.replace(/\u00a0/g, ' ')));
+    await expect.poll(lines).toEqual(expect.arrayContaining([expect.stringMatching(/^SELECT\b/), expect.stringMatching(/^FROM\b/), expect.stringMatching(/^\s+ON\b/)]));
+    await page.getByLabel('Incorrect', { exact: true }).check();
+    await editQuery(page, 'SELECT 42 AS retained_draft');
+    await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+    await expect(page.getByText('Your draft is saved.', { exact: true })).toBeVisible();
+    await page.reload();
+    await expect.poll(lines).toEqual(['SELECT 42 AS retained_draft']);
+  }
+});
+
 test('students retry unavailable explanation grading without creating another submission', async ({ page, request }) => {
   const staffToken = (await (await request.get(`${api}/test-token/staff`)).json()).token as string;
   const staffHeaders = { Authorization: `Bearer ${staffToken}` };
@@ -226,8 +255,8 @@ test('staff sees the two slide examples and mission-only configuration', async (
   await page.getByRole('link', { name: 'Competition management', exact: false }).click();
   await page.getByRole('button', { name: 'Incident Management', exact: true }).click();
   const incidents = page.getByRole('table', { name: 'Incidents', exact: true });
-  await expect(incidents.getByRole('row')).toHaveCount(3);
-  await page.getByRole('searchbox', { name: 'Search incidents', exact: true }).fill('residents');
+  await expect(incidents.getByRole('row')).toHaveCount(18);
+  await page.getByRole('searchbox', { name: 'Search incidents', exact: true }).fill('Missing residents');
   await expect(incidents.getByRole('row')).toHaveCount(2);
   await page.getByRole('combobox', { name: 'Difficulty', exact: true }).selectOption('easy');
   await expect(page.getByText('No results found matching the selected filters.', { exact: true })).toBeVisible();

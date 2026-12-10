@@ -13,6 +13,8 @@ The disposable demo uses the real Competition APIs with a temporary database. It
 
 Visible records, complaints, SQL and expected behaviour follow the presentation. Each incident also has three private fixtures covering additional IDs, shared names, multiple matches, zero counts and empty data. Repairs are compared by output; equivalent SQL can pass. Reference SQL and private expected rows stay on the backend.
 
+The local preview also automatically approves and publishes **DEV - Database Rescue - Easy** (5 incidents, 50 maximum points) and **DEV - Database Rescue - Medium** (10 incidents, 200 maximum points). Both are visible to the local student account; all 15 incidents are available in staff Incident Management. They use the same private JSON pack as the Azure importer. No manual import is needed locally. Exact repairs, explanations and dataset outputs are in `COMPETITION_DEV_TEST_CASES.md`.
+
 From the repository root, start the demo backend in PowerShell:
 
 ```powershell

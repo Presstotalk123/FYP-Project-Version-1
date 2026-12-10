@@ -135,18 +135,15 @@ BADGES = {
         "condition": "Have an 84-day login streak",
         "stars": 50,
     },
-    "top_ranker": {
-        "name": "Top Ranker",
-        "description": "Awarded for ranking first in your class group on the Overall leaderboard when the course ends.",
-        "condition": "Be rank 1 in your class group when the course has ended",
-        "stars": 50,
+    "perfectionist": {
+        "name": "Perfectionist",
+        "description": "Awarded for getting full marks on a quest without using any hints.",
+        "condition": "Submit a quest attempt with full marks and no hints",
+        "stars": 20,
     },
 }
 
 STREAK_BADGES = {"consecutive_30_days": 30, "semester": 84}
-
-# {(class_group, course_ended_at iso): winner user ids}. The ranking only counts work done before the course ended, so it is computed once per process.
-_TOP_RANKER_WINNERS: dict[tuple[str, str], set[int]] = {}
 
 
 def _difficulty_points(difficulty) -> int:
@@ -176,16 +173,6 @@ def tier_thresholds(db: Session) -> dict[str, int]:
 def tiers_enabled(db: Session, user: User) -> bool:
     groups = settings_service.get_json(db, settings_service.TIER_SINGLE_TIER_GROUPS) or []
     return not (user.class_group and user.class_group in groups)
-
-
-def course_ended_at(db: Session) -> Optional[datetime]:
-    value = settings_service.get_json(db, settings_service.COURSE_ENDED_AT)
-    if not value:
-        return None
-    try:
-        return _utc(datetime.fromisoformat(value))
-    except (TypeError, ValueError):
-        return None
 
 
 def rules(tiers_on: bool = True) -> list[dict]:
@@ -550,17 +537,7 @@ def _streak_reached(days: dict[date, datetime], length: int) -> Optional[datetim
     return None
 
 
-def _top_ranker_winners(db: Session, class_group: str, ended_at: datetime) -> set[int]:
-    key = (class_group, ended_at.isoformat())
-    if key not in _TOP_RANKER_WINNERS:
-        board = leaderboard_service.overall_leaderboard(db, class_group=class_group, before=ended_at)
-        _TOP_RANKER_WINNERS[key] = {
-            row["student_id"] for row in board["rows"] if row["rank"] == 1 and row["total"] > 0
-        }
-    return _TOP_RANKER_WINNERS[key]
-
-
-def _earned_badges(db: Session, user: User, days: dict[date, datetime]) -> list[dict]:
+def _earned_badges(db: Session, user: User, days: dict[date, datetime], quests: list[dict]) -> list[dict]:
     earned = []
     first = _first_submission(db, user.id)
     if first is not None:
@@ -569,10 +546,9 @@ def _earned_badges(db: Session, user: User, days: dict[date, datetime]) -> list[
         reached = _streak_reached(days, length)
         if reached is not None:
             earned.append(_badge(key, reached))
-    ended_at = course_ended_at(db)
-    if ended_at is not None and user.class_group and datetime.now(timezone.utc) >= ended_at:
-        if user.id in _top_ranker_winners(db, user.class_group, ended_at):
-            earned.append(_badge("top_ranker", ended_at))
+    perfect = [q["perfect_at"] for q in quests if q["perfect_at"] is not None]
+    if perfect:
+        earned.append(_badge("perfectionist", min(perfect)))
     return earned
 
 
@@ -593,7 +569,7 @@ def sync_points(db: Session, user: User) -> int:
     tiers = _earned_tiers(_tier_events(db, user.id, sql, er, ra, quests), tier_thresholds(db),
                           tiers_enabled(db, user))
     earned = (sql + er + ra + _earned_normalization(db, user.id) + _earned_labs(db, user.id)
-              + _earned_quests(quests) + _earned_logins(days) + tiers + _earned_badges(db, user, days))
+              + _earned_quests(quests) + _earned_logins(days) + tiers + _earned_badges(db, user, days, quests))
     new_rows = [
         PointEvent(user_id=user.id, **{**e, "earned_at": _utc(e["earned_at"])})
         for e in earned if (e["reason"], e["source_key"]) not in credited

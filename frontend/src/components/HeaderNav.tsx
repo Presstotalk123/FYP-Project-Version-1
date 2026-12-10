@@ -48,6 +48,7 @@ export function HeaderNav() {
   }
 
   // Pushed after the admin-only Users link so Leaderboard is always the last tab.
+  staffLinks.push({ label: "Attendance", href: "/admin/attendance" });
   staffLinks.push({ label: "Leaderboard", href: "/admin/leaderboard" });
 
   const studentLinks = [
@@ -59,6 +60,7 @@ export function HeaderNav() {
     { label: "Assessments", href: "/student/assessments" },
     { label: "My Learning", href: "/student/analytics" },
     { label: "Report", href: "/student/report" },
+    { label: "Attendance", href: "/student/attendance" },
     { label: "Leaderboard", href: "/student/leaderboard" },
   ];
   // Stars: a student-only ⭐ count beside the email, refreshed on page changes.

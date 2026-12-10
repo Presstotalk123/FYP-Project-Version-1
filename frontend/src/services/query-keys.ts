@@ -133,4 +133,11 @@ export const queryKeys = {
   staffQuestResults: (id: number) => ['staffQuestResults', id] as const,
   questTopics: ['questTopics'] as const,
   questClassGroups: ['questClassGroups'] as const,
+
+  // Tutorial attendance: staff session list/detail and group table, and the
+  // student's own weeks. The class-group picker reuses questClassGroups.
+  attendanceSessions: ['attendanceSessions'] as const,
+  attendanceSession: (id: number) => ['attendanceSession', id] as const,
+  attendanceTable: (classGroup: string) => ['attendanceTable', classGroup] as const,
+  myAttendance: ['myAttendance'] as const,
 };

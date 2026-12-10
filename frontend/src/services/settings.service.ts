@@ -12,8 +12,6 @@ export interface TierSettingsUpdate {
   thresholds: number[];
   /** The pilot's single-tier (control) class groups: no tiers shown, no tier stars. */
   single_tier_class_groups: string[];
-  /** When the course ended (ISO datetime), for the Top Ranker badge. Null = not ended. */
-  course_ended_at: string | null;
 }
 
 export interface TierSettings extends TierSettingsUpdate {

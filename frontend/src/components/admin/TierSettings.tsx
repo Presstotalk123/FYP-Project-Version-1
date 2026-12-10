@@ -11,7 +11,6 @@ import {
   NumberInput,
   Stack,
   Text,
-  TextInput,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconAlertCircle } from '@tabler/icons-react';
@@ -23,14 +22,6 @@ import { getApiErrorMessage } from '@/utils/api-error';
 
 const TIER_NAMES = ['Basic', 'Intermediate', 'Advanced', 'Master'];
 
-/** ISO datetime -> the "YYYY-MM-DDTHH:mm" a datetime-local input shows (local time). */
-function toLocalInput(iso: string | null): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
 export function TierSettings() {
   const queryClient = useQueryClient();
   const { isAdmin } = useAuth();
@@ -41,7 +32,6 @@ export function TierSettings() {
 
   const [thresholds, setThresholds] = useState<(number | string)[]>([1, 3, 5, 7]);
   const [controlGroups, setControlGroups] = useState<string[]>([]);
-  const [endedAt, setEndedAt] = useState('');
   const [saving, setSaving] = useState(false);
 
   // Seed the form once data arrives (and after a save replaces the query data).
@@ -50,7 +40,6 @@ export function TierSettings() {
     if (!loaded) return;
     setThresholds(loaded.thresholds);
     setControlGroups(loaded.single_tier_class_groups);
-    setEndedAt(toLocalInput(loaded.course_ended_at));
   }, [loaded]);
 
   const numbers = thresholds.map((t) => Number(t));
@@ -64,7 +53,6 @@ export function TierSettings() {
       const updated = await settingsService.updateTierSettings({
         thresholds: numbers,
         single_tier_class_groups: controlGroups,
-        course_ended_at: endedAt ? new Date(endedAt).toISOString() : null,
       });
       queryClient.setQueryData(queryKeys.tierSettings, updated);
       notifications.show({
@@ -132,16 +120,6 @@ export function TierSettings() {
           disabled={!isAdmin}
           clearable
           searchable
-        />
-
-        <TextInput
-          type="datetime-local"
-          label="Course ended at"
-          description="Leave empty while the course is running. Once this time passes, the top student in each class group on the Overall leaderboard (work done before this time) earns the Top Ranker badge."
-          value={endedAt}
-          onChange={(e) => setEndedAt(e.currentTarget.value)}
-          disabled={!isAdmin}
-          w={320}
         />
 
         {isAdmin && (

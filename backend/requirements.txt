@@ -25,6 +25,8 @@ langgraph>=0.2.0
 langchain-core>=0.3.0
 langchain-openai>=0.2.0
 pytest>=8.0.0
+pypdf>=4.3
+python-pptx>=1.0
 
 # Relational Algebra (app/core/ra): LALR grammar for RA answers
 lark==1.2.2

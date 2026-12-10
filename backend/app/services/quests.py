@@ -167,7 +167,8 @@ def _apply_fields(quest: Quest, data) -> None:
 
 def create_quest(db: Session, data, user: User) -> dict:
     _check_topics(db, data.topics)
-    quest = Quest(difficulty=data.difficulty, created_by=user.id, source="staff", is_published=0, is_deleted=0)
+    quest = Quest(difficulty=data.difficulty, created_by=user.id,
+                  source="generated" if data.generated else "staff", is_published=0, is_deleted=0)
     _apply_fields(quest, data)
     quest.topics = [QuestTopic(topic=t) for t in data.topics]
     _set_questions(quest, data.questions or [])
@@ -193,6 +194,8 @@ def update_quest(db: Session, quest_id: int, data) -> dict:
             quest.topics = [QuestTopic(topic=t) for t in data.topics]
         if data.questions is not None:
             _set_questions(quest, data.questions)
+            if data.generated:
+                quest.source = "generated" 
     _apply_fields(quest, data)
     if quest.is_published == 1:
         _check_publishable(quest)
@@ -504,7 +507,8 @@ def submit_attempt(db: Session, quest_id: int, attempt_id: int, answers: dict[in
 
 def quest_progress(db: Session, user_id: int) -> list[dict]:
     rows = (
-        db.query(Quest.id, Quest.title, Quest.difficulty, QuestAttempt.submitted_at, QuestAttempt.percent)
+        db.query(Quest.id, Quest.title, Quest.difficulty, QuestAttempt.submitted_at, QuestAttempt.percent,
+                 QuestAttempt.score, QuestAttempt.max_score, QuestAttempt.hints_used)
         .join(QuestAttempt, QuestAttempt.quest_id == Quest.id)
         .filter(QuestAttempt.user_id == user_id, QuestAttempt.submitted_at.isnot(None), Quest.is_deleted == 0)
         .all()
@@ -512,15 +516,19 @@ def quest_progress(db: Session, user_id: int) -> list[dict]:
     if not rows:
         return []
     progress: dict[int, dict] = {}
-    for qid, title, difficulty, submitted_at, percent in rows:
+    for qid, title, difficulty, submitted_at, percent, score, max_score, hints_used in rows:
         when = _utc(submitted_at)
         p = progress.setdefault(qid, {
             "quest_id": qid, "title": title, "stars": QUEST_STARS.get(difficulty, QUEST_STARS["medium"]),
-            "completed_at": when, "passed_at": None, "topics": [],
+            "completed_at": when, "passed_at": None, "perfect_at": None, "topics": [],
         })
         p["completed_at"] = min(p["completed_at"], when)
         if (percent or 0) >= PASS_PERCENT and (p["passed_at"] is None or when < p["passed_at"]):
             p["passed_at"] = when
+        # Full marks with no hints (the Perfectionist badge).
+        if (max_score or 0) > 0 and score == max_score and not hints_used \
+                and (p["perfect_at"] is None or when < p["perfect_at"]):
+            p["perfect_at"] = when
     for qid, topic in db.query(QuestTopic.quest_id, QuestTopic.topic).filter(QuestTopic.quest_id.in_(progress.keys())):
         progress[qid]["topics"].append(topic)
     return list(progress.values())

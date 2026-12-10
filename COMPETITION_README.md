@@ -151,17 +151,14 @@ npm.cmd run dev -- --hostname 127.0.0.1 --port 3017
 
 ```
 {
-  const role = "student";
+  const role = "student"; // "staff" = admin; "student" = student
   const response = await fetch(
     `http://127.0.0.1:8017/test-token/${role}`
   );
-
-  if (!response.ok) throw new Error("Demo backend sign-in failed");
-
+  if (!response.ok) throw new Error("Preview login failed");
   const { token } = await response.json();
   localStorage.setItem("access_token", token);
-
-  window.location.href = role === "staff"
+  location.href = role === "staff"
     ? "/admin/competitions"
     : "/student/competitions";
 }
@@ -172,12 +169,21 @@ npm.cmd run dev -- --hostname 127.0.0.1 --port 3017
 1. Return to http://127.0.0.1:3017/login
 2. Right click page, select inspect, select console, paste this into console:
    {
+   const role = "staff"; // "staff" = admin; "student" = student
    const response = await fetch(
-   "http://127.0.0.1:8017/test-token/staff"
+   `http://127.0.0.1:8017/test-token/${role}`
    );
-   if (!response.ok) throw new Error("Demo sign-in failed");
+   if (!response.ok) throw new Error("Preview login failed");
+   const { token } = await response.json();
+   localStorage.setItem("access_token", token);
+   location.href = role === "staff"
+   ? "/admin/competitions"
+   : "/student/competitions";
+   }
 
-const { token } = await response.json();
-localStorage.setItem("access_token", token);
-window.location.href = "/admin/competitions";
-}
+## Importing test cases into Developer Deployed on Azure
+
+1. Sign into developer website (deployed)
+2. Copy the complete file contents under backend/scripts/import_competition_dev_pack.js into that page’s browser developer console and run it.
+3. When the file picker opens, select backend/app/data/database_rescue_dev_competitions.json
+4. Refresh the compe

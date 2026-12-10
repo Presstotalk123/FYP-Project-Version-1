@@ -11,6 +11,7 @@ import { DescriptionMarkdown } from '@/components/common/DescriptionMarkdown';
 import { competitionService } from '@/services/competition.service';
 import { queryKeys } from '@/services/query-keys';
 import { getApiErrorMessage } from '@/utils/api-error';
+import { formatCompetitionSql } from '@/utils/format-competition-sql';
 import type { AnswerScore, ExplanationGrade, IncidentReport, PublicIncident, QueryOutput, RepairFeedback } from '@/types/competition.types';
 import { ErrorNotice, ResultTable } from './CompetitionUI';
 import { ExplanationGradePanel } from './ExplanationGradePanel';
@@ -22,6 +23,7 @@ export function CompetitionWorkspace({ competitionId, sessionId, itemKey, incide
   const { user } = useAuth();
   const simple = incident.report_style === 'verdict';
   const primary = incident.components[0];
+  const formattedOriginalSql = formatCompetitionSql(primary.query);
   const initial: IncidentReport = { verdict: '', investigation_sql: simple ? primary.query : '', component_id: simple ? primary.id : '', evidence: '', diagnosis: '', repair_sql: simple ? primary.query : '', explanation: '', run_id: null, ...incident.draft.report };
   const [report, setReport] = useState<IncidentReport>(initial);
   const reportRef = useRef(initial);
@@ -169,7 +171,7 @@ export function CompetitionWorkspace({ competitionId, sessionId, itemKey, incide
       <div className={styles.stack}>
         <section className={styles.panel}><h2>Application behaviour</h2><DescriptionMarkdown content={incident.business_rules} /><p className={styles.muted}>These features show the application before your repair.</p>{incident.features.map(feature => <div key={feature.component_id} className={styles.component}><h3>{feature.label}</h3><ResultTable result={feature.output} /></div>)}</section>
         <section className={styles.panel}><h2>Database records</h2>{incident.database.map(table => <details className={styles.component} key={table.name} open={simple || undefined} onToggle={e => { if (e.currentTarget.open) void competitionService.inspect(sessionId, itemKey, 'table', table.name).catch(err => setError(getApiErrorMessage(err))); }}><summary>{table.name}</summary><p className={styles.muted}>{table.columns.map(c => `${c.name}: ${c.type}${c.primary_key ? ' (PK)' : ''}`).join(' · ')}</p><ResultTable result={{ columns: table.columns.map(c => c.name), rows: table.rows }} /></details>)}<details className={styles.component}><summary>Schema SQL</summary><pre className={styles.code}>{incident.schema_sql}</pre></details></section>
-        {!simple && <section className={styles.panel}><h2>Query components</h2><p className={styles.muted}>Inspect the components and decide which one causes the complaint.</p>{incident.components.map(c => <details className={styles.component} key={c.id} onToggle={e => { if (e.currentTarget.open) void competitionService.inspect(sessionId, itemKey, 'component', c.id).catch(err => setError(getApiErrorMessage(err))); }}><summary>{c.label}</summary><p>{c.purpose}</p><pre className={styles.code}>{c.query}</pre><button className="btn btn-secondary" disabled={readOnly || !!busy} onClick={() => change({ component_id: c.id, repair_sql: c.query })}>Investigate a repair here</button></details>)}</section>}
+        {!simple && <section className={styles.panel}><h2>Query components</h2><p className={styles.muted}>Inspect the components and decide which one causes the complaint.</p>{incident.components.map(c => <details className={styles.component} key={c.id} onToggle={e => { if (e.currentTarget.open) void competitionService.inspect(sessionId, itemKey, 'component', c.id).catch(err => setError(getApiErrorMessage(err))); }}><summary>{c.label}</summary><p>{c.purpose}</p><pre className={styles.code}>{formatCompetitionSql(c.query)}</pre><button className="btn btn-secondary" disabled={readOnly || !!busy} onClick={() => change({ component_id: c.id, repair_sql: c.query })}>Investigate a repair here</button></details>)}</section>}
         {incident.assistance_allowed && <section className={styles.panel}><h2>Checkpoint assistance</h2><p className={styles.muted}>Available whenever you need it. Usage is recorded and does not reduce participation credit or points.</p>{hints.map((hint, i) => <p key={i}><strong>{i + 1}.</strong> {hint}</p>)}<button className="btn btn-secondary" disabled={readOnly || !!busy || hints.length >= incident.checkpoint_count} onClick={() => void action('help')}>{hints.length >= incident.checkpoint_count ? 'All checkpoints revealed' : 'Reveal next checkpoint'}</button></section>}
       </div>
       <div className={styles.stack}>
@@ -184,7 +186,7 @@ export function CompetitionWorkspace({ competitionId, sessionId, itemKey, incide
                 <label className={styles.row}><input type="radio" name="verdict" value="incorrect" checked={report.verdict === 'incorrect'} onChange={() => change({ verdict: 'incorrect' })} /> Incorrect</label>
               </div>
             </fieldset>
-            <div className={styles.editor}><EditorPanel query={report.verdict === 'correct' ? primary.query : report.repair_sql} onQueryChange={v => { if (reportRef.current.verdict !== 'correct') change({ repair_sql: v }); }} onExecute={() => void action('preview')} onClear={() => change({ repair_sql: '' })} isExecuting={!!busy} executionTime={repairOutput?.execution_time_ms ?? null} readOnly={readOnly || !!busy || report.verdict === 'correct'} runLabel="Preview query output" /></div>
+            <div className={styles.editor}><EditorPanel query={report.verdict === 'correct' || report.repair_sql === primary.query ? formattedOriginalSql : report.repair_sql} onQueryChange={v => { if (reportRef.current.verdict !== 'correct') change({ repair_sql: v }); }} onExecute={() => void action('preview')} onClear={() => change({ repair_sql: '' })} isExecuting={!!busy} executionTime={repairOutput?.execution_time_ms ?? null} readOnly={readOnly || !!busy || report.verdict === 'correct'} runLabel="Preview query output" /></div>
             {repairOutput && <><p className={styles.muted}>{previewSQL === (report.verdict === 'correct' ? primary.query : report.repair_sql) ? 'Query output on the visible records.' : 'This preview is from an earlier SQL revision. Preview the edited query again.'}</p><ResultTable result={repairOutput} /></>}
             {report.verdict === 'incorrect' && <button className="btn btn-secondary" disabled={readOnly || !!busy || !report.repair_sql} onClick={() => void action('check')}>Check repair across scenarios</button>}
             {feedback && <div className={feedback.restored ? styles.success : styles.notice}>

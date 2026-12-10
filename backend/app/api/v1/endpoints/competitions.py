@@ -272,6 +272,19 @@ def create_incident(body: IncidentWrite, db: Session = Depends(get_db), user: Us
     return incident_row(row)
 
 
+@staff.delete("/competition-incidents")
+def delete_all_incidents(db: Session = Depends(get_db)):
+    ids = [row.id for row in db.query(CompetitionIncident.id).filter_by(is_deleted=0)
+           .order_by(CompetitionIncident.id).with_for_update().all()]
+    if ids:
+        db.query(CompetitionIncidentVersion).filter(CompetitionIncidentVersion.incident_id.in_(ids)).update(
+            {"is_approved": 0}, synchronize_session=False)
+        db.query(CompetitionIncident).filter(CompetitionIncident.id.in_(ids)).update(
+            {"is_deleted": 1, "revision": CompetitionIncident.revision + 1}, synchronize_session=False)
+    db.commit()
+    return {"deleted_count": len(ids)}
+
+
 @staff.get("/competition-incidents/{incident_id}")
 def incident_detail(incident_id: int, db: Session = Depends(get_db)):
     row = db.get(CompetitionIncident, incident_id)
@@ -413,6 +426,13 @@ def create_competition(body: CompetitionWrite, db: Session = Depends(get_db), us
     db.add(row)
     db.commit()
     return admin_competition(row)
+
+
+@staff.delete("/competitions")
+def delete_all_competitions(db: Session = Depends(get_db)):
+    count = db.query(Competition).filter_by(is_deleted=0).update({"is_deleted": 1, "published": 0}, synchronize_session=False)
+    db.commit()
+    return {"deleted_count": count}
 
 
 @staff.get("/competitions/{competition_id}")

@@ -668,3 +668,49 @@ test('staff can unpublish, unapprove and delete items with confirmation and reta
   expect((await request.get(`${api}/api/v1/admin/competition-incidents/${incident.id}`, { headers })).status()).toBe(404);
   expect((await request.get(`${api}/api/v1/admin/competition-incident-versions/${approved.version_id}`, { headers })).ok()).toBeTruthy();
 });
+
+test('staff can delete all incidents and competitions including filtered-out items, after confirmation', async ({ page, request }) => {
+  const token = (await (await request.get(`${api}/test-token/staff`)).json()).token as string;
+  const headers = { Authorization: `Bearer ${token}` };
+  await page.addInitScript(value => localStorage.setItem('access_token', value), token);
+  await page.goto('/admin/competitions');
+  const competitionsBefore = await (await request.get(`${api}/api/v1/admin/competitions`, { headers })).json();
+  const incidentsBefore = await (await request.get(`${api}/api/v1/admin/competition-incidents`, { headers })).json();
+  const initial = incidentsBefore.find((row: { id: number }) => row.id === 1);
+  for (const resource of [
+    { section: 'Incident Management', label: 'incidents', dialog: 'Incidents', path: 'competition-incidents', before: incidentsBefore },
+    { section: 'Competitions', label: 'competitions', dialog: 'Competitions', path: 'competitions', before: competitionsBefore },
+  ]) {
+    await page.getByRole('button', { name: resource.section, exact: true }).click();
+    await page.getByRole('searchbox', { name: `Search ${resource.label}`, exact: true }).fill('no matching item');
+    const button = page.getByRole('button', { name: `Delete all ${resource.label}`, exact: true });
+    const dialog = page.getByRole('dialog', { name: `Delete All ${resource.dialog}`, exact: true });
+    await button.click();
+    await expect(dialog).toContainText(`(${resource.before.length} items)`);
+    await expect(dialog).toContainText('even those hidden by your current filters');
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    expect((await (await request.get(`${api}/api/v1/admin/${resource.path}`, { headers })).json()).length).toBe(resource.before.length);
+
+    const path = `**/api/v1/admin/${resource.path}`;
+    await page.route(path, route => route.request().method() === 'DELETE' ? route.fulfill({ status: 503, json: { detail: 'Bulk deletion is temporarily unavailable.' } }) : route.continue());
+    await button.click();
+    await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'Bulk deletion is temporarily unavailable.' })).toBeVisible();
+    expect((await (await request.get(`${api}/api/v1/admin/${resource.path}`, { headers })).json()).length).toBe(resource.before.length);
+    await page.unroute(path);
+
+    await button.click();
+    await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
+    await expect(page.getByRole('status')).toContainText(`${resource.before.length} ${resource.label} deleted.`);
+    await expect(button).toBeDisabled();
+    expect((await (await request.get(`${api}/api/v1/admin/${resource.path}`, { headers })).json())).toEqual([]);
+    if (resource.label === 'incidents') {
+      expect((await (await request.get(`${api}/api/v1/admin/competitions`, { headers })).json()).length).toBe(competitionsBefore.length);
+      expect((await request.get(`${api}/api/v1/admin/competition-incidents/${initial.id}`, { headers })).status()).toBe(404);
+      expect((await request.get(`${api}/api/v1/admin/competition-incident-versions/1`, { headers })).ok()).toBeTruthy();
+    }
+  }
+  const studentToken = (await (await request.get(`${api}/test-token/student`)).json()).token as string;
+  expect((await (await request.get(`${api}/api/v1/competitions`, { headers: { Authorization: `Bearer ${studentToken}` } })).json())).toEqual([]);
+});

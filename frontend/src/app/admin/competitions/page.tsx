@@ -26,7 +26,7 @@ export default function AdminCompetitions() {
   const queryClient = useQueryClient();
   const [tab, setTab] = useState('competitions');
   const [createOpened, setCreateOpened] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<{ kind: 'incident' | 'competition'; id: number; title: string } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ kind: 'incident' | 'competition'; id: number | 'all'; title: string; count?: number } | null>(null);
   const [search, setSearch] = useState('');
   const [difficulty, setDifficulty] = useState('all');
   const [status, setStatus] = useState('all');
@@ -88,25 +88,29 @@ export default function AdminCompetitions() {
   async function deleteItem() {
     if (!deleteTarget || busy) return;
     const target = deleteTarget;
+    const all = target.id === 'all';
     setBusy('delete'); setError(''); setNotice('');
     try {
+      let deletedCount = 1;
       if (target.kind === 'incident') {
-        await competitionService.deleteIncident(target.id);
-        queryClient.removeQueries({ queryKey: queryKeys.competitionIncident(target.id) });
+        if (target.id === 'all') deletedCount = (await competitionService.deleteAllIncidents()).deleted_count;
+        else await competitionService.deleteIncident(target.id);
+        queryClient.removeQueries({ queryKey: target.id === 'all' ? ['adminCompetitionIncident'] : queryKeys.competitionIncident(target.id) });
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: queryKeys.competitionIncidents }),
           queryClient.invalidateQueries({ queryKey: queryKeys.competitionVersions }),
         ]);
       } else {
-        await competitionService.deleteCompetition(target.id);
-        queryClient.removeQueries({ queryKey: ['adminCompetition', target.id] });
+        if (target.id === 'all') deletedCount = (await competitionService.deleteAllCompetitions()).deleted_count;
+        else await competitionService.deleteCompetition(target.id);
+        queryClient.removeQueries({ queryKey: all ? ['adminCompetition'] : ['adminCompetition', target.id] });
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: ['adminCompetitions'] }),
           queryClient.invalidateQueries({ queryKey: ['studentCompetitions'] }),
-          queryClient.invalidateQueries({ queryKey: ['competition', target.id] }),
+          queryClient.invalidateQueries({ queryKey: all ? ['competition'] : ['competition', target.id] }),
         ]);
       }
-      setNotice(`${target.kind === 'incident' ? 'Incident' : 'Competition'} deleted.`);
+      setNotice(all ? `${deletedCount} ${target.kind}${deletedCount === 1 ? '' : 's'} deleted.` : `${target.kind === 'incident' ? 'Incident' : 'Competition'} deleted.`);
     } catch (err) { setError(getApiErrorMessage(err)); }
     finally { setDeleteTarget(null); setBusy(''); }
   }
@@ -172,6 +176,7 @@ export default function AdminCompetitions() {
           <div><h2>{showingIncidents ? 'Incident Management' : 'Competitions'}</h2><p>{showingIncidents ? 'Create, review and approve incidents for your competitions.' : 'Create, publish and manage your Database Rescue competitions.'}</p></div>
           <div className="button-row">
             <button className="btn btn-secondary" disabled={activeQuery.isFetching || !!busy} title="Reload latest data from the server" onClick={() => { setError(''); void activeQuery.refetch(); }}><IconRefresh size={15} />{activeQuery.isFetching ? 'Refreshing…' : 'Refresh'}</button>
+            <button className="btn btn-danger" disabled={!!busy || activeQuery.isFetching || !!activeQuery.error || totalCount === 0} onClick={() => setDeleteTarget({ kind: showingIncidents ? 'incident' : 'competition', id: 'all', title: showingIncidents ? 'all incidents' : 'all competitions', count: totalCount })}><IconTrash size={15} />{showingIncidents ? 'Delete all incidents' : 'Delete all competitions'}</button>
             {showingIncidents ? <Menu shadow="md" position="bottom-end" withinPortal>
               <Menu.Target><button className="btn btn-brand" disabled={!!busy}><IconPlus size={16} />Create Incident<IconChevronDown size={14} /></button></Menu.Target>
               <Menu.Dropdown>
@@ -230,9 +235,10 @@ export default function AdminCompetitions() {
         {busy.startsWith('unpublish:') && <p role="status" className={styles.muted}>Unpublishing competition…</p>}
       </div>
     </div>
-    <Modal opened={deleteTarget !== null} onClose={() => { if (!busy) setDeleteTarget(null); }} title={`Delete ${deleteTarget?.kind === 'incident' ? 'Incident' : 'Competition'}`} centered closeOnClickOutside={!busy} closeOnEscape={!busy} withCloseButton={!busy}>
-      <p>Are you sure you want to delete <strong>{deleteTarget?.title}</strong>? This action cannot be undone.</p>
-      <p className={styles.muted}>{deleteTarget?.kind === 'incident' ? 'Existing competition versions and student work will be preserved.' : 'The competition will be removed from student access. Recorded participation will be retained.'}</p>
+    <Modal opened={deleteTarget !== null} onClose={() => { if (!busy) setDeleteTarget(null); }} title={deleteTarget?.id === 'all' ? `Delete All ${deleteTarget.kind === 'incident' ? 'Incidents' : 'Competitions'}` : `Delete ${deleteTarget?.kind === 'incident' ? 'Incident' : 'Competition'}`} centered closeOnClickOutside={!busy} closeOnEscape={!busy} withCloseButton={!busy}>
+      <p>Are you sure you want to delete <strong>{deleteTarget?.title}</strong>{deleteTarget?.id === 'all' ? ` (${deleteTarget.count} items)` : ''}? This action cannot be undone.</p>
+      {deleteTarget?.id === 'all' && <p>This includes all {deleteTarget.kind === 'incident' ? 'incidents, including drafts and approved incidents' : 'competitions, including drafts and published competitions'}, even those hidden by your current filters.</p>}
+      <p className={styles.muted}>{deleteTarget?.kind === 'incident' ? 'Existing competition versions and student work will be preserved.' : `${deleteTarget?.id === 'all' ? 'All competitions' : 'The competition'} will be removed from student access. Recorded participation will be retained.`}</p>
       <div className="button-row" style={{ justifyContent: 'flex-end' }}>
         <button className="btn btn-secondary" disabled={!!busy} onClick={() => setDeleteTarget(null)}>Cancel</button>
         <button className="btn btn-danger" disabled={!!busy} onClick={() => void deleteItem()}>{busy === 'delete' ? 'Deleting…' : 'Delete'}</button>

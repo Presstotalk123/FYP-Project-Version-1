@@ -160,6 +160,7 @@ CREATE TABLE IF NOT EXISTS competition_submissions (
 	help_level INTEGER NOT NULL, 
 	status VARCHAR(20) NOT NULL, 
 	result JSON, 
+	explanation_grade JSON,
 	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
 	graded_at TIMESTAMP WITH TIME ZONE, 
 	PRIMARY KEY (id), 

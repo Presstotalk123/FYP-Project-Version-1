@@ -21,6 +21,7 @@ from app.database import Base, get_db
 from app.dependencies import get_current_user
 from app.models.user import User, UserRole
 from app.api.v1.endpoints.competitions import router
+from app.services import competition_explanation_grading
 
 
 def document(prefix="Demo", difficulty="easy"):
@@ -49,6 +50,11 @@ def document(prefix="Demo", difficulty="easy"):
 
 @pytest.fixture
 def environment(tmp_path, monkeypatch):
+    monkeypatch.setattr(competition_explanation_grading, "_request_grade", lambda *args: ({
+        "diagnosis_score": 4, "explanation_score": 5,
+        "diagnosis_feedback": "Identifies the SQL mechanism with a minor omission.",
+        "explanation_feedback": "Connects the fault to the affected records and corrected output.",
+    }, "mock-azure-deployment", "mock-response"))
     monkeypatch.setattr(settings, "COMPETITIONS_ENABLED", True)
     monkeypatch.setattr(settings, "COMPETITION_DB_PATH", str(tmp_path / "fixtures"))
     monkeypatch.setattr(settings, "RESEARCH_EXPORT_SALT", "test-salt")

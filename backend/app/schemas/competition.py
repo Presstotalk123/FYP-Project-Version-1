@@ -134,8 +134,8 @@ class SubmitRequest(StrictModel):
 
 
 class ReviewRequest(StrictModel):
-    diagnosis_score: int = Field(ge=0, le=3)
-    explanation_score: int = Field(ge=0, le=3)
+    diagnosis_score: int = Field(ge=0, le=5)
+    explanation_score: int = Field(ge=0, le=5)
     rationale: str = Field(min_length=5, max_length=5000)
 
 

@@ -54,6 +54,9 @@ test('presentation missions open directly, autosave, judge repairs and complete 
   await expect(page.getByText('No rows returned.', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Checkpoint assistance' })).toBeVisible();
   await page.getByLabel('Incorrect', { exact: true }).check();
+  await page.getByRole('button', { name: 'Submit answer', exact: true }).click();
+  await expect(page.getByText('Submit a component and short explanation.', { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/incidents\//);
   const explanation = 'Student IDs identify people. The directory needs the department foreign key to find each department.';
   await page.getByRole('textbox', { name: 'Short explanation', exact: true }).fill(explanation);
   await page.getByRole('link', { name: 'Missions', exact: true }).click();
@@ -68,13 +71,6 @@ test('presentation missions open directly, autosave, judge repairs and complete 
   await editQuery(page, 'SELECT 42 AS attempted_repair');
   await page.getByRole('button', { name: 'Preview query output', exact: true }).click();
   await expect(page.getByRole('columnheader', { name: 'attempted_repair', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Submit answer', exact: true }).click();
-  await expect(page.getByText('Answer submitted. Open Dashboard to view your progress or Missions to continue.')).toBeVisible();
-  let detail = await (await request.get(`${api}/api/v1/competitions/1`, { headers })).json();
-  expect(detail.participation.points).toBe(0);
-  expect(detail.participation.items[0].submitted).toBe(true);
-  expect(detail.participation.participation_complete).toBe(false);
-
   const easyRepair = 'SELECT s.student_name, d.department_name FROM Students s JOIN Departments d ON s.department_id=d.department_id ORDER BY s.student_id';
   await editQuery(page, easyRepair);
   await page.getByRole('button', { name: 'Check repair across scenarios', exact: true }).click();
@@ -83,12 +79,32 @@ test('presentation missions open directly, autosave, judge repairs and complete 
   await expect(page.getByText('The repair passes all required checks. Points are awarded when you submit your answer.')).toHaveCount(0);
   await page.getByLabel('Incorrect', { exact: true }).check();
   await page.getByRole('button', { name: 'Submit answer', exact: true }).click();
-  await expect(page.getByText('Answer submitted. Open Dashboard to view your progress or Missions to continue.')).toBeVisible();
-  await page.getByRole('link', { name: 'Dashboard', exact: true }).click();
+  await expect(page).toHaveURL('/student/competitions/1?tab=dashboard');
+  await expect(page.getByRole('tab', { name: 'Dashboard', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByText('1 / 2 answers submitted', { exact: true })).toBeVisible();
   await expect(page.getByRole('progressbar', { name: 'Answers submitted', exact: true })).toHaveAttribute('value', '1');
-  detail = await (await request.get(`${api}/api/v1/competitions/1`, { headers })).json();
-  expect(detail.participation.points).toBe(10);
+  let detail = await (await request.get(`${api}/api/v1/competitions/1`, { headers })).json();
+  expect(detail.participation.points).toBe(9.75);
+  expect(detail.participation.items[0].submitted).toBe(true);
+  expect(detail.participation.participation_complete).toBe(false);
+  await expect(page.getByRole('heading', { name: 'Explanation grade: 9/10', exact: true })).toBeVisible();
+  await expect(page.getByText('Answer points: 9.75/10', { exact: true })).toBeVisible();
+  await expect(page.getByText('Fault diagnosis: 4/5', { exact: true })).toBeVisible();
+  await expect(page.getByText('Effect on application results: 5/5', { exact: true })).toBeVisible();
+  await expect(page.getByText('Diagnosis feedback:', { exact: true })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByText('Answer points: 9.75/10', { exact: true })).toBeVisible();
+  await page.goto('/student/competitions/1/incidents/gameplay%3A0');
+  await expect(page).toHaveURL('/student/competitions/1?tab=dashboard');
+  await expect(page.getByRole('textbox', { name: 'Short explanation', exact: true })).toHaveCount(0);
+  const base = `${api}/api/v1/competition-sessions/${detail.participation.id}/items/gameplay:0`;
+  expect((await request.put(`${base}/draft`, { headers, data: { revision: 1, report: { explanation: 'changed after submission' } } })).status()).toBe(409);
+  expect((await request.post(`${base}/submissions`, { headers, data: { revision: 1, request_key: 'second-browser-attempt' } })).status()).toBe(409);
+  await page.getByRole('tab', { name: 'Missions', exact: true }).click();
+  const locked = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Empty student directory', exact: true }) });
+  await expect(locked.getByRole('link')).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Dashboard', exact: true }).click();
+
 
   await page.getByRole('button', { name: 'Continue missions', exact: true }).click();
   await expect(page.getByRole('combobox', { name: 'Mission status', exact: true })).toHaveValue('required');
@@ -99,13 +115,12 @@ test('presentation missions open directly, autosave, judge repairs and complete 
   await editQuery(page, "SELECT r.resident_id, r.resident_name, COUNT(t.ticket_id) AS open_tickets FROM Residents r LEFT JOIN Tickets t ON r.resident_id=t.resident_id AND t.status='OPEN' GROUP BY r.resident_id,r.resident_name ORDER BY r.resident_id");
   await page.getByRole('textbox', { name: 'Short explanation', exact: true }).fill('WHERE excludes residents without open tickets. Filter in ON and count actual ticket IDs to preserve zero counts.');
   await page.getByRole('button', { name: 'Submit answer', exact: true }).click();
-  await expect(page.getByText('Answer submitted. Open Dashboard to view your progress or Missions to continue.')).toBeVisible();
-  await page.getByRole('link', { name: 'Dashboard', exact: true }).click();
+  await expect(page).toHaveURL('/student/competitions/1?tab=dashboard');
   await expect(page.getByRole('heading', { name: 'Complete', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Optional feedback', exact: true })).toBeVisible();
   await expect(page.getByText('Joins Rescuer', { exact: true })).toBeVisible();
   detail = await (await request.get(`${api}/api/v1/competitions/1`, { headers })).json();
-  expect(detail.participation.points).toBe(30);
+  expect(detail.participation.points).toBe(29.25);
   expect(detail.participation.participation_complete).toBe(true);
   expect(detail.participation.items).toHaveLength(2);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -113,9 +128,87 @@ test('presentation missions open directly, autosave, judge repairs and complete 
   await page.screenshot({ path: 'test-results/competition-presentation-mobile.png', fullPage: true });
   await page.getByRole('button', { name: 'View restored missions', exact: false }).click();
   await expect(page.getByRole('combobox', { name: 'Mission status', exact: true })).toHaveValue('restored');
-  await expect(page.getByRole('link', { name: 'Review mission', exact: true })).toHaveCount(2);
+  await expect(page.getByRole('link', { name: /^(Open|Review|Continue|View) mission$/ })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 2)).toBeTruthy();
   await page.screenshot({ path: 'test-results/competition-missions-mobile.png', fullPage: true });
+});
+
+test('students retry unavailable explanation grading without creating another submission', async ({ page, request }) => {
+  const staffToken = (await (await request.get(`${api}/test-token/staff`)).json()).token as string;
+  const staffHeaders = { Authorization: `Bearer ${staffToken}` };
+  const created = await (await request.post(`${api}/api/v1/admin/competitions`, { headers: staffHeaders, data: {
+    title: 'Grading recovery', description: 'Retained answer recovery.', topic: 'joins', config: { missions: [1] },
+  } })).json();
+  expect((await request.post(`${api}/api/v1/admin/competitions/${created.id}/publish`, { headers: staffHeaders })).ok()).toBeTruthy();
+  const token = (await (await request.get(`${api}/test-token/student`)).json()).token as string;
+  const headers = { Authorization: `Bearer ${token}` };
+  const joined = await (await request.post(`${api}/api/v1/competitions/${created.id}/join`, { headers })).json();
+  const base = `${api}/api/v1/competition-sessions/${joined.participation_id}/items/gameplay:0`;
+  const saved = await (await request.put(`${base}/draft`, { headers, data: { revision: 0, report: {
+    verdict: 'incorrect', component_id: 'directory', explanation: 'im not too sure',
+    repair_sql: 'SELECT s.student_name, d.department_name FROM Students s JOIN Departments d ON s.department_id=d.department_id ORDER BY s.student_id',
+  } } })).json();
+  const accepted = await (await request.post(`${base}/submissions`, { headers, data: { revision: saved.revision, request_key: 'browser-retained-grade' } })).json();
+  expect(accepted.answer_score.total_score).toBe(9.75);
+  await page.addInitScript(value => localStorage.setItem('access_token', value), token);
+  await page.route(`**/api/v1/competitions/${created.id}`, async route => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const item = body.participation.items[0];
+    item.explanation_grade = { ...item.explanation_grade, status: 'error', error_code: 'configuration' };
+    item.answer_score = { ...item.answer_score, total_score: 7.5, explanation_points: null, explanation_pending: true };
+    await route.fulfill({ response, json: body });
+  }, { times: 1 });
+  await page.goto(`/student/competitions/${created.id}?tab=dashboard`);
+  const panel = page.getByRole('region', { name: 'Explanation grade', exact: true });
+  await expect(panel.getByText('Answer points: 7.5/10', { exact: true })).toBeVisible();
+  await expect(panel.getByText('Automatic explanation grading is not configured.', { exact: false })).toBeVisible();
+  const retry = page.waitForResponse(response => response.url().endsWith(`/submissions/${accepted.id}/explanation-grade/retry`) && response.request().method() === 'POST');
+  await panel.getByRole('button', { name: 'Retry explanation grading', exact: true }).click();
+  expect((await retry).status()).toBe(200);
+  await expect(panel.getByRole('heading', { name: 'Explanation grade: 9/10', exact: true })).toBeVisible();
+  await expect(panel.getByText('Answer points: 9.75/10', { exact: true })).toBeVisible();
+  const submissions = await (await request.get(`${api}/api/v1/admin/competitions/${created.id}/submissions`, { headers: staffHeaders })).json();
+  expect(submissions).toHaveLength(1);
+});
+
+test('instructors inspect automatic grades and record a five-point rubric review', async ({ page, request }) => {
+  const studentToken = (await (await request.get(`${api}/test-token/student`)).json()).token as string;
+  const studentHeaders = { Authorization: `Bearer ${studentToken}` };
+  const token = (await (await request.get(`${api}/test-token/staff`)).json()).token as string;
+  const staffHeaders = { Authorization: `Bearer ${token}` };
+  const created = await (await request.post(`${api}/api/v1/admin/competitions`, { headers: staffHeaders, data: {
+    title: 'Instructor grade review', description: 'Final answer rubric review.', topic: 'joins', config: { missions: [1] },
+  } })).json();
+  expect((await request.post(`${api}/api/v1/admin/competitions/${created.id}/publish`, { headers: staffHeaders })).ok()).toBeTruthy();
+  const joined = await (await request.post(`${api}/api/v1/competitions/${created.id}/join`, { headers: studentHeaders })).json();
+  const base = `${api}/api/v1/competition-sessions/${joined.participation_id}/items/gameplay:0`;
+  const incident = await (await request.get(base, { headers: studentHeaders })).json();
+  const draft = await (await request.put(`${base}/draft`, { headers: studentHeaders, data: {
+    revision: incident.draft.revision,
+    report: { verdict: 'incorrect', component_id: incident.components[0].id, repair_sql: 'SELECT 42 AS attempted_repair', explanation: 'The wrong join key compares student IDs with department IDs and removes the required directory rows.' },
+  } })).json();
+  const submitted = await (await request.post(`${base}/submissions`, { headers: studentHeaders, data: { revision: draft.revision, request_key: `browser-grade-${Date.now()}` } })).json();
+  expect(submitted.explanation_grade.total_score).toBe(9);
+  await page.addInitScript(value => localStorage.setItem('access_token', value), token);
+  await page.goto(`/admin/competitions/${created.id}`);
+  const card = page.locator('details').filter({ has: page.locator('summary').filter({ hasText: 'Automatically graded' }) }).first();
+  await card.locator('summary').first().click();
+  await expect(card.getByRole('heading', { name: 'Explanation grade: 9/10', exact: true })).toBeVisible();
+  await expect(card.getByText('Identifies the SQL mechanism with a minor omission.', { exact: false })).toBeVisible();
+  await card.getByText('Explanation rubric (rescue-explanation-v1)', { exact: true }).click();
+  await expect(card.getByRole('heading', { name: 'Fault diagnosis (0–5)', exact: true })).toBeVisible();
+  await expect(card.getByRole('heading', { name: 'Effect on application results (0–5)', exact: true })).toBeVisible();
+  await expect(card.getByRole('spinbutton', { name: 'Diagnosis (0–5)', exact: true })).toHaveValue('4');
+  await expect(card.getByRole('spinbutton', { name: 'Explanation (0–5)', exact: true })).toHaveValue('5');
+  await card.getByRole('spinbutton', { name: 'Diagnosis (0–5)', exact: true }).fill('5');
+  await card.getByRole('textbox', { name: 'Marking rationale', exact: true }).fill('The explanation precisely identifies the join mechanism and affected output.');
+  await card.getByRole('button', { name: 'Record rubric review', exact: true }).click();
+  await expect(page.locator('summary').filter({ hasText: 'Reviewed' }).first()).toBeVisible();
+  const rows = await (await request.get(`${api}/api/v1/admin/competitions/${created.id}/submissions`, { headers: { Authorization: `Bearer ${token}` } })).json();
+  const reviewed = rows.find((row: { id: number }) => row.id === submitted.id);
+  expect(reviewed.reviews[0].diagnosis_score).toBe(5);
+  expect(reviewed.reviews[0].explanation_score).toBe(5);
 });
 
 test('staff sees the two slide examples and mission-only configuration', async ({ page, request }) => {

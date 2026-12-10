@@ -13,6 +13,8 @@ import { getApiErrorMessage } from '@/utils/api-error';
 import { CompetitionShell, ErrorNotice } from '@/components/competition/CompetitionUI';
 import styles from '@/components/competition/Competition.module.css';
 import { OptionalSurvey } from '@/components/competition/OptionalSurvey';
+import { ExplanationGradePanel } from '@/components/competition/ExplanationGradePanel';
+import type { CompetitionItem } from '@/types/competition.types';
 
 type MissionFilter = 'all' | 'required' | 'submitted' | 'restored';
 
@@ -32,6 +34,7 @@ function CompetitionOverviewContent() {
   const { user } = useAuth();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [retryingGrade, setRetryingGrade] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const tab = searchParams.get('tab') === 'missions' ? 'missions' : 'dashboard';
   const status = searchParams.get('status');
@@ -69,6 +72,15 @@ function CompetitionOverviewContent() {
     catch (err) { setError(getApiErrorMessage(err)); }
     finally { setBusy(false); }
   }
+  async function retryGrade(item: CompetitionItem) {
+    if (!part || !item.explanation_grade || retryingGrade) return;
+    setRetryingGrade(item.key); setError('');
+    try {
+      await competitionService.retryStudentExplanation(part.id, item.key, item.explanation_grade.submission_id);
+      await query.refetch();
+    } catch (err) { setError(getApiErrorMessage(err)); }
+    finally { setRetryingGrade(null); }
+  }
   return <>
     <Link href="/student/competitions">← All competitions</Link>
     <ErrorNotice message={error || (query.error ? getApiErrorMessage(query.error) : '')} />
@@ -85,7 +97,7 @@ function CompetitionOverviewContent() {
       {!part ? <section className={styles.panel}>
         <h2>Ready to investigate?</h2>
         <p>Join to unlock {comp.mission_count} missions. Choose any mission, inspect its SQL and records, then explain and submit your answer.</p>
-        <p className={styles.muted}>Submit every required answer to complete participation. Successful repairs earn points. Track both in your Dashboard.</p>
+        <p className={styles.muted}>Submit every required answer to complete participation. Answer points combine 75% SQL correctness and 25% explanation grade. Track both in your Dashboard.</p>
         <button className="btn btn-brand" disabled={busy || !comp.open} onClick={() => void join()}>{busy ? 'Joining…' : 'Join competition'}</button>
       </section> : <Tabs value={tab} onChange={value => { if (value) view(value); }} classNames={{ list: styles.sectionTabs, tab: styles.sectionTab }}>
         <Tabs.List aria-label="Competition sections">
@@ -97,7 +109,7 @@ function CompetitionOverviewContent() {
           <div className={styles.stack}>
             <div><h2>Your dashboard</h2><p className={styles.muted}>Track your participation, successful repairs and class standing.</p></div>
             <div className={styles.statsGrid}>
-              <article className={`${styles.panel} ${styles.statCard}`}><div className={styles.between}><span className={styles.muted}>Answer points</span><IconTrophy size={20} aria-hidden="true" /></div><div className={styles.metric}>{part.points}<span className={styles.metricTotal}> / {maxPoints}</span></div><p className={styles.muted}>Awarded once per restored mission.</p></article>
+              <article className={`${styles.panel} ${styles.statCard}`}><div className={styles.between}><span className={styles.muted}>Answer points</span><IconTrophy size={20} aria-hidden="true" /></div><div className={styles.metric}>{part.points}<span className={styles.metricTotal}> / {maxPoints}</span></div><p className={styles.muted}>75% SQL correctness, 25% explanation.</p></article>
               <article className={`${styles.panel} ${styles.statCard}`}><div className={styles.between}><span className={styles.muted}>Answers submitted</span><IconChartBar size={20} aria-hidden="true" /></div><div className={styles.metric}>{submitted}<span className={styles.metricTotal}> / {total}</span></div><button className={styles.textButton} onClick={() => showMissions('submitted')}>View submitted missions <IconArrowRight size={14} aria-hidden="true" /></button></article>
               <article className={`${styles.panel} ${styles.statCard}`}><div className={styles.between}><span className={styles.muted}>Missions restored</span><IconCircleCheck size={20} aria-hidden="true" /></div><div className={styles.metric}>{restored}<span className={styles.metricTotal}> / {total}</span></div><button className={styles.textButton} onClick={() => showMissions('restored')}>View restored missions <IconArrowRight size={14} aria-hidden="true" /></button></article>
               {comp.leaderboard.enabled && <article className={`${styles.panel} ${styles.statCard}`}><span className={styles.muted}>Class rank</span><div className={styles.metric}>{yourRank ? `#${yourRank.rank}` : '—'}</div><p className={styles.muted}>{yourRank ? `Among ${comp.leaderboard.rows.length} participant${comp.leaderboard.rows.length === 1 ? '' : 's'}` : 'Your rank will appear when available.'}</p></article>}
@@ -106,14 +118,22 @@ function CompetitionOverviewContent() {
             <div className={styles.grid}>
               <section className={`${styles.panel} ${styles.progressPanel}`}>
                 <div className={styles.between}><div><span className={styles.eyebrow}>Participation</span><h2>{part.participation_complete ? 'Complete' : 'In progress'}</h2></div><span className={styles.pill}>{total ? Math.round(submitted / total * 100) : 0}% submitted</span></div>
-                <p className={styles.muted}>{part.participation_complete ? 'Every required mission has a submitted answer. You can keep improving your repairs while the competition is open.' : 'Submit an answer for every required mission. Incorrect attempts still count toward participation.'}</p>
+                <p className={styles.muted}>{part.participation_complete ? 'Every required mission has a submitted answer. Submitted answers are final.' : 'Submit an answer for every required mission. Incorrect attempts still count toward participation. Submitted answers are final.'}</p>
                 <div className={styles.progressRow}><span>{submitted} / {total} answers submitted</span><progress className={styles.progressBar} aria-label="Answers submitted" value={submitted} max={total || 1} /></div>
                 <div className={styles.progressRow}><span>{restored} / {total} missions restored</span><progress className={`${styles.progressBar} ${styles.restoredProgress}`} aria-label="Missions restored" value={restored} max={total || 1} /></div>
-                <button className="btn btn-brand" onClick={() => showMissions(part.participation_complete ? 'all' : 'required')}>{part.participation_complete ? 'Review missions' : submitted ? 'Continue missions' : 'Start your first mission'}<IconArrowRight size={16} aria-hidden="true" /></button>
+                <button className="btn btn-brand" onClick={() => showMissions(part.participation_complete ? 'all' : 'required')}>{part.participation_complete ? 'View mission status' : submitted ? 'Continue missions' : 'Start your first mission'}<IconArrowRight size={16} aria-hidden="true" /></button>
               </section>
               <section className={styles.panel}><div className={styles.row}><IconTrophy size={20} aria-hidden="true" /><h2 className={styles.inlineHeading}>Skill badges</h2></div><p className={styles.muted}>Recognition for restoring application features.</p>{part.badges.length ? <div className={styles.badges}>{part.badges.map(badge => <span className={styles.earnedBadge} key={badge}><IconCircleCheck size={18} aria-hidden="true" />{badge}</span>)}</div> : <div className={styles.badgePlaceholder}><IconTrophy size={32} aria-hidden="true" /><p>Work towards your first badge</p><p className={styles.muted}>Restore two missions, including a medium or hard mission, to earn a topic badge.</p></div>}</section>
             </div>
 
+            {submitted > 0 && <section className={styles.panel}>
+              <h2>Submitted answers</h2>
+              <p className={styles.muted}>Submitted missions are locked. You can check your points and retry unavailable explanation grading here.</p>
+              {part.items.filter(item => item.submitted).map(item => <div key={item.key}>
+                <h3>{item.title}</h3>
+                {item.explanation_grade ? <ExplanationGradePanel grade={item.explanation_grade} answerScore={item.answer_score} onRetry={() => void retryGrade(item)} busy={retryingGrade !== null} /> : <p>Answer points: {item.answer_score.total_score}/{item.points}. Grading is pending.</p>}
+              </div>)}
+            </section>}
             {comp.leaderboard.enabled && <section className={styles.panel}>
               <div className={styles.between}><h2>Leaderboard</h2><span className={styles.muted}>Updated {new Date(comp.leaderboard.updated_at).toLocaleTimeString()}</span></div>
               <p className={styles.muted}>Answer points in your class. Your row is highlighted.</p>
@@ -137,8 +157,8 @@ function CompetitionOverviewContent() {
               <div className={styles.between}><span className={styles.pill} data-difficulty={item.difficulty}>{item.difficulty}</span><span className={styles.muted}>{item.points} points</span></div>
               <h3>{item.title}</h3>
               <span className={styles.missionStatus} data-restored={!!item.restored}>{item.restored && <IconCircleCheck size={16} aria-hidden="true" />}{item.restored ? 'Feature restored · Answer submitted' : item.submitted ? 'Answer submitted · Repair unresolved' : 'Answer needed'}</span>
-              <p className={styles.muted}>{item.restored ? 'Review your solution and explanation.' : item.submitted ? 'Participation recorded. You can continue working on the repair.' : 'Inspect the problem and submit your answer.'}</p>
-              <Link className={`btn ${item.restored || !comp.open ? 'btn-secondary' : 'btn-brand'}`} href={`/student/competitions/${id}/incidents/${encodeURIComponent(item.key)}`}>{!comp.open ? 'View mission' : item.restored ? 'Review mission' : item.submitted ? 'Continue mission' : 'Open mission'}<IconArrowRight size={16} aria-hidden="true" /></Link>
+              <p className={styles.muted}>{item.submitted ? 'Your answer is final. View your points and explanation grade on the Dashboard.' : 'Inspect the problem and submit your answer.'}</p>
+              {!item.submitted && <Link className={`btn ${!comp.open ? 'btn-secondary' : 'btn-brand'}`} href={`/student/competitions/${id}/incidents/${encodeURIComponent(item.key)}`}>{!comp.open ? 'View mission' : 'Open mission'}<IconArrowRight size={16} aria-hidden="true" /></Link>}
             </article>)}</div>
             {!visibleMissions.length && <div className={styles.panel}><h3>{total ? 'No missions match your filters' : 'No missions available'}</h3><p className={styles.muted}>{total ? 'Try another title or show all mission statuses.' : 'Your instructor has not added any missions to this competition.'}</p>{total > 0 && <button className="btn btn-secondary" onClick={() => showMissions()}>Clear filters</button>}</div>}
           </div>

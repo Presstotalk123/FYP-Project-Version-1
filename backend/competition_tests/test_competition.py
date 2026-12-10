@@ -50,7 +50,7 @@ def test_complete_participation_with_every_repair_incorrect(published):
         assert result["submitted"] and not result["feedback"]["restored"]
     completed = client.get(f"/api/v1/competitions/{comp_id}").json()["participation"]
     assert completed["participation_complete"] and completed["phase"] == "complete"
-    assert completed["points"] == 0 and completed["badges"] == []
+    assert completed["points"] == 13.5 and completed["badges"] == []
     survey = client.post(f"/api/v1/competition-sessions/{part}/survey", json={"usability": 4, "engagement": 4})
     assert survey.status_code == 200
 
@@ -64,10 +64,90 @@ def test_restoration_and_retry_award_exactly_once(published):
     again = client.post(base + "/submissions", json=body)
     assert again.json()["id"] == result["id"]
     body["request_key"] = uuid.uuid4().hex
-    assert client.post(base + "/submissions", json=body).status_code == 200
+    assert client.post(base + "/submissions", json=body).status_code == 409
     summary = client.get(f"/api/v1/competitions/{comp_id}").json()["participation"]
-    assert summary["points"] == 10
+    assert summary["points"] == 9.75
     assert session.query(CompetitionReward).filter_by(participation_id=part).count() == 1
+
+
+@pytest.mark.parametrize("correct", [False, True])
+@pytest.mark.parametrize("judge_outage", [False, True])
+def test_accepted_mission_is_locked_even_when_wrong_or_judging_fails(published, monkeypatch, correct, judge_outage):
+    client, session, identity, comp_id, part = published
+    if judge_outage:
+        from app.services import competition as service
+        def unavailable(*args):
+            raise OSError("Synthetic judge outage")
+        monkeypatch.setattr(service, "judge", unavailable)
+    accepted, body = report(client, part, "gameplay:0", correct=correct)
+    base = f"/api/v1/competition-sessions/{part}/items/gameplay:0"
+    before = client.get(base).json()
+    assert before["read_only"] and before["draft"]["submitted"]
+    for suffix, payload in (("/runs", {"query": "SELECT 1"}),
+                            ("/checks", {"query": "SELECT 1", "component_id": "directory"}),
+                            ("/help", None),
+                            ("/submissions", {**body, "request_key": "new-attempt"})):
+        assert client.post(base + suffix, json=payload).status_code == 409
+    assert client.put(base + "/draft", json={"revision": body["revision"], "report": {
+        **before["draft"]["report"], "explanation": "An edit from a second tab"}}).status_code == 409
+    assert client.get(base).json()["draft"] == before["draft"]
+    assert session.query(CompetitionSubmission).filter_by(participation_id=part, item_key="gameplay:0").count() == 1
+    entry = client.get(f"/api/v1/competitions/{comp_id}").json()["participation"]["items"][0]
+    assert entry["explanation_grade"] == accepted["explanation_grade"]
+    assert "diagnosis_feedback" not in entry["explanation_grade"]
+    assert not client.get(f"/api/v1/competition-sessions/{part}/items/gameplay:1").json()["read_only"]
+    assert client.put(f"/api/v1/competition-sessions/{part}/items/gameplay:1/draft", json={"revision": 0, "report": {"explanation": "Other mission stays editable"}}).status_code == 200
+
+
+def test_draft_saved_while_waiting_to_submit_is_not_silently_frozen(published, monkeypatch):
+    from app.services import competition as service
+    client, session, identity, comp_id, part = published
+    base = f"/api/v1/competition-sessions/{part}/items/gameplay:0"
+    data = client.get(base).json()
+    run = client.post(base + "/runs", json={"query": "SELECT 1"}).json()
+    payload = {"component_id": "directory", "evidence": "An unmatched person is absent.",
+               "diagnosis": "The inner join excludes unmatched people.", "repair_sql": "SELECT 42",
+               "explanation": "The directory omits people without addresses.", "run_id": run["run_id"]}
+    saved = client.put(base + "/draft", json={"revision": data["draft"]["revision"], "report": payload}).json()
+    original = service.acquire
+    def concurrent_save(db, user_id):
+        token = original(db, user_id)
+        draft = session.query(CompetitionDraft).filter_by(participation_id=part, item_key="gameplay:0").one()
+        draft.payload = {**payload, "explanation": "A newer saved explanation"}
+        draft.revision += 1
+        session.commit()
+        return token
+    monkeypatch.setattr(service, "acquire", concurrent_save)
+    assert client.post(base + "/submissions", json={"revision": saved["revision"], "request_key": "stale-submission"}).status_code == 409
+    assert session.query(CompetitionSubmission).count() == 0
+    latest = client.get(base).json()
+    assert not latest["draft"]["submitted"] and not latest["read_only"]
+    assert latest["draft"]["report"]["explanation"] == "A newer saved explanation"
+    monkeypatch.setattr(service, "acquire", original)
+    assert client.post(base + "/submissions", json={"revision": latest["draft"]["revision"], "request_key": "current-submission"}).json()["submitted"]
+
+
+def test_autosave_started_before_acceptance_cannot_overwrite_final_answer(published, monkeypatch):
+    from app.services import competition as service
+    client, session, identity, comp_id, part = published
+    base = f"/api/v1/competition-sessions/{part}/items/gameplay:0"
+    client.get(base)
+    original = service.get_draft
+    def accept_before_save(db, participation_id, key):
+        draft = original(db, participation_id, key)
+        # Another worker accepts the answer after save_draft's initial check.
+        retained = session.query(CompetitionDraft).filter_by(participation_id=part, item_key=key).one()
+        retained.submitted = 1
+        retained.payload = {"explanation": "The accepted explanation"}
+        session.commit()
+        return draft
+    monkeypatch.setattr(service, "get_draft", accept_before_save)
+    response = client.put(base + "/draft", json={"revision": 0, "report": {"explanation": "Late autosave"}})
+    assert response.status_code == 409
+    session.expire_all()
+    retained = session.query(CompetitionDraft).filter_by(participation_id=part, item_key="gameplay:0").one()
+    assert retained.submitted == 1 and retained.revision == 0
+    assert retained.payload["explanation"] == "The accepted explanation"
 
 
 def test_missions_open_immediately_and_removed_tests_cannot_be_started(published):
@@ -422,7 +502,6 @@ def test_judge_failure_preserves_participation_and_retries_frozen_report(publish
 
 def test_outcome_export_uses_latest_report_and_review_is_audited(published):
     client, session, identity, comp_id, part = published
-    report(client, part, "gameplay:0", correct=True)
     latest, _ = report(client, part, "gameplay:0", correct=False)
     identity["id"] = 1
     import csv, io
@@ -446,13 +525,13 @@ def test_judge_outage_keeps_attempt_credit_and_staff_can_retry(published, monkey
     monkeypatch.setattr(service, 'judge', broken)
     result, _ = report(client, part, 'gameplay:0', correct=True)
     assert result['status'] == 'judge_error'
-    assert client.get(f'/api/v1/competitions/{comp_id}').json()['participation']['points'] == 0
+    assert client.get(f'/api/v1/competitions/{comp_id}').json()['participation']['points'] == 2.25
     monkeypatch.setattr(service, 'judge', original)
     identity['id'] = 1
     retried = client.post(f"/api/v1/admin/competition-submissions/{result['id']}/retry")
     assert retried.status_code == 200 and retried.json()['feedback']['restored']
     identity['id'] = 2
-    assert client.get(f'/api/v1/competitions/{comp_id}').json()['participation']['points'] == 10
+    assert client.get(f'/api/v1/competitions/{comp_id}').json()['participation']['points'] == 9.75
 
 
 def test_window_offsets_are_normalised_and_serialised_as_utc(published):
@@ -481,7 +560,7 @@ def test_unpublish_and_republish_preserve_frozen_content_and_student_work(publis
     changed = {k: before[k] for k in ("title", "description", "topic", "config", "opens_at", "closes_at")}
     changed["title"] = "Changed after publication"
     assert client.put(f"/api/v1/admin/competitions/{comp_id}", json=changed).status_code == 400
-    assert client.get(f"/api/v1/admin/competitions/{comp_id}/participants").json()[0]["points"] == 10
+    assert client.get(f"/api/v1/admin/competitions/{comp_id}/participants").json()[0]["points"] == 9.75
     identity["id"] = 2
     assert client.get("/api/v1/competitions").json() == []
     assert client.get(f"/api/v1/competitions/{comp_id}").status_code == 404
@@ -492,7 +571,7 @@ def test_unpublish_and_republish_preserve_frozen_content_and_student_work(publis
     assert restored.json()["content_hash"] == before["content_hash"]
     identity["id"] = 2
     assert client.post(f"/api/v1/competitions/{comp_id}/join").json()["participation_id"] == part
-    assert client.get(f"/api/v1/competitions/{comp_id}").json()["participation"]["points"] == 10
+    assert client.get(f"/api/v1/competitions/{comp_id}").json()["participation"]["points"] == 9.75
     assert client.get(f"/api/v1/competition-sessions/{part}/items/gameplay:0").json()["draft"]["submitted"]
     session.expire_all()
     assert session.get(CompetitionSubmission, submitted["id"]).result["restored"]
@@ -547,7 +626,7 @@ def test_deleted_incident_preserves_live_snapshots_and_submissions(published):
     assert client.post(f"/api/v1/admin/competitions/{draft.json()['id']}/publish").status_code == 400
     identity["id"] = 2
     assert client.get(f"/api/v1/competition-sessions/{part}/items/gameplay:0").status_code == 200
-    assert client.get(f"/api/v1/competitions/{comp_id}").json()["participation"]["points"] == 10
+    assert client.get(f"/api/v1/competitions/{comp_id}").json()["participation"]["points"] == 9.75
     session.expire_all()
     assert session.get(CompetitionIncident, version.incident_id).is_deleted
     assert session.get(CompetitionSubmission, submitted["id"]).incident_version_id == version.id

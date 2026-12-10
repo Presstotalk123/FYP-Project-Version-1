@@ -25,6 +25,7 @@ from app.schemas.competition import (
     InspectionRequest, SurveyRequest,
 )
 from app.services import competition as service
+from app.services import competition_explanation_grading as explanation_grading
 from app.services.incident_authoring import normalise_source, adaptation, generate_fault, validate_document, PARSER_VERSION
 from app.core.competition_executor import digest, execute, public_database
 
@@ -105,7 +106,20 @@ def item_help(part_id: int, key: str, db: Session = Depends(get_db), user: User 
 
 @student.post("/competition-sessions/{part_id}/items/{key}/submissions")
 def submit_item(part_id: int, key: str, body: SubmitRequest, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    return service.submit_report(db, part_id, key, user, body)
+    result = service.submit_report(db, part_id, key, user, body)
+    result["explanation_grade"] = explanation_grading.public_grade(explanation_grading.grade_submission(db, result["id"]))
+    result["answer_score"] = service.answer_score_for_submission(db, result["id"])
+    return result
+
+
+@student.post("/competition-sessions/{part_id}/items/{key}/submissions/{submission_id}/explanation-grade/retry")
+def retry_student_explanation(part_id: int, key: str, submission_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    service.item(db, part_id, key, user)
+    submission = db.get(CompetitionSubmission, submission_id)
+    if not submission or submission.participation_id != part_id or submission.item_key != key:
+        service.fail("Submission not found.", 404)
+    grade = explanation_grading.public_grade(explanation_grading.grade_submission(db, submission_id))
+    return {"explanation_grade": grade, "answer_score": service.answer_score_for_submission(db, submission_id)}
 
 
 @student.post("/competition-sessions/{part_id}/items/{key}/inspections")
@@ -509,6 +523,7 @@ def submissions(competition_id: int, db: Session = Depends(get_db)):
         document = db.get(CompetitionIncidentVersion, submission.incident_version_id).document
         result.append({"id": submission.id, "item": submission.item_key, "name": user.name or user.email, "cohort": part.cohort,
                        "payload": submission.payload, "status": submission.status, "result": submission.result, "help_level": submission.help_level,
+                       "explanation_grade": submission.explanation_grade,
                        "fault_cause": document["fault_cause"], "reference_query": next(c["reference_query"] for c in document["components"] if c["id"] == document["culprit_component"]),
                        "reviews": [{"diagnosis_score": r.diagnosis_score, "explanation_score": r.explanation_score, "rationale": r.rationale, "reviewer_id": r.reviewer_id, "created_at": r.created_at} for r in reviews]})
     return result
@@ -516,9 +531,11 @@ def submissions(competition_id: int, db: Session = Depends(get_db)):
 
 @staff.post("/competition-submissions/{submission_id}/reviews")
 def review(submission_id: int, body: ReviewRequest, db: Session = Depends(get_db), user: User = Depends(require_staff_role)):
-    if not db.get(CompetitionSubmission, submission_id):
+    submission = db.get(CompetitionSubmission, submission_id)
+    if not submission:
         service.fail("Submission not found.", 404)
-    row = CompetitionReview(submission_id=submission_id, reviewer_id=user.id, **body.model_dump())
+    row = CompetitionReview(submission_id=submission_id, reviewer_id=user.id,
+                            rubric_version=(submission.explanation_grade or {}).get("rubric_version", explanation_grading.rubric()["version"]), **body.model_dump())
     db.add(row)
     db.commit()
     return {"id": row.id}
@@ -535,7 +552,22 @@ def retry_judgement(submission_id: int, db: Session = Depends(get_db), staff_use
     key, part_id, actor_id = saved.item_key, part.id, staff_user.id
     service.event(db, part_id, "staff_judge_retry", item_key=key, payload={"staff_id": actor_id, "submission_id": submission_id})
     db.commit()
-    return service.submit_report(db, part_id, key, learner, request)
+    result = service.submit_report(db, part_id, key, learner, request)
+    result["explanation_grade"] = explanation_grading.public_grade(explanation_grading.grade_submission(db, result["id"]))
+    result["answer_score"] = service.answer_score_for_submission(db, result["id"])
+    return result
+
+
+@staff.post("/competition-submissions/{submission_id}/explanation-grade/retry")
+def retry_explanation_grade(submission_id: int, db: Session = Depends(get_db)):
+    submission = db.get(CompetitionSubmission, submission_id)
+    if not submission:
+        service.fail("Submission not found.", 404)
+    part = db.get(CompetitionParticipation, submission.participation_id)
+    comp = db.get(Competition, part.competition_id)
+    if not comp or comp.is_deleted:
+        service.fail("Competition not found.", 404)
+    return {"id": submission_id, "explanation_grade": explanation_grading.grade_submission(db, submission_id)}
 
 
 @staff.get("/competitions/{competition_id}/exports/{mode}")

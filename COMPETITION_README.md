@@ -59,19 +59,31 @@ Published definitions remain frozen, including while unpublished; source/draft e
 
 ## Student flow and scoring
 
-Join → open a complaint → inspect records and SQL → submit an answer → output checks → feature restoration and points. All required incidents stay accessible in any order.
+Join → open a complaint → inspect records and SQL → submit an answer → return to the competition dashboard. Unsubmitted incidents can be attempted in any order. Submission is final: submitted missions cannot be reopened for editing or submitted again, including through another tab or direct API requests.
 
-The presentation examples use **Correct / Incorrect**, an editable SQL query and a **Short explanation**, matching the slides. An incorrect verdict requires a repair attempt. A correct verdict judges the original query. There is no extra mandatory investigation-run or multi-field report for these single-query examples. Both supplied examples contain semantic faults; a correct repair paired with the wrong verdict does not earn points.
+The presentation examples use **Correct / Incorrect**, an editable SQL query and a **Short explanation**, matching the slides. An incorrect verdict requires a repair attempt. A correct verdict judges the original query. There is no extra mandatory investigation-run or multi-field report for these single-query examples. Both supplied examples contain semantic faults; a repair paired with the wrong verdict does not earn the SQL portion of points.
 
-Bank adaptations can retain the fuller investigation report: a recorded run, evidence, selected component/cause, repair SQL and consequence explanation. Drafts autosave with revisions; stale writes return a conflict. Submitted reports are immutable snapshots. Submit again to include later edits.
+Bank adaptations can retain the fuller investigation report: a recorded run, evidence, selected component/cause, repair SQL and consequence explanation. Drafts autosave with revisions; stale writes return a conflict. Submitted reports are immutable snapshots. Preview and check repairs before submitting; accepted answers cannot be edited.
 
 Participation completes automatically once every required incident has a nonempty submitted answer, independently of correctness, points, judging availability or speed. Saving drafts and running/checking SQL do not count as submissions. The optional feedback survey then becomes available.
 
-New competitions default to **10/20/30 answer points for Easy/Medium/Hard**, awarded once per restored incident. No points are awarded simply for submitting. Checkpoints do not reduce points. Default ranking is answer points descending, then elapsed time from joining to the first accepted successful report for the most recently restored incident. Repeat submissions and technical judging delays do not change that incident's award/time. Staff may disable the time tie rule so equal points share rank. A topic badge requires two restored incidents, including a medium/hard incident.
+Competitions use **10/20/30 maximum answer points for Easy/Medium/Hard** by default. Each submission earns 75% of that maximum when all SQL checks pass, plus 25% multiplied by its explanation grade divided by 10. For example, a correct Easy repair with explanation 0/10 earns 7.5/10, explanation 5/10 earns 8.75/10, and explanation 10/10 earns 10/10. Each incident accepts one final submission. For historical records with multiple attempts, the best weighted total is preserved. No points are awarded simply for submitting. Checkpoints do not reduce points. Default ranking is answer points descending, then elapsed time from joining to the first accepted successful report for the most recently restored incident. Retries of retained submissions and technical judging delays do not change that incident's award/time. Staff may disable the time tie rule so equal points share rank. A topic badge requires two restored incidents, including a medium/hard incident.
 
-A judging failure retains the accepted answer and participation credit. Retrying its idempotency key, or staff selecting **Retry retained judgement**, rejudges the frozen report even after closing. Points are granted only after successful judging, once.
+A judging failure retains the accepted answer and participation credit. Retrying its idempotency key, or staff selecting **Retry retained judgement**, rejudges the frozen report even after closing. The SQL portion is counted only after successful SQL judging. An available explanation grade can contribute its portion independently.
 
 Staff can record audited diagnosis/explanation rubric scores and export participation, latest mission outcomes (including missing answers), submissions, events, runs and survey responses. Configure `RESEARCH_EXPORT_SALT` for pseudonymous exports; existing staff/test-group exclusions apply. Narrative and SQL exports remain restricted research data.
+
+## Explanation grading and local configuration
+
+The rubric is `backend/app/data/competition_explanation_rubric.json`: fault diagnosis (0?5) and effect on application results (0?5), total 10. Azure grades the written reasoning against the approved incident version's instructor-authored `fault_cause`, business rules and original/reference SQL. A correct SQL query alone earns no explanation credit. Instructor reviews override automatic marks, including in answer points; retained historical 0?3 reviews are normalized using their original total of 6.
+
+The backend loads `backend/.env` using an absolute path, regardless of the launch directory. Existing `AI_PROVIDER=azure_openai`, `AI_API_KEY`, `AI_MODEL` (deployment name) and `AI_AZURE_ENDPOINT` are sufficient when the optional competition/ERD Azure overrides are unset. Restart an already-running backend after changing configuration or code. The disposable preview resets its temporary database when restarted.
+
+A grading failure retains the submission and any earned 75% SQL portion; the explanation contribution is pending. Students can select **Retry explanation grading** under **Submitted answers** on the competition dashboard, including after the participation window closes. This retries the same retained submission without resubmitting SQL or adding another attempt. A later successful grade updates answer points, ranking and exports automatically. Successful grading retries are cached. Existing retained submissions use the same weighted calculation without rewriting their immutable reports or frozen point maxima. Badges and restoration timestamps still depend on SQL restoration.
+
+The dashboard displays submitted answers' explanation grades, weighted answer points and SQL/explanation breakdown. The dashboard and leaderboard preserve the best total per incident for historical records with multiple submissions. Restricted submission exports show that submission's weighted points; outcome exports show the best incident points alongside the latest report's rubric marks.
+
+Run `python -m pytest backend/competition_tests -q` for the regression suite. `backend/competition_tests/check_explanation_cases.py --case E8 --show` prints the exact "im not too sure" test case. Add `--live` with configured credentials to assess it with real Azure. The optional `RESCUE_TEST_MOCK_EXPLANATION_GRADING=1` preview mode always supplies 9/10 for UI testing; use `0` for real grading.
 
 ## Authoring and execution contracts
 
@@ -107,7 +119,7 @@ npm run test:competition
 
 Browser tests need a build with `NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:8017/api/v1`, dummy public SSO IDs and installed Chrome (or `PLAYWRIGHT_CHANNEL=chromium`). Set `RESCUE_TEST_PYTHON` to a Python executable with backend dependencies when needed. Playwright starts disposable servers on 8017/3017. If your preview occupies those ports, set `RESCUE_TEST_API_PORT` and `RESCUE_TEST_WEB_PORT` to free ports and build with the matching public API URL.
 
-Browser tests cover direct mission access, the presentation examples, editing/previewing/checking/submitting SQL, autosave/resume, 10/20 points, completion, staff setup and mobile layout. The GitHub workflow runs SQLite/PostgreSQL backend tests plus frontend checks. Local PostgreSQL tests require `COMPETITION_TEST_DATABASE_URL` with a database name ending in `_test`; each test uses its own disposable schema. A local PostgreSQL server was unavailable during implementation.
+Browser tests cover direct mission access, the presentation examples, editing/previewing/checking/submitting SQL, autosave/resume, final submission locks, dashboard redirects, grading retries, 75/25 weighted points, completion, staff setup and mobile layout. The GitHub workflow runs SQLite/PostgreSQL backend tests plus frontend checks. Local PostgreSQL tests require `COMPETITION_TEST_DATABASE_URL` with a database name ending in `_test`; each test uses its own disposable schema. A local PostgreSQL server was unavailable during implementation.
 
 Tests live in `backend/competition_tests/` because this repository ignores `backend/tests/`. Existing broader lint/test debt is outside the targeted checks. Google Fonts remain an existing build-time network dependency.
 

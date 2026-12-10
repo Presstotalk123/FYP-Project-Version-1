@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import csv
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal, ROUND_HALF_UP
 import hashlib
 import hmac
 import io
@@ -29,6 +30,7 @@ from app.models.competition import (
 )
 from app.core.competition_executor import digest, execute, public_database
 from app.core.competition_comparator import matches
+from app.services.competition_explanation_grading import public_grade
 
 logger = logging.getLogger(__name__)
 
@@ -120,6 +122,8 @@ def item(db, participation_id, key, user, *, mutate=False):
     version = db.get(CompetitionIncidentVersion, ids[key])
     if not version:
         fail("The published incident is unavailable.", 503)
+    if mutate and db.query(CompetitionDraft.id).filter_by(participation_id=participation_id, item_key=key, submitted=1).first():
+        fail("This mission has already been submitted. Submitted answers cannot be changed.", 409)
     return part, comp, version
 
 
@@ -145,7 +149,8 @@ def save_draft(db, part_id, key, user, request):
     previous = get_draft(db, part_id, key)
     changes = {k: v for k, v in report.items() if previous.payload.get(k) != v}
     result = db.execute(update(CompetitionDraft).where(CompetitionDraft.participation_id == part_id,
-                        CompetitionDraft.item_key == key, CompetitionDraft.revision == request.revision)
+                        CompetitionDraft.item_key == key, CompetitionDraft.revision == request.revision,
+                        CompetitionDraft.submitted == 0)
                         .values(payload=report, revision=request.revision + 1, updated_at=now()))
     if result.rowcount != 1:
         db.rollback()
@@ -198,9 +203,12 @@ def help_checkpoint(db, part_id, key, user):
     hints = version.document["checkpoints"]
     draft = get_draft(db, part.id, key)
     # Atomic bounded increment also handles two concurrent reveal clicks.
-    db.execute(update(CompetitionDraft).where(CompetitionDraft.id == draft.id, CompetitionDraft.help_level < len(hints))
+    db.execute(update(CompetitionDraft).where(CompetitionDraft.id == draft.id, CompetitionDraft.help_level < len(hints), CompetitionDraft.submitted == 0)
                .values(help_level=CompetitionDraft.help_level + 1))
     db.refresh(draft)
+    if draft.submitted:
+        db.rollback()
+        fail("This mission has already been submitted.", 409)
     level = draft.help_level
     event(db, part_id, "help_revealed", item_key=key, payload={"level": level, "incident_version_id": version.id})
     db.commit()
@@ -229,6 +237,7 @@ def run_sql(db, part_id, key, user, request, *, check=False):
         fail("Select the component you want to repair.")
     token = acquire(db, user_id)
     try:
+        item(db, part_id, key, user, mutate=True)
         db.commit()
         if check:
             result = judge(document, request.component_id, request.query)
@@ -300,6 +309,15 @@ def submit_report(db, part_id, key, user, request):
         if existing and existing.status == "graded":
             return submission_response(existing, comp)
         if not existing:
+            # Freeze only the saved revision that was validated above. This also
+            # prevents a late autosave or another submission from changing it.
+            locked = db.execute(update(CompetitionDraft).execution_options(synchronize_session=False).where(
+                CompetitionDraft.participation_id == part_id, CompetitionDraft.item_key == key,
+                CompetitionDraft.revision == request.revision, CompetitionDraft.submitted == 0,
+            ).values(submitted=1))
+            if locked.rowcount != 1:
+                db.rollback()
+                fail("This mission was submitted or its draft changed. Reload the competition dashboard.", 409)
             existing = CompetitionSubmission(participation_id=part_id, item_key=key, request_key=request.request_key,
                 incident_version_id=version_id, draft_revision=request.revision, payload=payload, help_level=draft.help_level, created_at=now())
             db.add(existing)
@@ -347,7 +365,8 @@ def submission_response(submission, competition):
     show = submission.status == "graded"
     result = submission.result or {}
     return {"id": submission.id, "status": submission.status, "submitted": submission.status in {"graded", "judge_error", "pending"},
-            "feedback": {k: result[k] for k in ("restored", "passed_checks", "total_checks", "verdict_correct") if k in result} if show else None}
+            "feedback": {k: result[k] for k in ("restored", "passed_checks", "total_checks", "verdict_correct") if k in result} if show else None,
+            "explanation_grade": public_grade(submission.explanation_grade)}
 
 
 def public_incident(db, part_id, key, user):
@@ -358,6 +377,8 @@ def public_incident(db, part_id, key, user):
     event(db, part_id, "incident_opened", item_key=key, payload={"incident_version_id": version.id})
     draft_data = {"revision": draft.revision, "report": draft.payload, "submitted": bool(draft.submitted)}
     help_level = draft.help_level
+    latest = db.query(CompetitionSubmission).filter_by(participation_id=part_id, item_key=key).order_by(CompetitionSubmission.id.desc()).first()
+    explanation_grade = public_grade(latest.explanation_grade) if latest else None
     db.commit()
     public = {k: document[k] for k in ("title", "topic", "difficulty", "complaint", "business_rules", "schema_sql")}
     public["report_style"] = document.get("report_style", "investigation")
@@ -366,17 +387,23 @@ def public_incident(db, part_id, key, user):
     public["features"] = [{"component_id": c["id"], "label": c["label"], "output": execute(document["schema_sql"], scenario["seed_sql"], c["query"], preview=True)} for c in document["components"]]
     public["database"] = public_database(document["schema_sql"], scenario["seed_sql"])
     public["draft"] = draft_data
+    public["explanation_grade"] = explanation_grade
+    public["answer_score"] = answer_scores(db, part, comp)[key]
     public["assistance_allowed"] = True
     public["checkpoints"] = document["checkpoints"][:help_level] if public["assistance_allowed"] else []
     public["checkpoint_count"] = len(document["checkpoints"]) if public["assistance_allowed"] else 0
     public["runs"] = [{"id": r.id, "sql": r.sql, "result": r.result} for r in db.query(CompetitionRun).filter_by(participation_id=part_id, item_key=key, kind="investigation").order_by(CompetitionRun.id.desc()).limit(15)]
-    public["read_only"] = not within_window(comp)
+    public["read_only"] = bool(draft_data["submitted"]) or not within_window(comp)
     return public
 
 
 def summary(db, part, comp):
     drafts = {d.item_key: d for d in db.query(CompetitionDraft).filter_by(participation_id=part.id)}
     items = []
+    scores = answer_scores(db, part, comp)
+    latest = {}
+    for submission in db.query(CompetitionSubmission).filter_by(participation_id=part.id).order_by(CompetitionSubmission.id):
+        latest[submission.item_key] = submission
     for key, version_id in item_versions(part, comp).items():
         version = db.get(CompetitionIncidentVersion, version_id)
         draft = drafts.get(key)
@@ -384,6 +411,9 @@ def summary(db, part, comp):
                  "submitted": bool(draft and draft.submitted)}
         entry["restored"] = bool(draft and draft.restored)
         entry["points"] = competition_config(comp)["points"][version.document["difficulty"]]
+        entry["answer_score"] = scores[key]
+        submission = latest.get(key)
+        entry["explanation_grade"] = public_grade(submission.explanation_grade) if submission else None
         items.append(entry)
     restorations = db.query(CompetitionReward).filter_by(participation_id=part.id, kind="restoration").all()
     difficult = any(i["difficulty"] in {"medium", "hard"} and i["key"] in {r.item_key for r in restorations} for i in items)
@@ -391,7 +421,7 @@ def summary(db, part, comp):
     complete = all(i["submitted"] for i in items)
     return {"id": part.id, "competition_id": comp.id, "phase": "complete" if complete else "gameplay",
             "participation_complete": complete,
-            "points": sum(r.xp for r in restorations), "badges": badges, "items": items}
+            "points": round(sum(s["total_score"] for s in scores.values()), 2), "badges": badges, "items": items}
 
 
 def metadata(comp):
@@ -412,7 +442,7 @@ def leaderboard(db, comp, user):
         if user.role == UserRole.STUDENT and part.cohort != (user.class_group or "").strip():
             continue
         rewards = db.query(CompetitionReward).filter_by(participation_id=part.id, kind="restoration").all()
-        points = sum(r.xp for r in rewards)
+        points = round(sum(s["total_score"] for s in answer_scores(db, part, comp).values()), 2)
         # Use the first accepted successful report, not worker grading/retry time.
         accepted = [utc(db.get(CompetitionSubmission, r.submission_id).created_at) for r in rewards]
         elapsed = max(0, (max(accepted) - utc(part.created_at)).total_seconds()) if accepted else None
@@ -420,7 +450,7 @@ def leaderboard(db, comp, user):
         rows.append({"alias": alias, "points": points, "elapsed_seconds": elapsed, "is_you": part.user_id == user.id})
     use_time = competition_config(comp)["time_tiebreak"]
     def score(row):
-        return (-row["points"], row["elapsed_seconds"] if use_time and row["elapsed_seconds"] is not None else 0)
+        return (-row["points"], (row["elapsed_seconds"] if row["elapsed_seconds"] is not None else float("inf")) if use_time else 0)
     rows.sort(key=lambda r: (*score(r), r["alias"]))
     rank, previous = 0, None
     for index, row in enumerate(rows):
@@ -429,6 +459,66 @@ def leaderboard(db, comp, user):
         row["rank"] = rank
         previous = score(row)
     return {"rows": rows, "updated_at": now(), "enabled": True}
+
+
+def explanation_marks(submission, review):
+    grade = (submission.explanation_grade or {}) if submission else {}
+    automatic = grade if grade.get("status") == "graded" else {}
+    diagnosis = review.diagnosis_score if review else automatic.get("diagnosis_score")
+    explanation = review.explanation_score if review else automatic.get("explanation_score")
+    return {"diagnosis_score": diagnosis, "explanation_score": explanation,
+            "explanation_total": diagnosis + explanation if diagnosis is not None and explanation is not None else None,
+            "rubric_version": review.rubric_version if review else grade.get("rubric_version", "rescue-v1"),
+            "grading_source": "instructor" if review else "azure_openai" if automatic else "ungraded",
+            "explanation_grading_status": grade.get("status", "not_requested")}
+
+
+def submission_points(submission, review, maximum):
+    """75% for all SQL checks passing; 25% proportional to explanation marks."""
+    marks = explanation_marks(submission, review)
+    total = marks["explanation_total"]
+    grade = (submission.explanation_grade or {}) if submission else {}
+    denominator = (6 if review.rubric_version == "rescue-v1" else 10) if review else grade.get("max_score", 10)
+    fraction = min(Decimal(1), max(Decimal(0), Decimal(total) / Decimal(denominator))) if total is not None and denominator else None
+    sql = Decimal(str(maximum)) * Decimal("0.75") if submission and (submission.result or {}).get("restored") else Decimal(0)
+    explanation = Decimal(str(maximum)) * Decimal("0.25") * fraction if fraction is not None else None
+    def points(value):
+        return float(value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+    return {"submission_id": submission.id if submission else None, "max_score": maximum,
+            "sql_points": points(sql), "explanation_points": points(explanation) if explanation is not None else None,
+            "total_score": points(sql + (explanation or Decimal(0))),
+            "explanation_pending": bool(submission and fraction is None)}
+
+
+def answer_scores(db, part, comp):
+    """Derive best totals from retained reports, including grades/review corrections.
+
+    Legacy restoration awards remain badge/time markers. Their integer xp values
+    are not used for weighted points, so existing records need no lossy migration.
+    Reading old submissions immediately applies the same 75/25 rule.
+    """
+    versions = item_versions(part, comp)
+    documents = {v.id: v.document for v in db.query(CompetitionIncidentVersion).filter(CompetitionIncidentVersion.id.in_(versions.values()))}
+    maxima = {key: competition_config(comp)["points"][documents[vid]["difficulty"]] for key, vid in versions.items()}
+    scores = {key: submission_points(None, None, maximum) for key, maximum in maxima.items()}
+    reviews = {}
+    for review in db.query(CompetitionReview).join(CompetitionSubmission, CompetitionSubmission.id == CompetitionReview.submission_id).filter(
+            CompetitionSubmission.participation_id == part.id).order_by(CompetitionReview.id.desc()):
+        reviews.setdefault(review.submission_id, review)
+    for submission in db.query(CompetitionSubmission).filter_by(participation_id=part.id).order_by(CompetitionSubmission.id):
+        if submission.item_key not in maxima:
+            continue
+        candidate = submission_points(submission, reviews.get(submission.id), maxima[submission.item_key])
+        if candidate["total_score"] >= scores[submission.item_key]["total_score"]:
+            scores[submission.item_key] = candidate
+    return scores
+
+
+def answer_score_for_submission(db, submission_id):
+    submission = db.get(CompetitionSubmission, submission_id)
+    part = db.get(CompetitionParticipation, submission.participation_id)
+    comp = db.get(Competition, part.competition_id)
+    return answer_scores(db, part, comp)[submission.item_key]
 
 
 def export_rows(db, comp, mode):
@@ -448,6 +538,7 @@ def export_rows(db, comp, mode):
             rows.append({**identity(part), "participation_complete": data["participation_complete"], "points": data["points"],
                          "missing_activities": ";".join(i["key"] for i in data["items"] if not i["submitted"])})
         elif mode in {"submissions", "outcomes"}:
+            scores = answer_scores(db, part, comp)
             submissions = db.query(CompetitionSubmission).filter_by(participation_id=part.id).order_by(CompetitionSubmission.id).all()
             if mode == "outcomes":
                 latest = {s.item_key: s for s in submissions}
@@ -456,8 +547,8 @@ def export_rows(db, comp, mode):
                     review = db.query(CompetitionReview).filter_by(submission_id=submission.id).order_by(CompetitionReview.id.desc()).first() if submission else None
                     rows.append({**identity(part), "item": key, "incident_version": version_id,
                                  "submission_status": submission.status if submission else "missing", "repair_correct": (submission.result or {}).get("restored") if submission else None,
-                                 "diagnosis_score": review.diagnosis_score if review else None, "explanation_score": review.explanation_score if review else None,
-                                 "rubric_version": review.rubric_version if review else "rescue-v1", "help_level": submission.help_level if submission else None})
+                                 **explanation_marks(submission, review), "answer_points": scores[key]["total_score"],
+                                 "help_level": submission.help_level if submission else None})
             else:
                 for s in submissions:
                     if s.item_key not in item_versions(part, comp):
@@ -466,7 +557,8 @@ def export_rows(db, comp, mode):
                     rows.append({**identity(part), "submission_id": s.id, "item": s.item_key, "incident_version": s.incident_version_id,
                                  "status": s.status, "created_at": s.created_at, "help_level": s.help_level,
                                  "payload": json.dumps(s.payload), "outcome": json.dumps(s.result),
-                                 "diagnosis_score": review.diagnosis_score if review else None, "explanation_score": review.explanation_score if review else None})
+                                 "explanation_grade": json.dumps(s.explanation_grade), **explanation_marks(s, review),
+                                 "answer_points": submission_points(s, review, scores[s.item_key]["max_score"])["total_score"]})
         elif mode == "events":
             for e in db.query(CompetitionEvent).filter_by(participation_id=part.id).order_by(CompetitionEvent.id):
                 rows.append({**identity(part), "event": e.event_type, "item": e.item_key, "created_at": e.created_at, "payload": json.dumps(e.payload)})

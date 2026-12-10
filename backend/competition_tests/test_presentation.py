@@ -70,22 +70,26 @@ def test_slide_answers_require_verdict_and_explanation_but_no_extra_report_field
     assert answer(client, part, 0, correct, verdict="").status_code == 400
     assert answer(client, part, 0, correct, explanation=" ").status_code == 400
     assert answer(client, part, 0, " ").status_code == 400
-    # A 'correct' verdict judges the original query, not a hidden edited repair.
-    wrong_verdict = answer(client, part, 0, correct, verdict="correct")
+    correct_result = answer(client, part, 0, correct)
+    assert correct_result.status_code == 200 and correct_result.json()["feedback"]["restored"]
+    data = client.get(f"/api/v1/competitions/{comp_id}").json()["participation"]
+    assert data["points"] == 9.75 and not data["participation_complete"]
+    # Incorrect SQL still satisfies participation and can earn the explanation share.
+    incorrect = answer(client, part, 1, docs[1]["components"][0]["query"])
+    assert incorrect.status_code == 200 and not incorrect.json()["feedback"]["restored"]
+    data = client.get(f"/api/v1/competitions/{comp_id}").json()["participation"]
+    assert data["points"] == 14.25 and data["participation_complete"] and data["phase"] == "complete"
+
+
+def test_correct_verdict_judges_original_query_and_submission_is_final(slides):
+    client, session, identity, comp_id, part, docs = slides
+    wrong_verdict = answer(client, part, 0, docs[0]["components"][0]["reference_query"], verdict="correct")
     assert wrong_verdict.status_code == 200 and not wrong_verdict.json()["feedback"]["restored"]
     assert not wrong_verdict.json()["feedback"]["verdict_correct"]
     stored = session.get(CompetitionSubmission, wrong_verdict.json()["id"])
     assert stored.payload["repair_sql"] == docs[0]["components"][0]["query"]
-    correct_result = answer(client, part, 0, correct)
-    assert correct_result.status_code == 200 and correct_result.json()["feedback"]["restored"]
-    assert answer(client, part, 0, correct).json()["feedback"]["restored"]
-    data = client.get(f"/api/v1/competitions/{comp_id}").json()["participation"]
-    assert data["points"] == 10 and not data["participation_complete"]
-    # Incorrect final answers satisfy participation but earn no answer points.
-    incorrect = answer(client, part, 1, docs[1]["components"][0]["query"])
-    assert incorrect.status_code == 200 and not incorrect.json()["feedback"]["restored"]
-    data = client.get(f"/api/v1/competitions/{comp_id}").json()["participation"]
-    assert data["points"] == 10 and data["participation_complete"] and data["phase"] == "complete"
+    base = f"/api/v1/competition-sessions/{part}/items/gameplay:0"
+    assert client.put(base + "/draft", json={"revision": stored.draft_revision, "report": {"verdict": "incorrect"}}).status_code == 409
 
 
 def test_equivalent_repairs_pass_and_checks_do_not_award_points(slides):
@@ -99,7 +103,7 @@ def test_equivalent_repairs_pass_and_checks_do_not_award_points(slides):
     medium = "SELECT r.resident_id, r.resident_name, (SELECT COUNT(*) FROM Tickets t WHERE t.resident_id=r.resident_id AND t.status='OPEN') AS open_tickets FROM Residents r ORDER BY r.resident_id"
     assert answer(client, part, 1, medium).json()["feedback"]["restored"]
     data = client.get(f"/api/v1/competitions/{comp_id}").json()["participation"]
-    assert data["points"] == 30 and data["participation_complete"] and data["badges"] == ["Joins Rescuer"]
+    assert data["points"] == 29.25 and data["participation_complete"] and data["badges"] == ["Joins Rescuer"]
 
 
 def test_hidden_fixtures_reject_sample_only_and_zero_count_shortcuts(slides):
@@ -107,10 +111,11 @@ def test_hidden_fixtures_reject_sample_only_and_zero_count_shortcuts(slides):
     hardcoded = "SELECT 'Alice' AS student_name, 'Business' AS department_name UNION ALL SELECT 'Ben', 'Engineering'"
     assert not answer(client, part, 0, hardcoded).json()["feedback"]["restored"]
     medium = docs[1]["components"][0]["reference_query"]
-    assert not answer(client, part, 1, medium.replace("COUNT(t.ticket_id)", "COUNT(*)")).json()["feedback"]["restored"]
+    base = f"/api/v1/competition-sessions/{part}/items/gameplay:1"
+    assert not client.post(base + "/checks", json={"component_id": "dashboard", "query": medium.replace("COUNT(t.ticket_id)", "COUNT(*)")}).json()["restored"]
     false_fix = docs[1]["components"][0]["query"].replace("WHERE t.status = 'OPEN'", "WHERE t.status = 'OPEN' OR t.ticket_id IS NULL")
     assert not answer(client, part, 1, false_fix).json()["feedback"]["restored"]
-    assert client.get(f"/api/v1/competitions/{comp_id}").json()["participation"]["points"] == 0
+    assert client.get(f"/api/v1/competitions/{comp_id}").json()["participation"]["points"] == 6.75
 
 
 def test_old_test_states_do_not_lock_missions_or_assistance(published):
@@ -136,7 +141,7 @@ def test_leaderboard_uses_points_then_successful_submission_time(published):
     first_result, _ = report(client, first, "gameplay:0", correct=True)
     identity["id"] = 3
     second = client.post(f"/api/v1/competitions/{comp_id}/join").json()["participation_id"]
-    second_result, _ = report(client, second, "gameplay:0", correct=True)
+    second_result, second_body = report(client, second, "gameplay:0", correct=True)
     instant = now() - timedelta(minutes=5)
     for part_id in (first, second):
         session.get(CompetitionParticipation, part_id).created_at = instant
@@ -144,12 +149,12 @@ def test_leaderboard_uses_points_then_successful_submission_time(published):
     session.get(CompetitionSubmission, second_result["id"]).created_at = instant + timedelta(seconds=30)
     session.commit()
     board = client.get(f"/api/v1/competitions/{comp_id}").json()["leaderboard"]["rows"]
-    assert [(r["rank"], r["points"], r["elapsed_seconds"]) for r in board] == [(1, 10, 30), (2, 10, 60)]
+    assert [(r["rank"], r["points"], r["elapsed_seconds"]) for r in board] == [(1, 9.75, 30), (2, 9.75, 60)]
     assert board[0]["is_you"]
     # A later repeat does not change the once-awarded points or tie time.
-    report(client, second, "gameplay:0", correct=True)
+    assert client.post(f"/api/v1/competition-sessions/{second}/items/gameplay:0/submissions", json=second_body).json()["id"] == second_result["id"]
     board = client.get(f"/api/v1/competitions/{comp_id}").json()["leaderboard"]["rows"]
-    assert board[0]["points"] == 10 and board[0]["elapsed_seconds"] == 30
+    assert board[0]["points"] == 9.75 and board[0]["elapsed_seconds"] == 30
 
 
 def test_presentation_outputs_validate_without_manual_review(environment):

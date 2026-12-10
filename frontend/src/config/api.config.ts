@@ -218,4 +218,13 @@ export const API_ENDPOINTS = {
     MANAGE_RESULTS: (id: number) => `/quests/manage/${id}/results`,
     GENERATE: '/quests/generate',
   },
+  ATTENDANCE: {
+    ME: '/attendance/me',
+    PREVIEW: '/attendance/preview',
+    SESSIONS: '/attendance/sessions',
+    SESSION: (id: number) => `/attendance/sessions/${id}`,
+    STUDENT: (id: number, userId: number) => `/attendance/sessions/${id}/students/${userId}`,
+    PUBLISH: (id: number) => `/attendance/sessions/${id}/publish`,
+    TABLE: '/attendance/table',
+  },
 };

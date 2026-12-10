@@ -168,6 +168,8 @@ npm.cmd run dev -- --hostname 127.0.0.1 --port 3017
 
 1. Return to http://127.0.0.1:3017/login
 2. Right click page, select inspect, select console, paste this into console:
+
+```
    {
    const role = "staff"; // "staff" = admin; "student" = student
    const response = await fetch(
@@ -180,6 +182,7 @@ npm.cmd run dev -- --hostname 127.0.0.1 --port 3017
    ? "/admin/competitions"
    : "/student/competitions";
    }
+```
 
 ## Importing test cases into Developer Deployed on Azure
 

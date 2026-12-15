@@ -6,7 +6,8 @@ from sqlalchemy import text
 from app.config import settings
 from app.core.security import decode_token
 from app.database import engine, Base
-from app.api.v1.endpoints import auth, questions, execute, attempts, chatbot, er_diagram, er_analytics, sql_analytics, lab_analytics, labs, users, whitelist, assessments, student_assessments, erd_prompts, app_settings, course_info, login_activity, student_report, lad, research_export
+from app.api.v1.endpoints import auth, questions, execute, attempts, chatbot, er_diagram, er_analytics, sql_analytics, lab_analytics, labs, users, whitelist, assessments, student_assessments, erd_prompts, app_settings, course_info, login_activity, student_report, lad, research_export, course_staff_assignments, course_instances, courses
+from app.api.v1.endpoints.ftt import classes as ftt_classes, tasks as ftt_tasks, tickets as ftt_tickets, timesheets as ftt_timesheets
 # Import models to register them with SQLAlchemy
 from app.models.user import User
 from app.models.whitelist import WhitelistEntry
@@ -42,6 +43,12 @@ from app.models.er_diagram_draft import ErDiagramDraft
 from app.models.er_diagram_image_draft import ErDiagramImageDraft
 from app.api.v1.endpoints import competitions
 from app.models import competition as _competition_models  # noqa: F401
+
+from app.models.course import Course
+from app.models.course_instance import CourseInstance
+from app.models.course_staff_assignment import CourseStaffAssignment
+from app.models.ftt.course_student_enrolment import CourseStudentEnrolment
+from app.models.ftt.students import FTTStudent  # noqa: F401 -- register FTT student profiles
 
 # Drop the broken non-partial unique index if it exists so create_all recreates it
 # correctly as a partial index (WHERE is_active = 1). This fixes SQLite ignoring
@@ -263,6 +270,13 @@ from app.api.v1.endpoints import ra  # noqa: E402
 from app.services.ra.local_schema import add_missing_columns as _ra_add_missing_columns  # noqa: E402
 app.include_router(ra.router, prefix="/api/v1")
 _ra_add_missing_columns(engine)
+app.include_router(course_staff_assignments.router, prefix="/api/v1")
+app.include_router(course_instances.router, prefix="/api/v1")
+app.include_router(courses.router, prefix="/api/v1")
+app.include_router(ftt_classes.router, prefix="/api/v1")
+app.include_router(ftt_tasks.router, prefix="/api/v1")
+app.include_router(ftt_tickets.router, prefix="/api/v1")
+app.include_router(ftt_timesheets.router, prefix="/api/v1")
 
 
 @app.get("/")

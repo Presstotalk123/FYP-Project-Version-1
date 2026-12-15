@@ -12,6 +12,11 @@ from app.dependencies import get_current_user
 from app.services.login_activity import record_login_day
 from app.services import platform_usage
 
+from app.models.course import Course
+from app.models.course_instance import CourseInstance
+from app.models.course_staff_assignment import CourseStaffAssignment, StaffAssignmentStatus
+from app.models.ftt.students import FTTStudent
+
 router = APIRouter(prefix="/auth", tags=["authentication"])
 
 
@@ -60,6 +65,23 @@ def _issue_token_for_whitelisted_email(email: str, db: Session) -> dict:
             is_active=1,
         )
         db.add(user)
+        db.flush()
+
+    # Link a roster-provisioned FTT profile to this authenticated student
+    # account by the email verified through the identity provider.
+    if user.role.value == "student":
+        ftt_student = db.query(FTTStudent).filter(
+            FTTStudent.email == email,
+        ).first()
+        if ftt_student is not None:
+            if ftt_student.user_id not in (None, user.id):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="This FTT student profile is linked to a different Akela account.",
+                )
+            ftt_student.user_id = user.id
+            if not ftt_student.name:
+                ftt_student.name = user.name
 
     db.commit()
     db.refresh(user)
@@ -127,6 +149,51 @@ def microsoft_login(
     return _issue_token_for_whitelisted_email(email, db)
 
 
+# @router.get("/me", response_model=UserResponse)
+# def get_current_user_info(current_user: User = Depends(get_current_user)):
+#     return current_user
+
 @router.get("/me", response_model=UserResponse)
-def get_current_user_info(current_user: User = Depends(get_current_user)):
-    return current_user
+def get_current_user_info(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Returns the signed-in user's profile and active visible course roles."""
+    assignment_rows = (
+        db.query(CourseStaffAssignment, CourseInstance, Course).join(
+            CourseInstance, CourseInstance.id == CourseStaffAssignment.course_instance_id,
+        ).join(
+            Course, Course.id == CourseInstance.course_id
+        ).filter(
+            CourseStaffAssignment.user_id == current_user.id,
+            CourseStaffAssignment.status == StaffAssignmentStatus.ACTIVE,
+            CourseStaffAssignment.is_deleted == 0,
+            CourseInstance.is_deleted == 0,
+            Course.is_deleted == 0,
+        ).order_by(
+            CourseInstance.academic_year, 
+            CourseInstance.semester, Course.course_code
+        ).all()
+    )
+
+    return UserResponse(
+        id=current_user.id,
+        email=current_user.email,
+        name=current_user.name,
+        class_group=current_user.class_group,
+        role=current_user.role,
+        created_at=current_user.created_at,
+        is_active=bool(current_user.is_active),
+        course_assignments=[
+            {
+                "course_id": course.id,
+                "course_instance_id": instance.id,
+                "course_code": course.course_code,
+                "course_name": course.course_name,
+                "academic_year": instance.academic_year, 
+                "semester": instance.semester,
+                "course_role": assignment.course_role,
+            }
+            for assignment, instance, course in assignment_rows
+        ],
+    )

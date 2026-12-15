@@ -10,6 +10,9 @@ import { ErdAnalyticsTab } from '@/components/admin/dashboard/ErdAnalyticsTab';
 import { SqlAnalyticsTab } from '@/components/admin/dashboard/SqlAnalyticsTab';
 import { RaClassAnalytics } from '@/components/ra/RaClassAnalytics';  // Relational Algebra (FYP)
 import { useRaStatus } from '@/hooks/use-ra-status';
+import { useAuth } from '@/contexts/AuthContext';
+import { CourseInstanceRole } from '@/types/user.types';
+import { Alert } from '@mantine/core';
 
 type DashboardTab = 'overview' | 'assessments' | 'erd' | 'sql' | 'ra';
 
@@ -25,10 +28,26 @@ export default function AdminDashboard() {
   // Relational Algebra (FYP): its tab only while the module is switched on.
   const { enabled: raEnabled } = useRaStatus();
   const tabs = raEnabled ? [...TABS, { key: 'ra' as const, label: 'Relational Algebra' }] : TABS;
+  const { selectedCourseAssignment } = useAuth();
+
+  const selectedRoleLabel = selectedCourseAssignment
+    ? {
+        [CourseInstanceRole.COURSE_COORDINATOR]: 'Course Coordinator',
+        [CourseInstanceRole.TUTOR]: 'Tutor',
+        [CourseInstanceRole.TA]: 'Teaching Assistant',
+        [CourseInstanceRole.LAB_TECH]: 'Lab Tech',
+      }[selectedCourseAssignment.course_role]
+    : null;
 
   return (
     <ProtectedRoute allowedRoles={[UserRole.STAFF, UserRole.ADMIN]}>
       <DashboardLayout>
+        {/* {selectedCourseAssignment && (
+          <Alert color="violet" mb="md" title={`Active role: ${selectedRoleLabel}`}>
+            {selectedCourseAssignment.course_code} — {selectedCourseAssignment.course_name}
+            {' · '}{selectedCourseAssignment.academic_year} · {selectedCourseAssignment.semester}
+          </Alert>
+        )} */}
         <div style={{ display: 'flex', gap: '28px', alignItems: 'flex-start', minHeight: '100%' }}>
           {/* Left tab sidebar — same pattern as /admin/problems */}
           <div

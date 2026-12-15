@@ -4,7 +4,7 @@ import React, { createContext, useContext, useState, useEffect, ReactNode } from
 import { useRouter } from 'next/navigation';
 import { useMsal } from '@azure/msal-react';
 import { notifications } from '@mantine/notifications';
-import { User, UserRole } from '@/types/user.types';
+import { User, UserRole, CourseInstanceRole, StaffCourseAssignment } from '@/types/user.types';
 import { authService } from '@/services/auth.service';
 import { getPostLoginRedirect } from '@/utils/auth-redirect';
 import { usePresenceHeartbeat } from '@/hooks/use-presence-heartbeat';
@@ -18,6 +18,10 @@ interface AuthContextType {
   isAuthenticated: boolean;
   isStaff: boolean;
   isAdmin: boolean;
+  isAssignedStaff: boolean;
+  hasCourseInstanceRole: (courseInstanceId: number, roles: CourseInstanceRole[]) => boolean;
+  selectedCourseAssignment: StaffCourseAssignment | null;
+  setSelectedCourseAssignment: (courseInstanceId: number | null) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -26,6 +30,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [selectedCourseInstanceId, setSelectedCourseInstanceId] = useState<number | null>(null);
   const { instance } = useMsal();
   const router = useRouter();
 
@@ -92,6 +97,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // their tab is open, and drops them from it when the tab goes away.
   usePresenceHeartbeat(!!user);
 
+  // Restore a prior selection only if it still belongs to this user's current
+  // active assignments. The backend remains authoritative for all permissions.
+  useEffect(() => {
+    if (!user || user.role !== UserRole.STAFF) {
+      setSelectedCourseInstanceId(null);
+      return;
+    }
+
+    const availableIds = new Set(user.course_assignments.map((item) => item.course_instance_id));
+    const storageKey = `selected-course-instance:${user.id}`;
+    const storedId = typeof window !== 'undefined'
+      ? Number(window.localStorage.getItem(storageKey))
+      : NaN;
+    const nextId = availableIds.has(storedId)
+      ? storedId
+      : user.course_assignments[0]?.course_instance_id ?? null;
+
+    setSelectedCourseInstanceId(nextId);
+    if (nextId === null) window.localStorage.removeItem(storageKey);
+    else window.localStorage.setItem(storageKey, String(nextId));
+  }, [user]);
+
   const googleLogin = async (token: string): Promise<User> => {
     const response = await authService.googleLogin(token);
     authService.setToken(response.access_token);
@@ -106,6 +133,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   };
 
+  const isAdmin = user?.role == UserRole.ADMIN;
+  const isAssignedStaff = user?.role === UserRole.STAFF && user?.course_assignments.length > 0;
+  const selectedCourseAssignment = user?.course_assignments.find(
+    (assignment) => assignment.course_instance_id === selectedCourseInstanceId,
+  ) ?? null;
+
+  const setSelectedCourseAssignment = (courseInstanceId: number | null) => {
+    const isAssigned = user?.course_assignments.some(
+      (assignment) => assignment.course_instance_id === courseInstanceId,
+    );
+    const nextId = isAssigned && courseInstanceId !== null ? courseInstanceId : null;
+    setSelectedCourseInstanceId(nextId);
+    if (user && typeof window !== 'undefined') {
+      const storageKey = `selected-course-instance:${user.id}`;
+      if (nextId === null) window.localStorage.removeItem(storageKey);
+      else window.localStorage.setItem(storageKey, String(nextId));
+    }
+  };
+
+  const hasCourseInstanceRole = (
+    courseInstanceId: number,
+    roles: CourseInstanceRole[],
+  ): boolean => {
+    if (isAdmin) return true;
+    if (user?.role !== UserRole.STAFF) return false;
+
+    return user.course_assignments.some(
+      (assignment) => 
+        assignment.course_instance_id === courseInstanceId && roles.includes(assignment.course_role),
+    );
+  };
+
+
   return (
     <AuthContext.Provider
       value={{
@@ -115,7 +175,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         logout,
         isAuthenticated: !!user,
         isStaff: user?.role === UserRole.STAFF || user?.role === UserRole.ADMIN,
-        isAdmin: user?.role === UserRole.ADMIN,
+        isAdmin: user?.role === UserRole.ADMIN, 
+        // isAdmin: user?.role === UserRole.ADMIN,
+        // isStaff: isAssignedStaff || isAdmin,
+        isAssignedStaff,
+        hasCourseInstanceRole,
+        selectedCourseAssignment,
+        setSelectedCourseAssignment,
       }}
     >
       {children}

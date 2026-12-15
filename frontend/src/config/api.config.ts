@@ -227,4 +227,16 @@ export const API_ENDPOINTS = {
     PUBLISH: (id: number) => `/attendance/sessions/${id}/publish`,
     TABLE: '/attendance/table',
   },
+  COURSE_INSTANCES: {
+    BASE: '/course-instances',
+    DETAIL: (id: number) => `/course-instances/${id}`,
+  },
+  COURSES: {
+    BASE: '/courses',
+    DETAIL: (id: number) => `/courses/${id}`,
+  },
+  COURSE_STAFF_ASSIGNMENTS: {
+    BASE: '/course-staff-assignments',
+    DETAIL: (id: number) => `/course-staff-assignments/${id}`,
+  },
 };

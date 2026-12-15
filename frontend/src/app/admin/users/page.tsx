@@ -20,7 +20,6 @@ import {
 import { IconTrash, IconEdit, IconAlertCircle, IconPlus, IconCheck, IconUser, IconUsers, IconUpload, IconRefresh, IconSearch } from '@tabler/icons-react';
 import { notifications } from '@mantine/notifications';
 import { modals } from '@mantine/modals';
-import Link from 'next/link';
 import { ProtectedRoute } from '@/components/common/ProtectedRoute';
 import { DashboardLayout } from '@/components/common/DashboardLayout';
 import { useAuth } from '@/contexts/AuthContext';
@@ -347,7 +346,7 @@ export default function ManageUsersPage() {
         <Stack gap="lg">
           <Group justify="space-between" align="flex-start">
             <div>
-              <Title order={2}>User Management</Title>
+              <Title order={2}>Manage Users</Title>
               <Text mt="sm" c="dimmed">
                 Control who can sign in. Only emails on this whitelist can log in via Google SSO.
               </Text>
@@ -414,16 +413,6 @@ export default function ManageUsersPage() {
                               Upload Excel
                             </Button>
                           </Group>
-                        )}
-                        {role === UserRole.STAFF && (
-                          <Button
-                            component={Link}
-                            href="/admin/course-roles-management"
-                            variant="light"
-                            color={color}
-                          >
-                            Manage Course Instance Roles
-                          </Button>
                         )}
                       </Group>
 

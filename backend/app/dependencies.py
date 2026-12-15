@@ -1,12 +1,9 @@
-from fastapi import Depends, HTTPException, Query, status
+from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.core.security import decode_token
 from app.models.user import User, UserRole
-from app.models.course import Course
-from app.models.course_instance import CourseInstance
-from app.models.course_staff_assignment import CourseInstanceRole, CourseStaffAssignment, StaffAssignmentStatus
 from app.schemas.auth import TokenData
 
 # OAuth2 scheme for token authentication
@@ -76,10 +73,7 @@ def get_current_sid(token: str = Depends(oauth2_scheme)) -> int | None:
     return sid if isinstance(sid, int) else None
 
 
-def require_staff_role(
-    current_user: User = Depends(get_current_user),
-    # db: Session = Depends(get_db),
-) -> User:
+def require_staff_role(current_user: User = Depends(get_current_user)) -> User:
     """
     Require that the current user has staff or admin role.
     Admin inherits all staff privileges.
@@ -104,63 +98,3 @@ def require_admin_role(current_user: User = Depends(get_current_user)) -> User:
         )
 
     return current_user
-
-
-def require_course_roles(*allowed_roles: CourseInstanceRole):
-    """Build a dependency that checks an active role assignment for a course instance.
-
-    Course-aware endpoints must accept ``course_instance_id`` as a query parameter
-    and depend on this guard. Admins bypass assignment checks, but the instance must
-    still exist and be visible. The selected role in frontend state is never trusted.
-    """
-    if not allowed_roles:
-        raise ValueError("At least one allowed course role must be specified.")
-
-    def dependency(
-        course_instance_id: int = Query(..., gt=0),
-        current_user: User = Depends(get_current_user),
-        db: Session = Depends(get_db),
-    ) -> User:
-        instance_exists = (
-            db.query(CourseInstance.id)
-            .join(Course, Course.id == CourseInstance.course_id)
-            .filter(
-                CourseInstance.id == course_instance_id,
-                CourseInstance.is_deleted == 0,
-                Course.is_deleted == 0,
-            )
-            .first()
-        )
-        if instance_exists is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Active course instance not found.",
-            )
-
-        if current_user.role == UserRole.ADMIN:
-            return current_user
-        if current_user.role != UserRole.STAFF:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="An assigned staff course role is required.",
-            )
-
-        assignment = (
-            db.query(CourseStaffAssignment.id)
-            .filter(
-                CourseStaffAssignment.user_id == current_user.id,
-                CourseStaffAssignment.course_instance_id == course_instance_id,
-                CourseStaffAssignment.course_role.in_(allowed_roles),
-                CourseStaffAssignment.status == StaffAssignmentStatus.ACTIVE,
-                CourseStaffAssignment.is_deleted == 0,
-            )
-            .first()
-        )
-        if assignment is None:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="You do not have an active permitted role for this course instance.",
-            )
-        return current_user
-
-    return dependency

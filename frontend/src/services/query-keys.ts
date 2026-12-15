@@ -37,10 +37,6 @@ export const queryKeys = {
   assessmentStudents: (assessmentId: number) => ['assessmentStudents', assessmentId] as const,
   whitelist: ['whitelist'] as const,
   users: ['users'] as const,
-  courseInstances: ['courseInstances'] as const,
-  courses: ['courses'] as const,
-  courseStaffAssignments: (courseInstanceId: number | null) =>
-    ['courseStaffAssignments', courseInstanceId] as const,
   attempts: ['attempts'] as const,
   erdPrompts: ['erdPrompts'] as const,
   erdPromptVersions: (key: string) => ['erdPromptVersions', key] as const,

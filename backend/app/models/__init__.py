@@ -40,24 +40,6 @@ from app.models.ra_question_part import RAQuestionPart  # noqa: F401
 from app.models.ra_bagheera_message import RABagheeraMessage  # noqa: F401
 from app.models import competition  # noqa: F401 -- register the Rescue tables
 
-from app.models.course import Course
-from app.models.course_instance import CourseInstance, CourseInstanceStatus
-from app.models.course_staff_assignment import CourseStaffAssignment, CourseInstanceRole, StaffAssignmentStatus
-from app.models.ftt.course_student_enrolment import CourseStudentEnrolment, StudentEnrolmentStatus
-from app.models.ftt.class_ import Class, ClassType
-from app.models.ftt.task import Task
-from app.models.ftt.ticket import Ticket
-from app.models.ftt.task_student import TaskStudent
-from app.models.ftt.ticket_student import TicketStudent
-from app.models.ftt.task_class import TaskClass
-from app.models.ftt.ticket_class import TicketClass
-from app.models.ftt.comment import Comment
-from app.models.ftt.file import File
-from app.models.ftt.timesheet import Timesheet, TimesheetStatus
-from app.models.ftt.timesheet_entry import TimesheetEntry
-from app.models.ftt.timesheet_log import TimesheetLog
-from app.models.ftt.students import FTTStudent
-
 # Stars (points)
 from app.models.point_event import PointEvent  # noqa: F401
 

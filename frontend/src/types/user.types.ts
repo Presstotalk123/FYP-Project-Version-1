@@ -21,6 +21,7 @@ export enum CourseInstanceRole {
 }
 
 export interface StaffCourseAssignment {
+  id: number;
   course_id: number;
   course_instance_id: number;
   course_code: string;

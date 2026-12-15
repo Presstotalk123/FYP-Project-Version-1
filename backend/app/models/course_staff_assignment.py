@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, DateTime, Enum as SQLEnum, UniqueConstraint, ForeignKey
+from sqlalchemy import Column, Integer, DateTime, Enum as SQLEnum, ForeignKey, Index, text
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.database import Base
@@ -21,7 +21,12 @@ class CourseStaffAssignment(Base):
     """Course staff assignment represents a relationship between a staff and a course instance."""
     __tablename__ = "course_staff_assignments"
     __table_args__ = (
-        UniqueConstraint("user_id", "course_instance_id", name="uq_staff_user_course_instance_id"),
+        Index(
+            "uq_staff_user_course_instance_active",
+            "user_id", "course_instance_id", "course_role", unique=True,
+            postgresql_where=text("is_deleted = 0 AND status = 'active'"),
+            sqlite_where=text("is_deleted = 0 AND status = 'active'"),
+        ),
     )
 
     id = Column(Integer, primary_key=True, index=True)

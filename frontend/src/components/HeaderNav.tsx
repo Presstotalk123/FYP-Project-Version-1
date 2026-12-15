@@ -196,10 +196,10 @@ export function HeaderNav() {
               <Select
                 aria-label="Select active course role"
                 data={user.course_assignments.map((assignment) => ({
-                  value: String(assignment.course_instance_id),
+                  value: String(assignment.id),
                   label: `${assignment.course_code} · ${assignment.academic_year} · ${assignment.semester} — ${courseInstanceRoleLabels[assignment.course_role]}`,
                 }))}
-                value={selectedCourseAssignment ? String(selectedCourseAssignment.course_instance_id) : null}
+                value={selectedCourseAssignment ? String(selectedCourseAssignment.id) : null}
                 onChange={(value) => setSelectedCourseAssignment(value ? Number(value) : null)}
                 size="xs"
                 w={220}

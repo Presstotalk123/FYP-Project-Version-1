@@ -20,6 +20,7 @@ class UserCreate(UserBase):
 
 class StaffCourseAssignmentResponse(BaseModel):
     """Active course role and course context exposed for the signed-in user."""
+    id: int
     course_id: int
     course_instance_id: int
     course_code: str

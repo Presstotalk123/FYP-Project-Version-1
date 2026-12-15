@@ -193,7 +193,10 @@ export default function CourseInstanceRolesManagementPage() {
   ) => {
     try {
       await api.patch(API_ENDPOINTS.COURSE_STAFF_ASSIGNMENTS.DETAIL(assignment.id), patch);
-      notifications.show({ color: 'green', message: 'Assignment updated.' });
+      notifications.show({
+        color: 'green',
+        message: patch.course_role ? 'Course role changed. A fresh assignment was created.' : 'Assignment updated.',
+      });
       await refreshAssignments();
     } catch (error) {
       notifications.show({ color: 'red', message: getErrorMessage(error) });

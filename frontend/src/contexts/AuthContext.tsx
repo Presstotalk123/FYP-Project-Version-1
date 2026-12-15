@@ -21,7 +21,7 @@ interface AuthContextType {
   isAssignedStaff: boolean;
   hasCourseInstanceRole: (courseInstanceId: number, roles: CourseInstanceRole[]) => boolean;
   selectedCourseAssignment: StaffCourseAssignment | null;
-  setSelectedCourseAssignment: (courseInstanceId: number | null) => void;
+  setSelectedCourseAssignment: (assignmentId: number | null) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -30,7 +30,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
-  const [selectedCourseInstanceId, setSelectedCourseInstanceId] = useState<number | null>(null);
+  const [selectedAssignmentId, setSelectedAssignmentId] = useState<number | null>(null);
   const { instance } = useMsal();
   const router = useRouter();
 
@@ -101,20 +101,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // active assignments. The backend remains authoritative for all permissions.
   useEffect(() => {
     if (!user || user.role !== UserRole.STAFF) {
-      setSelectedCourseInstanceId(null);
+      setSelectedAssignmentId(null);
       return;
     }
 
-    const availableIds = new Set(user.course_assignments.map((item) => item.course_instance_id));
-    const storageKey = `selected-course-instance:${user.id}`;
+    const availableIds = new Set(user.course_assignments.map((item) => item.id));
+    const storageKey = `selected-course-assignment:${user.id}`;
     const storedId = typeof window !== 'undefined'
       ? Number(window.localStorage.getItem(storageKey))
       : NaN;
     const nextId = availableIds.has(storedId)
       ? storedId
-      : user.course_assignments[0]?.course_instance_id ?? null;
+      : user.course_assignments[0]?.id ?? null;
 
-    setSelectedCourseInstanceId(nextId);
+    setSelectedAssignmentId(nextId);
     if (nextId === null) window.localStorage.removeItem(storageKey);
     else window.localStorage.setItem(storageKey, String(nextId));
   }, [user]);
@@ -136,17 +136,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const isAdmin = user?.role == UserRole.ADMIN;
   const isAssignedStaff = user?.role === UserRole.STAFF && user?.course_assignments.length > 0;
   const selectedCourseAssignment = user?.course_assignments.find(
-    (assignment) => assignment.course_instance_id === selectedCourseInstanceId,
+    (assignment) => assignment.id === selectedAssignmentId,
   ) ?? null;
 
-  const setSelectedCourseAssignment = (courseInstanceId: number | null) => {
+  const setSelectedCourseAssignment = (assignmentId: number | null) => {
     const isAssigned = user?.course_assignments.some(
-      (assignment) => assignment.course_instance_id === courseInstanceId,
+      (assignment) => assignment.id === assignmentId,
     );
-    const nextId = isAssigned && courseInstanceId !== null ? courseInstanceId : null;
-    setSelectedCourseInstanceId(nextId);
+    const nextId = isAssigned && assignmentId !== null ? assignmentId : null;
+    setSelectedAssignmentId(nextId);
     if (user && typeof window !== 'undefined') {
-      const storageKey = `selected-course-instance:${user.id}`;
+      const storageKey = `selected-course-assignment:${user.id}`;
       if (nextId === null) window.localStorage.removeItem(storageKey);
       else window.localStorage.setItem(storageKey, String(nextId));
     }

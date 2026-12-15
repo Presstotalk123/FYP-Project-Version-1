@@ -186,6 +186,7 @@ def get_current_user_info(
         is_active=bool(current_user.is_active),
         course_assignments=[
             {
+                "id": assignment.id,
                 "course_id": course.id,
                 "course_instance_id": instance.id,
                 "course_code": course.course_code,

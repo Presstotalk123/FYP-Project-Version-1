@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.dependencies import require_course_roles
-from app.models.course_staff_assignment import CourseInstanceRole, CourseStaffAssignment
+from app.models.course_staff_assignment import CourseInstanceRole, CourseStaffAssignment, StaffAssignmentStatus
 from app.models.ftt.timesheet import Timesheet, TimesheetStatus
 from app.models.ftt.timesheet_entry import TimesheetEntry
 from app.models.ftt.timesheet_log import TimesheetAction, TimesheetLog
@@ -17,11 +17,13 @@ router = APIRouter(prefix="/timesheets", tags=["ftt-timesheets"])
 ROLES = (CourseInstanceRole.TUTOR, CourseInstanceRole.TA, CourseInstanceRole.LAB_TECH)
 
 
-def _assignment(db: Session, user: User, instance_id: int) -> CourseStaffAssignment:
+def _assignment(db: Session, user: User, instance_id: int, assignment_id: int) -> CourseStaffAssignment:
     assignment = db.query(CourseStaffAssignment).filter(
+        CourseStaffAssignment.id == assignment_id,
         CourseStaffAssignment.user_id == user.id,
         CourseStaffAssignment.course_instance_id == instance_id,
         CourseStaffAssignment.course_role.in_(ROLES),
+        CourseStaffAssignment.status == StaffAssignmentStatus.ACTIVE,
         CourseStaffAssignment.is_deleted == 0,
     ).first()
     if assignment is None:
@@ -114,8 +116,8 @@ def coordinator_decision(sheet_id: int, payload: dict, course_instance_id: int =
     return _response(sheet)
 
 
-def _owned(db: Session, user: User, instance_id: int, sheet_id: int) -> Timesheet:
-    assignment = _assignment(db, user, instance_id)
+def _owned(db: Session, user: User, instance_id: int, assignment_id: int, sheet_id: int) -> Timesheet:
+    assignment = _assignment(db, user, instance_id, assignment_id)
     sheet = db.query(Timesheet).filter(Timesheet.id == sheet_id,
         Timesheet.created_by_staff_id == assignment.id).first()
     if sheet is None:
@@ -125,16 +127,18 @@ def _owned(db: Session, user: User, instance_id: int, sheet_id: int) -> Timeshee
 
 @router.get("")
 def list_timesheets(course_instance_id: int = Query(..., gt=0), db: Session = Depends(get_db),
+                    staff_assignment_id: int = Query(..., gt=0),
                     user: User = Depends(require_course_roles(*ROLES))) -> list[dict]:
-    assignment = _assignment(db, user, course_instance_id)
+    assignment = _assignment(db, user, course_instance_id, staff_assignment_id)
     sheets = db.query(Timesheet).filter(Timesheet.created_by_staff_id == assignment.id).order_by(Timesheet.created_at.desc()).all()
     return [_response(sheet) for sheet in sheets]
 
 
 @router.get("/approvers")
 def list_approvers(course_instance_id: int = Query(..., gt=0), db: Session = Depends(get_db),
+                   staff_assignment_id: int = Query(..., gt=0),
                    user: User = Depends(require_course_roles(*ROLES))) -> list[dict]:
-    _assignment(db, user, course_instance_id)
+    _assignment(db, user, course_instance_id, staff_assignment_id)
     rows = db.query(CourseStaffAssignment, User).join(User, User.id == CourseStaffAssignment.user_id).filter(
         CourseStaffAssignment.course_instance_id == course_instance_id,
         CourseStaffAssignment.course_role == CourseInstanceRole.COURSE_COORDINATOR,
@@ -145,8 +149,9 @@ def list_approvers(course_instance_id: int = Query(..., gt=0), db: Session = Dep
 
 @router.post("", status_code=status.HTTP_201_CREATED)
 def create_timesheet(course_instance_id: int = Query(..., gt=0), approver_staff_id: int = Query(..., gt=0),
+                     staff_assignment_id: int = Query(..., gt=0),
                      db: Session = Depends(get_db), user: User = Depends(require_course_roles(*ROLES))) -> dict:
-    assignment = _assignment(db, user, course_instance_id)
+    assignment = _assignment(db, user, course_instance_id, staff_assignment_id)
     approver = db.query(CourseStaffAssignment).filter(CourseStaffAssignment.id == approver_staff_id,
         CourseStaffAssignment.course_instance_id == course_instance_id,
         CourseStaffAssignment.course_role == CourseInstanceRole.COURSE_COORDINATOR,
@@ -163,8 +168,9 @@ def create_timesheet(course_instance_id: int = Query(..., gt=0), approver_staff_
 
 @router.post("/{sheet_id}/entries", status_code=status.HTTP_201_CREATED)
 def add_entry(sheet_id: int, payload: dict, course_instance_id: int = Query(..., gt=0),
+              staff_assignment_id: int = Query(..., gt=0),
               db: Session = Depends(get_db), user: User = Depends(require_course_roles(*ROLES))) -> dict:
-    sheet = _owned(db, user, course_instance_id, sheet_id)
+    sheet = _owned(db, user, course_instance_id, staff_assignment_id, sheet_id)
     if sheet.status not in (TimesheetStatus.DRAFT, TimesheetStatus.REJECTED):
         raise HTTPException(status_code=409, detail="Only draft or rejected timesheets can be edited.")
     try:
@@ -188,8 +194,9 @@ def add_entry(sheet_id: int, payload: dict, course_instance_id: int = Query(...,
 
 @router.delete("/{sheet_id}/entries/{entry_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_entry(sheet_id: int, entry_id: int, course_instance_id: int = Query(..., gt=0),
+                 staff_assignment_id: int = Query(..., gt=0),
                  db: Session = Depends(get_db), user: User = Depends(require_course_roles(*ROLES))) -> None:
-    sheet = _owned(db, user, course_instance_id, sheet_id)
+    sheet = _owned(db, user, course_instance_id, staff_assignment_id, sheet_id)
     if sheet.status not in (TimesheetStatus.DRAFT, TimesheetStatus.REJECTED):
         raise HTTPException(status_code=409, detail="Only draft or rejected timesheets can be edited.")
     entry = db.query(TimesheetEntry).filter(TimesheetEntry.id == entry_id, TimesheetEntry.timesheet_id == sheet.id).first()
@@ -203,8 +210,9 @@ def delete_entry(sheet_id: int, entry_id: int, course_instance_id: int = Query(.
 
 @router.patch("/{sheet_id}/entries/{entry_id}")
 def update_entry(sheet_id: int, entry_id: int, payload: dict, course_instance_id: int = Query(..., gt=0),
+                 staff_assignment_id: int = Query(..., gt=0),
                  db: Session = Depends(get_db), user: User = Depends(require_course_roles(*ROLES))) -> dict:
-    sheet = _owned(db, user, course_instance_id, sheet_id)
+    sheet = _owned(db, user, course_instance_id, staff_assignment_id, sheet_id)
     if sheet.status not in (TimesheetStatus.DRAFT, TimesheetStatus.REJECTED):
         raise HTTPException(status_code=409, detail="Only draft or rejected timesheets can be edited.")
     entry = db.query(TimesheetEntry).filter(TimesheetEntry.id == entry_id, TimesheetEntry.timesheet_id == sheet.id).first()
@@ -230,8 +238,9 @@ def update_entry(sheet_id: int, entry_id: int, payload: dict, course_instance_id
 
 @router.post("/{sheet_id}/submit")
 def submit_timesheet(sheet_id: int, course_instance_id: int = Query(..., gt=0),
+                     staff_assignment_id: int = Query(..., gt=0),
                      db: Session = Depends(get_db), user: User = Depends(require_course_roles(*ROLES))) -> dict:
-    sheet = _owned(db, user, course_instance_id, sheet_id)
+    sheet = _owned(db, user, course_instance_id, staff_assignment_id, sheet_id)
     if sheet.status not in (TimesheetStatus.DRAFT, TimesheetStatus.REJECTED):
         raise HTTPException(status_code=409, detail="This timesheet cannot be submitted in its current status.")
     if not sheet.timesheet_entries:
@@ -249,8 +258,9 @@ def submit_timesheet(sheet_id: int, course_instance_id: int = Query(..., gt=0),
 @router.patch("/{sheet_id}/approver")
 def update_approver(sheet_id: int, approver_staff_id: int = Query(..., gt=0),
                     course_instance_id: int = Query(..., gt=0), db: Session = Depends(get_db),
+                    staff_assignment_id: int = Query(..., gt=0),
                     user: User = Depends(require_course_roles(*ROLES))) -> dict:
-    sheet = _owned(db, user, course_instance_id, sheet_id)
+    sheet = _owned(db, user, course_instance_id, staff_assignment_id, sheet_id)
     if sheet.status not in (TimesheetStatus.DRAFT, TimesheetStatus.REJECTED):
         raise HTTPException(status_code=409, detail="The approver can only be changed on draft or rejected timesheets.")
     approver = db.query(CourseStaffAssignment).filter(

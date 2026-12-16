@@ -1,4 +1,10 @@
 .page { max-width: 1440px; margin: 0 auto; padding: 24px; }
+.practiceCard { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 24px; padding: 28px; margin-bottom: 28px; border: 2px solid var(--brand-lilac); border-radius: 16px; background: var(--surface-brand); }
+.practiceCard > div { flex: 1 1 320px; min-width: 0; }
+.practiceCard h2 { margin: 10px 0; }
+.practiceCard p { margin: 10px 0 0; line-height: 1.6; }
+.practiceCard p svg { vertical-align: middle; margin-right: 6px; }
+.practiceCard > a { flex-shrink: 0; }
 .hero { background: linear-gradient(125deg, #f3eefb, #edf6fb); border: 1px solid var(--border); border-radius: 16px; padding: 28px; margin-bottom: 24px; }
 .hero h1 { margin: 6px 0 12px; font-size: clamp(25px, 3vw, 36px); }
 .hero p { max-width: 850px; line-height: 1.65; color: var(--text-muted); }

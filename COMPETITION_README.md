@@ -2,6 +2,20 @@
 
 Database Rescue is a mission-only SQL debugging competition. Students join and open independent incidents in any order; there are no pre-tests or post-tests. Competition runs and points are separate from ordinary SQL practice attempts and mastery.
 
+## Practice competition
+
+The student home and Competition pages feature a **Practice competition** with three ready-to-play Easy SQL debugging questions: filtering passing scores, removing duplicate workshop names, and sorting a price list. It is available to every class, including students with no assigned class, with no participation window or leaderboard.
+
+Students select **Start practice**, then **Start new attempt** whenever they want a fresh set of answers, hints and progress. Attempts are unlimited. Answers remain final within an attempt; starting again retains earlier drafts, submissions and grades on the backend. Each attempt pins its question versions and point settings, so admin edits affect new attempts without changing work already started.
+
+Practice does not record or display an attempt number. Internal session IDs separate fresh work from retained answers. Existing databases automatically remove the old counter while preserving sessions, question versions and submissions.
+
+Admins/staff select **Edit practice competition** in Competition management to edit its title, description, points or selection of exactly three approved Easy questions. Use the question edit links to change an incident, validate and approve a new version, then select that version and save the practice competition. All three questions must share the competition topic. Regular published competitions remain frozen and retain their single-attempt rules.
+
+Use **Create practice competition** in Competition management to create another practice competition, including after deleting the starter. Select exactly three approved Easy questions and choose **Publish practice competition** when ready. The ordinary creation form also has a **Competition type** selector. Deleting a competition preserves its incident library and historical submissions; creating a replacement does not restore the deleted competition. The newest published practice competition appears on the student home page, and all published practice competitions appear on the Competition page.
+
+Practice content is prepared idempotently on the first local student or admin page visit and is never reset on later visits. The normal additive competition migration creates the practice-attempt table and adds a nullable unique origin key for the starter competition. No manual seed command is needed. The API still honors `COMPETITIONS_ENABLED`.
+
 ## Preview the presentation examples locally
 
 The disposable demo uses the real Competition APIs with a temporary database. It includes the two requested examples from **Presentation slides 22.10.26.pptx**, slides 5–8:
@@ -44,6 +58,8 @@ Open **http://127.0.0.1:3017/login**. This preview uses local demo accounts; the
 ```
 
 The token endpoint exists only in this loopback demo server. Other application sections require the full backend. Stop either server with Ctrl+C. **Restart the demo backend after changing its packaged examples; all demo work resets on restart.** Development frontend changes refresh automatically.
+
+The competition preview also responds to the shared header's heartbeat, page-leave and star-balance requests. Presence calls are authenticated no-ops, and the demo star balance is zero; competition answer points still use the real Competition APIs. Restart `browser_server.py` after updating its code to load these preview handlers.
 
 ## Enable and prepare a real cohort
 
@@ -186,7 +202,9 @@ npm.cmd run dev -- --hostname 127.0.0.1 --port 3017
 
 ## Importing test cases into Developer Deployed on Azure
 
+Deploy the practice feature code before importing this updated pack. Practice is available to every student with unlimited retries, no participation window and no leaderboard. The importer loads data only; it does not deploy code.
+
 1. Sign into developer website (deployed)
 2. Copy the complete file contents under backend/scripts/import_competition_dev_pack.js into that page’s browser developer console and run it.
 3. When the file picker opens, select backend/app/data/database_rescue_dev_competitions.json
-4. Refresh the compe
+4. Refresh Competition management. The pack contains 19 incidents and four competitions, including Practice competition with three Easy questions. New competitions are drafts; publish them when ready.

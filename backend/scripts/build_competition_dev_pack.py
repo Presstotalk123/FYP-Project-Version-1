@@ -1,4 +1,4 @@
-"""Build private, synthetic Easy/Medium competition content and exact answer cases.
+"""Build private, synthetic competition content and exact answer cases, including practice.
 
 Run from the repository root. This writes local files only; it never connects to
 an application database, calls Azure, approves incidents or publishes anything.
@@ -8,9 +8,13 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import sys
 
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "backend"))
+from app.data.competition_practice import PRACTICE_DESCRIPTION, PRACTICE_TITLE, practice_documents
+
 PACK_PATH = ROOT / "backend/app/data/database_rescue_dev_competitions.json"
 GUIDE_PATH = ROOT / "COMPETITION_DEV_TEST_CASES.md"
 
@@ -47,14 +51,27 @@ def incident(key, difficulty, title, complaint, rules, schema, faulty, reference
                       for index, (name, tables, rows) in enumerate(fixtures)],
         "oracle_confirmed": True, "alternative_repairs": [],
     }
-    return {"key": key, "document": document, "sample_answers": [
+    return {"key": key, "document": document, "sample_answers": verdict_samples(faulty, reference, cause)}
+
+
+def verdict_samples(faulty, reference, cause):
+    return [
         {"label": "Correct repair and complete explanation", "report": {"verdict": "incorrect", "component_id": "report", "repair_sql": reference, "explanation": cause},
          "expected": {"sql_restored": True, "diagnosis_score_band": [4, 5], "explanation_score_band": [4, 5]}},
         {"label": "Correct repair but no understanding", "report": {"verdict": "incorrect", "component_id": "report", "repair_sql": reference, "explanation": "im not too sure"},
          "expected": {"sql_restored": True, "diagnosis_score_band": [0, 0], "explanation_score_band": [0, 0]}},
         {"label": "Unrepaired SQL and no understanding", "report": {"verdict": "incorrect", "component_id": "report", "repair_sql": faulty, "explanation": "im not too sure"},
          "expected": {"sql_restored": False, "diagnosis_score_band": [0, 0], "explanation_score_band": [0, 0]}},
-    ]}
+    ]
+
+
+def practice_incidents():
+    cases = []
+    for index, document in enumerate(practice_documents(), 1):
+        component = document["components"][0]
+        cases.append({"key": f"P{index:02}", "document": document,
+                      "sample_answers": verdict_samples(component["query"], component["reference_query"], document["fault_cause"])})
+    return cases
 
 
 def investigation_incident():
@@ -330,6 +347,14 @@ def build_pack():
                          "topic": "joins", "incident_keys": ["I01"],
                          "config": {"class_groups": [], "leaderboard": True, "points": {"easy": 10, "medium": 20, "hard": 30}, "time_tiebreak": True},
                          "opens_at": None, "closes_at": None})
+    practice = practice_incidents()
+    cases.extend(practice)
+    competitions.append({"key": "practice", "title": PRACTICE_TITLE,
+                         "description": PRACTICE_DESCRIPTION, "topic": "sql-basics",
+                         "incident_keys": [entry["key"] for entry in practice],
+                         "config": {"practice": True, "class_groups": [], "leaderboard": False,
+                                    "points": {"easy": 10, "medium": 20, "hard": 30}, "time_tiebreak": False},
+                         "opens_at": None, "closes_at": None})
     return {
         "version": "rescue-dev-competitions-v1", "origin": "Original synthetic teaching and development fixtures; no external question-bank content.",
         "notes": "Private instructor material. Expected SQL outputs are exact. LLM score bands are proposed calibration labels, not measured scores or guarantees. All incidents deliberately contain an incorrect query.",
@@ -341,20 +366,20 @@ def build_pack():
 def guide(pack):
     lines = ["# Azure development competition test cases", "",
              "Private instructor material: this file contains repairs, hidden datasets and answer keys. Do not put it in frontend/public or show it to students.", "",
-             "The pack creates **DEV - Database Rescue - Easy** (5 verdict incidents, 50 maximum points), **DEV - Database Rescue - Medium** (10 verdict incidents, 200 maximum points), and **DEV - Database Rescue - Investigation** (1 medium investigation incident with two queries, 20 maximum points). All use the joins topic. Each incident contains exactly one incorrect query; I01 also includes a healthy reader summary.", "",
+             "The pack creates **DEV - Database Rescue - Easy** (5 verdict incidents, 50 maximum points), **DEV - Database Rescue - Medium** (10 verdict incidents, 200 maximum points), **DEV - Database Rescue - Investigation** (1 medium investigation incident with two queries, 20 maximum points), and **Practice competition** (3 easy verdict incidents, 30 maximum points). The three DEV competitions use the joins topic; Practice uses sql-basics. Each incident contains exactly one incorrect query; I01 also includes a healthy reader summary. Practice covers filtering (P01), DISTINCT (P02), and sorting (P03), and allows unlimited retries.", "",
              "## Run these locally", "",
-             "The disposable local preview automatically includes all three competitions, already approved and published, alongside the original presentation competition. Start or restart it from the repository root with `.\\.venv\\Scripts\\python.exe backend\\competition_tests\\browser_server.py`, then open http://127.0.0.1:3017/student/competitions using the local student login described in COMPETITION_README.md. Staff can see all 16 imported incidents under Incident Management. No browser importer is needed locally. Restarting this preview restores the original examples and resets its temporary student work; the full application and Azure databases are unaffected.", "",
+             "The disposable local preview automatically includes all four competitions, already approved and published, alongside the original presentation competition. Start or restart it from the repository root with `.\\.venv\\Scripts\\python.exe backend\\competition_tests\\browser_server.py`, then open http://127.0.0.1:3017/student/competitions using the local student login described in COMPETITION_README.md. Staff can see all 19 imported incidents under Incident Management. No browser importer is needed locally. Restarting this preview restores the original examples and resets its temporary student work; the full application and Azure databases are unaffected.", "",
              "## Add these to the deployed development site", "",
-             "The deployment workflow watches `developer`; deploying code does not insert competition data. These files work through the existing staff API and need no new application deployment.", "",
+             "The deployment workflow watches `developer`; deploying code does not insert competition data. Deploy the practice competition feature before importing this updated pack: the backend must accept config.practice and support repeatable practice sessions. The importer uses the staff API to load data; it does not deploy code.", "",
              "1. Sign in as an admin/staff at https://proud-stone-0ec93a000.2.azurestaticapps.net/ and open Competition management.",
              "2. Open `backend/scripts/import_competition_dev_pack.js`, copy its complete contents and run it in the browser developer console on that site. A small import panel appears at the top right of the webpage. Click its Choose File control and select `backend/app/data/database_rescue_dev_competitions.json`. `Promise <pending>` is normal while the script waits for your file. Closing the file picker keeps the panel open so you can retry; Cancel import closes it without making requests. The script uses your existing access token locally; do not paste your token or password into this chat.",
-             "3. The script creates/validates/approves the 16 incidents and creates all three competitions as **drafts**. It never publishes, changes existing definitions or creates student submissions. Re-running reuses identical content, including the original Easy/Medium competitions if already imported; conflicting titles stop with an error. A failed run may leave reusable drafts; fix the cause and rerun.",
-             "4. In Competition management, open each new competition. Choose the intended test class groups and participation window, save, then Publish. Empty class groups mean every student can see a published competition. If the student Competition tab is hidden, configure `COMPETITIONS_ENABLED=True` on the Azure backend and restart it.",
-             "5. Use a student in an allowed class group. Easy should have 5 missions and 50 maximum points; Medium should have 10 missions and 200 maximum points; Investigation should have 1 mission and 20 maximum points. Every student gets one final answer per mission per competition.", "",
-             "The script is restricted to the supplied development site's origin and its deployed backend, https://aidb-backend.azurewebsites.net/api/v1. It does not rely on Azure management credentials or direct database access. No commits or pushes are needed to run it.", "",
+             "3. The script creates/validates/approves the 19 incidents and creates all four competitions as **drafts**. It never publishes, changes existing definitions or creates student submissions. Re-running reuses identical content, including the original Easy/Medium competitions if already imported; conflicting titles stop with an error. A failed run may leave reusable drafts; fix the cause and rerun.",
+             "4. In Competition management, open each new competition. For the three DEV competitions, choose the intended test class groups and participation window, save, then Publish. For Practice competition, keep practice mode, all class groups, no dates and no leaderboard; publish it to show the prominent practice card. Empty class groups mean every student can see a published competition. If the student Competition tab is hidden, configure `COMPETITIONS_ENABLED=True` on the Azure backend and restart it.",
+             "5. Use a student in an allowed class group. Easy should have 5 missions and 50 maximum points; Medium should have 10 missions and 200 maximum points; Investigation should have 1 mission and 20 maximum points. Practice should have 3 Easy missions and 30 maximum points. A submitted answer is final within its session; students can start Practice again without limit. Each restart clears the current answers and points without displaying an attempt number.", "",
+             "The script is restricted to the supplied development site's origin and its deployed backend, https://aidb-backend.azurewebsites.net/api/v1. It does not rely on Azure management credentials or direct database access. Once the feature is deployed, no additional commits or pushes are needed to import this data.", "",
              "## Exact student test inputs", "",
-             "For E01-E05 and M01-M10 select **Incorrect**. Paste **Reference repair SQL** below into the SQL editor and **Complete explanation** into Short explanation. Preview and check the repair before submitting. I01 uses the investigation report workflow described below, without a Correct / Incorrect choice.", "",
-             "- Complete explanation: proposed diagnosis 4-5/5 and effect 4-5/5; SQL passes all four fixtures. Easy answer points should be 9.5-10/10, Medium 19-20/20 if both criteria fall in those bands. LLM marks can vary; these bands are calibration expectations.",
+             "For E01-E05, M01-M10 and P01-P03 select **Incorrect**. Paste **Reference repair SQL** below into the SQL editor and **Complete explanation** into Short explanation. Preview and check the repair before submitting. I01 uses the investigation report workflow described below, without a Correct / Incorrect choice.", "",
+             "- Complete explanation: proposed diagnosis 4-5/5 and effect 4-5/5; SQL passes all fixtures (three for practice, four for the other incidents). Easy answer points should be 9.5-10/10, Medium 19-20/20 if both criteria fall in those bands. LLM marks can vary; these bands are calibration expectations.",
              "- Correct repair + exact explanation `im not too sure`: expected explanation 0/10; Easy 7.5/10 or Medium 15/20. SQL correctness must not earn explanation marks.",
              "- Original faulty SQL + exact explanation `im not too sure`: SQL must fail at least the visible fixture; expected explanation 0/10 and answer points 0.",
              "- Correct repair + blank explanation: submission must be rejected and the mission must remain editable.",
@@ -362,9 +387,9 @@ def guide(pack):
              "- After an accepted submission: return to that competition's Dashboard; show the points and grade; remove the mission edit/review link. Opening its old URL returns to Dashboard. API draft edits/new submissions must return 409. Other unsubmitted missions remain editable.",
              "- After all required answers, including incorrect ones: participation is Complete and optional feedback appears. No additional completion points are awarded. Only the Medium competition can earn the topic badge: Easy has no Medium/Hard incident, and Investigation has only one mission whereas the badge requires two restorations.",
              "- Grading failure: retain the final answer and any 75% SQL points; explanation is pending, not a fabricated zero. Retry explanation grading from Dashboard without creating another submission.", "",
-             "Because submissions are final, use another test student or create a separate competition with the same approved incidents to test another answer variant. Do not try to overwrite the first submission.", "",
+             "For Practice, use Practise again to start a fresh session and test another answer variant; earlier submissions remain available to staff. For the three DEV competitions, use another test student or create a separate competition with the same approved incidents to test another answer variant. Do not try to overwrite the first submission.", "",
              "## Exact incident authoring fields and datasets", "",
-             "The importer fills these automatically. For manual entry choose Create Incident > Create from scratch. In Overview use topic `joins` and the stated difficulty. For E01-E05 and M01-M10 use Student response format `Single-query verdict`; in SQL & fault keep one query, name it `Application report`, and select it as faulty. For I01 use `Investigation report`, retain two queries named `Reader directory` and `Reader summary`, and designate only Reader directory as faulty. Component IDs such as `report`, `directory` and `summary` are internal JSON identifiers; retain the IDs assigned by the manual form. Fill the complaint, required behaviour, schema, initial SQL, reference SQL and private cause below. In Result comparison settings enable `Require rows in the expected order` and use numeric tolerance `0`. In Datasets add the four datasets with exact expected outputs for every component, marking only `visible` as visible. Use the listed fault type, validate, approve, then select the approved versions when creating each competition. JSON null below means a database NULL cell.", ""]
+             "The importer fills these automatically. For manual entry choose Create Incident > Create from scratch. In Overview use topic `joins` for E/M/I incidents and `sql-basics` for P01-P03, with the stated difficulty. For E01-E05 and M01-M10 use Student response format `Single-query verdict`; in SQL & fault keep one query, name it `Application report`, and select it as faulty. For P01-P03 use `Single-query verdict` with one faulty query named `Application query`. For I01 use `Investigation report`, retain two queries named `Reader directory` and `Reader summary`, and designate only Reader directory as faulty. Component IDs such as `report`, `directory` and `summary` are internal JSON identifiers; retain the IDs assigned by the manual form. Fill the complaint, required behaviour, schema, initial SQL, reference SQL and private cause below. In Result comparison settings enable `Require rows in the expected order` for E/M/I incidents and P03, leave it disabled for P01/P02, and use numeric tolerance `0`. In Datasets add the listed datasets (three for practice, four for the others) with exact expected outputs for every component, marking only `visible` as visible. Use the listed fault type, validate, approve, then select the approved versions when creating each competition. JSON null below means a database NULL cell.", ""]
     for entry in pack["incidents"]:
         d = entry["document"]
         culprit = next(c for c in d["components"] if c["id"] == d["culprit_component"])

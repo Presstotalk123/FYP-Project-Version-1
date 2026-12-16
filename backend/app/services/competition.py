@@ -25,6 +25,7 @@ from app.models.user import User, UserRole
 from app.models.competition import (
     Competition, CompetitionDraft, CompetitionEvent, CompetitionExecutionLease,
     CompetitionIncidentVersion, CompetitionParticipation, CompetitionReward,
+    CompetitionPracticeAttempt,
     CompetitionRun, CompetitionSubmission, CompetitionReview,
     CompetitionSurvey,
 )
@@ -55,6 +56,8 @@ def require_enabled():
 
 
 def within_window(competition):
+    if competition.config.get("practice"):
+        return True
     instant = now()
     return (not competition.opens_at or utc(competition.opens_at) <= instant) and (not competition.closes_at or instant < utc(competition.closes_at))
 
@@ -64,7 +67,7 @@ def get_competition(db, competition_id, user, *, mutate=False):
     if not comp or comp.is_deleted or not comp.published:
         fail("Competition not found.", 404)
     groups = comp.config.get("class_groups", [])
-    if user.role == UserRole.STUDENT and groups and (user.class_group or "").strip() not in groups:
+    if not comp.config.get("practice") and user.role == UserRole.STUDENT and groups and (user.class_group or "").strip() not in groups:
         fail("This competition is not assigned to your class.", 403)
     if mutate and not within_window(comp):
         fail("This competition is outside its participation window.", 403)
@@ -81,16 +84,26 @@ def join(db, competition_id, user):
         fail("Use the instructor incident preview to rehearse; staff do not enter participant rankings.", 403)
     part = db.query(CompetitionParticipation).filter_by(competition_id=comp.id, user_id=user.id).first()
     if part:
+        if comp.config.get("practice"):
+            start_practice_attempt(db, part, comp, "initial", initial=True)
         return part
     part = CompetitionParticipation(competition_id=comp.id, user_id=user.id, cohort=(user.class_group or "").strip(), phase="gameplay", created_at=now())
     db.add(part)
     try:
         db.flush()
         event(db, part.id, "joined", payload={"competition_hash": comp.content_hash})
+        if comp.config.get("practice"):
+            attempt = CompetitionPracticeAttempt(participation_id=part.id, request_key="initial",
+                config=competition_config(comp), content_hash=comp.content_hash)
+            db.add(attempt)
+            db.flush()
+            event(db, part.id, "practice_attempt_started", payload={"attempt_id": attempt.id, "competition_hash": comp.content_hash})
         db.commit()
     except IntegrityError:
         db.rollback()
         part = db.query(CompetitionParticipation).filter_by(competition_id=competition_id, user_id=user.id).one()
+    if comp.config.get("practice"):
+        start_practice_attempt(db, part, comp, "initial", initial=True)
     return part
 
 
@@ -102,21 +115,77 @@ def participation(db, participation_id, user, *, mutate=False):
     return part, comp
 
 
-def item_versions(part, comp):
-    return {f"gameplay:{i}": v for i, v in enumerate(comp.config["missions"])}
+def current_practice_attempt(db, part):
+    return db.query(CompetitionPracticeAttempt).filter_by(participation_id=part.id).order_by(CompetitionPracticeAttempt.id.desc()).first()
+
+
+def start_practice_attempt(db, part, comp, request_key, *, initial=False):
+    if not comp.config.get("practice"):
+        fail("Only practice competitions allow new attempts.", 403)
+    if initial and (current := current_practice_attempt(db, part)):
+        return current
+    user_id, part_id = part.user_id, part.id
+    token = acquire(db, user_id)
+    try:
+        # Recheck availability after the lease, including staff unpublishing.
+        db.refresh(comp)
+        if comp.is_deleted or not comp.published:
+            fail("Competition not found.", 404)
+        current = current_practice_attempt(db, part)
+        if initial and current:
+            return current
+        retained = db.query(CompetitionPracticeAttempt).filter_by(participation_id=part_id, request_key=request_key).first()
+        if retained:
+            return retained
+        attempt = CompetitionPracticeAttempt(participation_id=part_id,
+            request_key=request_key, config=competition_config(comp), content_hash=comp.content_hash)
+        db.add(attempt)
+        part.phase, part.phase_active = "gameplay", 0
+        db.flush()
+        event(db, part_id, "practice_attempt_started", payload={"attempt_id": attempt.id, "competition_hash": comp.content_hash})
+        db.commit()
+        return attempt
+    finally:
+        release(db, user_id, token)
+
+
+def practice_attempt_for_key(db, part, key):
+    pieces = key.split(":")
+    if len(pieces) != 3 or pieces[0] != "practice" or not pieces[1].isdigit():
+        fail("Practice attempt not found.", 404)
+    attempt = db.get(CompetitionPracticeAttempt, int(pieces[1]))
+    if not attempt or attempt.participation_id != part.id:
+        fail("Practice attempt not found.", 404)
+    return attempt
+
+
+def attempt_config(db, part, comp, key=None):
+    if comp.config.get("practice"):
+        attempt = practice_attempt_for_key(db, part, key) if key else current_practice_attempt(db, part)
+        if not attempt:
+            fail("Join practice to start an attempt.", 409)
+        return attempt.config
+    return competition_config(comp)
+
+
+def item_versions(db, part, comp):
+    attempt = current_practice_attempt(db, part) if comp.config.get("practice") else None
+    config = attempt.config if attempt else comp.config
+    prefix = f"practice:{attempt.id}" if attempt else "gameplay"
+    return {f"{prefix}:{i}": v for i, v in enumerate(config["missions"])}
 
 
 def competition_config(comp):
     """Expose current settings while preserving frozen legacy JSON in storage."""
     config = comp.config
-    return {"missions": config["missions"], "class_groups": config.get("class_groups", []),
+    return {"practice": config.get("practice", False), "missions": config["missions"], "class_groups": config.get("class_groups", []),
             "leaderboard": config.get("leaderboard", True), "time_tiebreak": config.get("time_tiebreak", True),
             "points": config.get("points", config.get("restoration_xp", {"easy": 10, "medium": 20, "hard": 30}))}
 
 
 def item(db, participation_id, key, user, *, mutate=False):
     part, comp = participation(db, participation_id, user, mutate=mutate)
-    ids = item_versions(part, comp)
+    ids = item_versions(db, part, comp)
     if key not in ids:
         fail("Incident not found in this competition.", 404)
     version = db.get(CompetitionIncidentVersion, ids[key])
@@ -188,7 +257,7 @@ def finish_phase(db, part_id, phase, user):
     part, comp = participation(db, part_id, user, mutate=True)
     if phase != "gameplay":
         fail("Unknown competition stage.", 404)
-    keys = list(item_versions(part, comp))
+    keys = list(item_versions(db, part, comp))
     submitted = {d.item_key for d in db.query(CompetitionDraft).filter_by(participation_id=part_id, submitted=1)}
     if not set(keys).issubset(submitted):
         fail("Attempt and submit every required incident report first. Correct answers are not required.")
@@ -266,9 +335,9 @@ def _award(db, part_id, key, kind, xp, submission_id):
 def submit_report(db, part_id, key, user, request):
     # Ownership is checked before idempotency lookups, including after closing.
     part, comp = participation(db, part_id, user)
-    if key not in item_versions(part, comp):
-        fail("Incident not found in this competition.", 404)
     existing = db.query(CompetitionSubmission).filter_by(participation_id=part_id, request_key=request.request_key).first()
+    if key not in item_versions(db, part, comp) and not (comp.config.get("practice") and existing):
+        fail("Incident not found in this competition.", 404)
     if existing and (existing.item_key != key or existing.draft_revision != request.revision):
         fail("This submission key belongs to a different report.", 409)
     if existing and existing.status == "graded":
@@ -280,7 +349,7 @@ def submit_report(db, part_id, key, user, request):
             fail("The stored incident version is unavailable.", 503)
     else:
         _part, _comp, version = item(db, part_id, key, user, mutate=True)
-    document, version_id, config, user_id = version.document, version.id, competition_config(comp), user.id
+    document, version_id, config, user_id = version.document, version.id, attempt_config(db, part, comp, key), user.id
     draft = get_draft(db, part_id, key)
     payload = dict(existing.payload if existing else draft.payload)
     if not existing and draft.revision != request.revision:
@@ -309,6 +378,7 @@ def submit_report(db, part_id, key, user, request):
         if existing and existing.status == "graded":
             return submission_response(existing, comp)
         if not existing:
+            item(db, part_id, key, user, mutate=True)
             # Freeze only the saved revision that was validated above. This also
             # prevents a late autosave or another submission from changing it.
             locked = db.execute(update(CompetitionDraft).execution_options(synchronize_session=False).where(
@@ -326,7 +396,7 @@ def submit_report(db, part_id, key, user, request):
         draft.submitted = 1  # Presence/attempt requirements already passed; grading is independent.
         submission_id = existing.id
         submitted_keys = {d.item_key for d in db.query(CompetitionDraft).filter_by(participation_id=part_id, submitted=1)}
-        if set(item_versions(part, comp)).issubset(submitted_keys):
+        if set(item_versions(db, part, comp)).issubset(submitted_keys):
             part.phase, part.phase_active = "complete", 0
         event(db, part_id, "report_accepted", item_key=key, payload={"submission_id": submission_id, "incident_version_id": version_id})
         db.commit()  # Immutable report survives worker failure; release pool slot.
@@ -382,7 +452,7 @@ def public_incident(db, part_id, key, user):
     db.commit()
     public = {k: document[k] for k in ("title", "topic", "difficulty", "complaint", "business_rules", "schema_sql")}
     public["report_style"] = document.get("report_style", "investigation")
-    public["points"] = competition_config(comp)["points"][document["difficulty"]]
+    public["points"] = attempt_config(db, part, comp)["points"][document["difficulty"]]
     public["components"] = [{k: c[k] for k in ("id", "label", "purpose", "query")} for c in document["components"]]
     public["features"] = [{"component_id": c["id"], "label": c["label"], "output": execute(document["schema_sql"], scenario["seed_sql"], c["query"], preview=True)} for c in document["components"]]
     public["database"] = public_database(document["schema_sql"], scenario["seed_sql"])
@@ -404,18 +474,19 @@ def summary(db, part, comp):
     latest = {}
     for submission in db.query(CompetitionSubmission).filter_by(participation_id=part.id).order_by(CompetitionSubmission.id):
         latest[submission.item_key] = submission
-    for key, version_id in item_versions(part, comp).items():
+    for key, version_id in item_versions(db, part, comp).items():
         version = db.get(CompetitionIncidentVersion, version_id)
         draft = drafts.get(key)
         entry = {"key": key, "title": version.document["title"], "difficulty": version.document["difficulty"],
                  "submitted": bool(draft and draft.submitted)}
         entry["restored"] = bool(draft and draft.restored)
-        entry["points"] = competition_config(comp)["points"][version.document["difficulty"]]
+        entry["points"] = attempt_config(db, part, comp)["points"][version.document["difficulty"]]
         entry["answer_score"] = scores[key]
         submission = latest.get(key)
         entry["explanation_grade"] = public_grade(submission.explanation_grade) if submission else None
         items.append(entry)
     restorations = db.query(CompetitionReward).filter_by(participation_id=part.id, kind="restoration").all()
+    restorations = [r for r in restorations if r.item_key in scores]
     difficult = any(i["difficulty"] in {"medium", "hard"} and i["key"] in {r.item_key for r in restorations} for i in items)
     badges = [f"{comp.topic.title()} Rescuer"] if len(restorations) >= 2 and difficult else []
     complete = all(i["submitted"] for i in items)
@@ -425,13 +496,13 @@ def summary(db, part, comp):
 
 
 def metadata(comp):
-    return {"id": comp.id, "title": comp.title, "description": comp.description, "topic": comp.topic,
+    return {"id": comp.id, "title": comp.title, "description": comp.description, "topic": comp.topic, "practice": bool(comp.config.get("practice")),
             "opens_at": utc(comp.opens_at), "closes_at": utc(comp.closes_at), "open": within_window(comp),
             "mission_count": len(comp.config["missions"]), "time_tiebreak": competition_config(comp)["time_tiebreak"]}
 
 
 def leaderboard(db, comp, user):
-    if not comp.config.get("leaderboard", True):
+    if comp.config.get("practice") or not comp.config.get("leaderboard", True):
         return {"rows": [], "updated_at": now(), "enabled": False}
     rows = []
     parts = db.query(CompetitionParticipation).filter_by(competition_id=comp.id).all()
@@ -497,9 +568,9 @@ def answer_scores(db, part, comp):
     are not used for weighted points, so existing records need no lossy migration.
     Reading old submissions immediately applies the same 75/25 rule.
     """
-    versions = item_versions(part, comp)
+    versions = item_versions(db, part, comp)
     documents = {v.id: v.document for v in db.query(CompetitionIncidentVersion).filter(CompetitionIncidentVersion.id.in_(versions.values()))}
-    maxima = {key: competition_config(comp)["points"][documents[vid]["difficulty"]] for key, vid in versions.items()}
+    maxima = {key: attempt_config(db, part, comp)["points"][documents[vid]["difficulty"]] for key, vid in versions.items()}
     scores = {key: submission_points(None, None, maximum) for key, maximum in maxima.items()}
     reviews = {}
     for review in db.query(CompetitionReview).join(CompetitionSubmission, CompetitionSubmission.id == CompetitionReview.submission_id).filter(
@@ -518,6 +589,11 @@ def answer_score_for_submission(db, submission_id):
     submission = db.get(CompetitionSubmission, submission_id)
     part = db.get(CompetitionParticipation, submission.participation_id)
     comp = db.get(Competition, part.competition_id)
+    if comp.config.get("practice"):
+        attempt = practice_attempt_for_key(db, part, submission.item_key)
+        version = db.get(CompetitionIncidentVersion, submission.incident_version_id)
+        review = db.query(CompetitionReview).filter_by(submission_id=submission.id).order_by(CompetitionReview.id.desc()).first()
+        return submission_points(submission, review, attempt.config["points"][version.document["difficulty"]])
     return answer_scores(db, part, comp)[submission.item_key]
 
 
@@ -542,7 +618,7 @@ def export_rows(db, comp, mode):
             submissions = db.query(CompetitionSubmission).filter_by(participation_id=part.id).order_by(CompetitionSubmission.id).all()
             if mode == "outcomes":
                 latest = {s.item_key: s for s in submissions}
-                for key, version_id in item_versions(part, comp).items():
+                for key, version_id in item_versions(db, part, comp).items():
                     submission = latest.get(key)
                     review = db.query(CompetitionReview).filter_by(submission_id=submission.id).order_by(CompetitionReview.id.desc()).first() if submission else None
                     rows.append({**identity(part), "item": key, "incident_version": version_id,
@@ -551,14 +627,14 @@ def export_rows(db, comp, mode):
                                  "help_level": submission.help_level if submission else None})
             else:
                 for s in submissions:
-                    if s.item_key not in item_versions(part, comp):
+                    if not comp.config.get("practice") and s.item_key not in item_versions(db, part, comp):
                         continue
                     review = db.query(CompetitionReview).filter_by(submission_id=s.id).order_by(CompetitionReview.id.desc()).first()
                     rows.append({**identity(part), "submission_id": s.id, "item": s.item_key, "incident_version": s.incident_version_id,
                                  "status": s.status, "created_at": s.created_at, "help_level": s.help_level,
                                  "payload": json.dumps(s.payload), "outcome": json.dumps(s.result),
                                  "explanation_grade": json.dumps(s.explanation_grade), **explanation_marks(s, review),
-                                 "answer_points": submission_points(s, review, scores[s.item_key]["max_score"])["total_score"]})
+                                 "answer_points": answer_score_for_submission(db, s.id)["total_score"] if comp.config.get("practice") else submission_points(s, review, scores[s.item_key]["max_score"])["total_score"]})
         elif mode == "events":
             for e in db.query(CompetitionEvent).filter_by(participation_id=part.id).order_by(CompetitionEvent.id):
                 rows.append({**identity(part), "event": e.event_type, "item": e.item_key, "created_at": e.created_at, "payload": json.dumps(e.payload)})

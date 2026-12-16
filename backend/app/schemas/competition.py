@@ -74,6 +74,7 @@ class IncidentWrite(StrictModel):
 
 
 class CompetitionConfig(StrictModel):
+    practice: bool = False
     missions: list[int] = Field(min_length=1, max_length=30)
     class_groups: list[str] = Field(default_factory=list, max_length=100)
     leaderboard: bool = True
@@ -82,6 +83,8 @@ class CompetitionConfig(StrictModel):
 
     @model_validator(mode="after")
     def rules(self):
+        if self.practice and (len(self.missions) != 3 or self.class_groups or self.leaderboard or self.time_tiebreak):
+            raise ValueError("Practice needs exactly three Easy incidents, all classes, and no leaderboard or time ranking")
         if len(self.missions) != len(set(self.missions)):
             raise ValueError("An incident version cannot occur twice in a competition")
         if set(self.points) != {"easy", "medium", "hard"} or any(not isinstance(x, int) or x < 0 or x > 1000 for x in self.points.values()):
@@ -99,6 +102,8 @@ class CompetitionWrite(StrictModel):
 
     @model_validator(mode="after")
     def dates(self):
+        if self.config.practice and (self.opens_at or self.closes_at):
+            raise ValueError("Practice is always available and cannot have a participation window")
         for value in (self.opens_at, self.closes_at):
             if value and (value.tzinfo is None or value.utcoffset() is None):
                 raise ValueError("Dates must include a time zone")
@@ -131,6 +136,10 @@ class RunRequest(StrictModel):
 class SubmitRequest(StrictModel):
     request_key: str = Field(min_length=8, max_length=80, pattern=r"^[a-zA-Z0-9_-]+$")
     revision: int = Field(ge=0)
+
+
+class PracticeRestartRequest(StrictModel):
+    request_key: str = Field(min_length=8, max_length=80, pattern=r"^[a-zA-Z0-9_-]+$")
 
 
 class ReviewRequest(StrictModel):

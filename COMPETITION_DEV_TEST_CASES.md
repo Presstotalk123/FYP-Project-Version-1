@@ -2,29 +2,29 @@
 
 Private instructor material: this file contains repairs, hidden datasets and answer keys. Do not put it in frontend/public or show it to students.
 
-The pack creates **DEV - Database Rescue - Easy** (5 verdict incidents, 50 maximum points), **DEV - Database Rescue - Medium** (10 verdict incidents, 200 maximum points), and **DEV - Database Rescue - Investigation** (1 medium investigation incident with two queries, 20 maximum points). All use the joins topic. Each incident contains exactly one incorrect query; I01 also includes a healthy reader summary.
+The pack creates **DEV - Database Rescue - Easy** (5 verdict incidents, 50 maximum points), **DEV - Database Rescue - Medium** (10 verdict incidents, 200 maximum points), **DEV - Database Rescue - Investigation** (1 medium investigation incident with two queries, 20 maximum points), and **Practice competition** (3 easy verdict incidents, 30 maximum points). The three DEV competitions use the joins topic; Practice uses sql-basics. Each incident contains exactly one incorrect query; I01 also includes a healthy reader summary. Practice covers filtering (P01), DISTINCT (P02), and sorting (P03), and allows unlimited retries.
 
 ## Run these locally
 
-The disposable local preview automatically includes all three competitions, already approved and published, alongside the original presentation competition. Start or restart it from the repository root with `.\.venv\Scripts\python.exe backend\competition_tests\browser_server.py`, then open http://127.0.0.1:3017/student/competitions using the local student login described in COMPETITION_README.md. Staff can see all 16 imported incidents under Incident Management. No browser importer is needed locally. Restarting this preview restores the original examples and resets its temporary student work; the full application and Azure databases are unaffected.
+The disposable local preview automatically includes all four competitions, already approved and published, alongside the original presentation competition. Start or restart it from the repository root with `.\.venv\Scripts\python.exe backend\competition_tests\browser_server.py`, then open http://127.0.0.1:3017/student/competitions using the local student login described in COMPETITION_README.md. Staff can see all 19 imported incidents under Incident Management. No browser importer is needed locally. Restarting this preview restores the original examples and resets its temporary student work; the full application and Azure databases are unaffected.
 
 ## Add these to the deployed development site
 
-The deployment workflow watches `developer`; deploying code does not insert competition data. These files work through the existing staff API and need no new application deployment.
+The deployment workflow watches `developer`; deploying code does not insert competition data. Deploy the practice competition feature before importing this updated pack: the backend must accept config.practice and support repeatable practice sessions. The importer uses the staff API to load data; it does not deploy code.
 
 1. Sign in as an admin/staff at https://proud-stone-0ec93a000.2.azurestaticapps.net/ and open Competition management.
 2. Open `backend/scripts/import_competition_dev_pack.js`, copy its complete contents and run it in the browser developer console on that site. A small import panel appears at the top right of the webpage. Click its Choose File control and select `backend/app/data/database_rescue_dev_competitions.json`. `Promise <pending>` is normal while the script waits for your file. Closing the file picker keeps the panel open so you can retry; Cancel import closes it without making requests. The script uses your existing access token locally; do not paste your token or password into this chat.
-3. The script creates/validates/approves the 16 incidents and creates all three competitions as **drafts**. It never publishes, changes existing definitions or creates student submissions. Re-running reuses identical content, including the original Easy/Medium competitions if already imported; conflicting titles stop with an error. A failed run may leave reusable drafts; fix the cause and rerun.
-4. In Competition management, open each new competition. Choose the intended test class groups and participation window, save, then Publish. Empty class groups mean every student can see a published competition. If the student Competition tab is hidden, configure `COMPETITIONS_ENABLED=True` on the Azure backend and restart it.
-5. Use a student in an allowed class group. Easy should have 5 missions and 50 maximum points; Medium should have 10 missions and 200 maximum points; Investigation should have 1 mission and 20 maximum points. Every student gets one final answer per mission per competition.
+3. The script creates/validates/approves the 19 incidents and creates all four competitions as **drafts**. It never publishes, changes existing definitions or creates student submissions. Re-running reuses identical content, including the original Easy/Medium competitions if already imported; conflicting titles stop with an error. A failed run may leave reusable drafts; fix the cause and rerun.
+4. In Competition management, open each new competition. For the three DEV competitions, choose the intended test class groups and participation window, save, then Publish. For Practice competition, keep practice mode, all class groups, no dates and no leaderboard; publish it to show the prominent practice card. Empty class groups mean every student can see a published competition. If the student Competition tab is hidden, configure `COMPETITIONS_ENABLED=True` on the Azure backend and restart it.
+5. Use a student in an allowed class group. Easy should have 5 missions and 50 maximum points; Medium should have 10 missions and 200 maximum points; Investigation should have 1 mission and 20 maximum points. Practice should have 3 Easy missions and 30 maximum points. A submitted answer is final within its session; students can start Practice again without limit. Each restart clears the current answers and points without displaying an attempt number.
 
-The script is restricted to the supplied development site's origin and its deployed backend, https://aidb-backend.azurewebsites.net/api/v1. It does not rely on Azure management credentials or direct database access. No commits or pushes are needed to run it.
+The script is restricted to the supplied development site's origin and its deployed backend, https://aidb-backend.azurewebsites.net/api/v1. It does not rely on Azure management credentials or direct database access. Once the feature is deployed, no additional commits or pushes are needed to import this data.
 
 ## Exact student test inputs
 
-For E01-E05 and M01-M10 select **Incorrect**. Paste **Reference repair SQL** below into the SQL editor and **Complete explanation** into Short explanation. Preview and check the repair before submitting. I01 uses the investigation report workflow described below, without a Correct / Incorrect choice.
+For E01-E05, M01-M10 and P01-P03 select **Incorrect**. Paste **Reference repair SQL** below into the SQL editor and **Complete explanation** into Short explanation. Preview and check the repair before submitting. I01 uses the investigation report workflow described below, without a Correct / Incorrect choice.
 
-- Complete explanation: proposed diagnosis 4-5/5 and effect 4-5/5; SQL passes all four fixtures. Easy answer points should be 9.5-10/10, Medium 19-20/20 if both criteria fall in those bands. LLM marks can vary; these bands are calibration expectations.
+- Complete explanation: proposed diagnosis 4-5/5 and effect 4-5/5; SQL passes all fixtures (three for practice, four for the other incidents). Easy answer points should be 9.5-10/10, Medium 19-20/20 if both criteria fall in those bands. LLM marks can vary; these bands are calibration expectations.
 - Correct repair + exact explanation `im not too sure`: expected explanation 0/10; Easy 7.5/10 or Medium 15/20. SQL correctness must not earn explanation marks.
 - Original faulty SQL + exact explanation `im not too sure`: SQL must fail at least the visible fixture; expected explanation 0/10 and answer points 0.
 - Correct repair + blank explanation: submission must be rejected and the mission must remain editable.
@@ -33,11 +33,11 @@ For E01-E05 and M01-M10 select **Incorrect**. Paste **Reference repair SQL** bel
 - After all required answers, including incorrect ones: participation is Complete and optional feedback appears. No additional completion points are awarded. Only the Medium competition can earn the topic badge: Easy has no Medium/Hard incident, and Investigation has only one mission whereas the badge requires two restorations.
 - Grading failure: retain the final answer and any 75% SQL points; explanation is pending, not a fabricated zero. Retry explanation grading from Dashboard without creating another submission.
 
-Because submissions are final, use another test student or create a separate competition with the same approved incidents to test another answer variant. Do not try to overwrite the first submission.
+For Practice, use Practise again to start a fresh session and test another answer variant; earlier submissions remain available to staff. For the three DEV competitions, use another test student or create a separate competition with the same approved incidents to test another answer variant. Do not try to overwrite the first submission.
 
 ## Exact incident authoring fields and datasets
 
-The importer fills these automatically. For manual entry choose Create Incident > Create from scratch. In Overview use topic `joins` and the stated difficulty. For E01-E05 and M01-M10 use Student response format `Single-query verdict`; in SQL & fault keep one query, name it `Application report`, and select it as faulty. For I01 use `Investigation report`, retain two queries named `Reader directory` and `Reader summary`, and designate only Reader directory as faulty. Component IDs such as `report`, `directory` and `summary` are internal JSON identifiers; retain the IDs assigned by the manual form. Fill the complaint, required behaviour, schema, initial SQL, reference SQL and private cause below. In Result comparison settings enable `Require rows in the expected order` and use numeric tolerance `0`. In Datasets add the four datasets with exact expected outputs for every component, marking only `visible` as visible. Use the listed fault type, validate, approve, then select the approved versions when creating each competition. JSON null below means a database NULL cell.
+The importer fills these automatically. For manual entry choose Create Incident > Create from scratch. In Overview use topic `joins` for E/M/I incidents and `sql-basics` for P01-P03, with the stated difficulty. For E01-E05 and M01-M10 use Student response format `Single-query verdict`; in SQL & fault keep one query, name it `Application report`, and select it as faulty. For P01-P03 use `Single-query verdict` with one faulty query named `Application query`. For I01 use `Investigation report`, retain two queries named `Reader directory` and `Reader summary`, and designate only Reader directory as faulty. Component IDs such as `report`, `directory` and `summary` are internal JSON identifiers; retain the IDs assigned by the manual form. Fill the complaint, required behaviour, schema, initial SQL, reference SQL and private cause below. In Result comparison settings enable `Require rows in the expected order` for E/M/I incidents and P03, leave it disabled for P01/P02, and use numeric tolerance `0`. In Datasets add the listed datasets (three for practice, four for the others) with exact expected outputs for every component, marking only `visible` as visible. Use the listed fault type, validate, approve, then select the approved versions when creating each competition. JSON null below means a database NULL cell.
 
 ## E01 - Student departments are mismatched (easy)
 
@@ -2359,6 +2359,325 @@ Dataset `empty` (hidden):
       ]
     ]
   }
+}
+```
+
+## The wrong pass list (easy)
+
+Fault type: `manual:v1`. Report style: `verdict`. Faulty component ID: `report`.
+
+**Application complaint**
+
+The pass list is showing students who scored below 50, while students who passed are missing.
+
+**Required application behaviour / component purpose**
+
+Show the name and score of every student with a score of at least 50. Include a score of exactly 50. Row order does not matter.
+
+**Schema SQL**
+
+```sql
+CREATE TABLE PracticeScores (id INTEGER PRIMARY KEY, name TEXT, score INTEGER);
+```
+
+**Initial faulty SQL**
+
+```sql
+SELECT name, score FROM PracticeScores WHERE score < 50
+```
+
+**Reference repair SQL**
+
+```sql
+SELECT name, score FROM PracticeScores WHERE score >= 50
+```
+
+**Private fault cause / Complete explanation**
+
+The WHERE condition selects scores below 50. Using >= 50 includes passing students and the boundary score of exactly 50.
+
+**Checkpoint hints**
+
+1. Compare the scores in the table with the pass rule.
+2. Which comparison includes both 50 and scores above 50?
+
+**Datasets and exact expected outputs**
+
+Dataset `visible` (visible):
+
+```sql
+INSERT INTO PracticeScores VALUES (1,'Aisha',80),(2,'Ben',40),(3,'Chen',50);
+```
+
+```json
+{
+  "columns": [
+    "name",
+    "score"
+  ],
+  "rows": [
+    [
+      "Aisha",
+      80
+    ],
+    [
+      "Chen",
+      50
+    ]
+  ]
+}
+```
+
+Dataset `boundary` (hidden):
+
+```sql
+INSERT INTO PracticeScores VALUES (4,'Devi',49),(5,'Eli',50),(6,'Farah',51);
+```
+
+```json
+{
+  "columns": [
+    "name",
+    "score"
+  ],
+  "rows": [
+    [
+      "Eli",
+      50
+    ],
+    [
+      "Farah",
+      51
+    ]
+  ]
+}
+```
+
+Dataset `empty` (hidden):
+
+```sql
+-- Empty dataset: leave the records SQL field blank.
+```
+
+```json
+{
+  "columns": [
+    "name",
+    "score"
+  ],
+  "rows": []
+}
+```
+
+## Repeated workshop names (easy)
+
+Fault type: `manual:v1`. Report style: `verdict`. Faulty component ID: `report`.
+
+**Application complaint**
+
+The workshop picker repeats SQL Basics because several students registered for the same workshop.
+
+**Required application behaviour / component purpose**
+
+Show each workshop name exactly once, even when multiple students have registered for it. Row order does not matter.
+
+**Schema SQL**
+
+```sql
+CREATE TABLE PracticeRegistrations (id INTEGER PRIMARY KEY, student TEXT, workshop TEXT NOT NULL);
+```
+
+**Initial faulty SQL**
+
+```sql
+SELECT workshop FROM PracticeRegistrations
+```
+
+**Reference repair SQL**
+
+```sql
+SELECT DISTINCT workshop FROM PracticeRegistrations
+```
+
+**Private fault cause / Complete explanation**
+
+SELECT returns one workshop value per registration, causing duplicates. DISTINCT returns each workshop name only once.
+
+**Checkpoint hints**
+
+1. Look for repeated workshop values in different registration rows.
+2. Which SELECT keyword removes duplicate output rows?
+
+**Datasets and exact expected outputs**
+
+Dataset `visible` (visible):
+
+```sql
+INSERT INTO PracticeRegistrations VALUES (1,'Aisha','SQL Basics'),(2,'Ben','SQL Basics'),(3,'Chen','Data Design');
+```
+
+```json
+{
+  "columns": [
+    "workshop"
+  ],
+  "rows": [
+    [
+      "SQL Basics"
+    ],
+    [
+      "Data Design"
+    ]
+  ]
+}
+```
+
+Dataset `boundary` (hidden):
+
+```sql
+INSERT INTO PracticeRegistrations VALUES (4,'Devi','Joins'),(5,'Eli','Joins'),(6,'Farah','Joins');
+```
+
+```json
+{
+  "columns": [
+    "workshop"
+  ],
+  "rows": [
+    [
+      "Joins"
+    ]
+  ]
+}
+```
+
+Dataset `empty` (hidden):
+
+```sql
+-- Empty dataset: leave the records SQL field blank.
+```
+
+```json
+{
+  "columns": [
+    "workshop"
+  ],
+  "rows": []
+}
+```
+
+## The backwards price list (easy)
+
+Fault type: `manual:v1`. Report style: `verdict`. Faulty component ID: `report`.
+
+**Application complaint**
+
+The shop promises cheapest first, but its catalogue currently displays the most expensive item first.
+
+**Required application behaviour / component purpose**
+
+Show each product name and price in ascending price order, cheapest first. For equal prices, sort product names alphabetically in ascending order.
+
+**Schema SQL**
+
+```sql
+CREATE TABLE PracticeProducts (id INTEGER PRIMARY KEY, name TEXT NOT NULL, price INTEGER NOT NULL);
+```
+
+**Initial faulty SQL**
+
+```sql
+SELECT name, price FROM PracticeProducts ORDER BY price DESC, name ASC
+```
+
+**Reference repair SQL**
+
+```sql
+SELECT name, price FROM PracticeProducts ORDER BY price ASC, name ASC
+```
+
+**Private fault cause / Complete explanation**
+
+ORDER BY price DESC puts the highest price first. ASC puts the cheapest first, while name ASC preserves the required order for price ties.
+
+**Checkpoint hints**
+
+1. Compare the first price in the output with the cheapest price in the table.
+2. ASC sorts upwards; DESC sorts downwards. Keep the name tie rule too.
+
+**Datasets and exact expected outputs**
+
+Dataset `visible` (visible):
+
+```sql
+INSERT INTO PracticeProducts VALUES (1,'Notebook',5),(2,'Pen',2),(3,'Bag',20);
+```
+
+```json
+{
+  "columns": [
+    "name",
+    "price"
+  ],
+  "rows": [
+    [
+      "Pen",
+      2
+    ],
+    [
+      "Notebook",
+      5
+    ],
+    [
+      "Bag",
+      20
+    ]
+  ]
+}
+```
+
+Dataset `boundary` (hidden):
+
+```sql
+INSERT INTO PracticeProducts VALUES (4,'Pencil',1),(5,'Eraser',1),(6,'Ruler',3);
+```
+
+```json
+{
+  "columns": [
+    "name",
+    "price"
+  ],
+  "rows": [
+    [
+      "Eraser",
+      1
+    ],
+    [
+      "Pencil",
+      1
+    ],
+    [
+      "Ruler",
+      3
+    ]
+  ]
+}
+```
+
+Dataset `empty` (hidden):
+
+```sql
+-- Empty dataset: leave the records SQL field blank.
+```
+
+```json
+{
+  "columns": [
+    "name",
+    "price"
+  ],
+  "rows": []
 }
 ```
 

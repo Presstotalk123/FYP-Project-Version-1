@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useState } from 'react';
+import { Suspense, useRef, useState } from 'react';
 import { Tabs } from '@mantine/core';
 import { IconArrowRight, IconChartBar, IconCircleCheck, IconLayoutDashboard, IconRefresh, IconTarget, IconTrophy } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
@@ -34,6 +34,7 @@ function CompetitionOverviewContent() {
   const { user } = useAuth();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const restartKey = useRef<string | null>(null);
   const [retryingGrade, setRetryingGrade] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const tab = searchParams.get('tab') === 'missions' ? 'missions' : 'dashboard';
@@ -81,6 +82,17 @@ function CompetitionOverviewContent() {
     } catch (err) { setError(getApiErrorMessage(err)); }
     finally { setRetryingGrade(null); }
   }
+  async function restartPractice() {
+    setBusy(true); setError('');
+    restartKey.current ??= crypto.randomUUID();
+    try {
+      await competitionService.restartPractice(id, restartKey.current);
+      restartKey.current = null;
+      await query.refetch();
+      showMissions();
+    } catch (err) { setError(getApiErrorMessage(err)); }
+    finally { setBusy(false); }
+  }
   return <>
     <Link href="/student/competitions">← All competitions</Link>
     <ErrorNotice message={error || (query.error ? getApiErrorMessage(query.error) : '')} />
@@ -93,12 +105,20 @@ function CompetitionOverviewContent() {
           {part && <button className="btn btn-secondary" onClick={() => void query.refetch()} disabled={query.isFetching}><IconRefresh size={16} aria-hidden="true" />{query.isFetching ? 'Refreshing…' : 'Refresh progress'}</button>}
         </div>
       </header>
+      {comp.practice && <section className={styles.practiceCard} aria-label="Practice attempts">
+        <div><span className={styles.eyebrow}>3 Easy questions · Unlimited attempts</span>
+          <h2>{part ? 'Keep practising' : 'A place to get comfortable'}</h2>
+          <p>Practise at your own pace. Start a new attempt whenever you like for fresh answers, hints and progress. Each attempt uses the questions available when you start it.</p>
+          {part && <p className={styles.muted}>Starting again keeps earlier work on record and resets the progress shown here.</p>}
+        </div>
+        {part && <button className="btn btn-brand" disabled={busy} onClick={() => void restartPractice()}>{busy ? 'Starting…' : 'Start new attempt'}</button>}
+      </section>}
       {!comp.open && <div className={styles.notice}>The participation window is closed. Saved work remains available to view.</div>}
       {!part ? <section className={styles.panel}>
         <h2>Ready to investigate?</h2>
         <p>Join to unlock {comp.mission_count} missions. Choose any mission, inspect its SQL and records, then explain and submit your answer.</p>
         <p className={styles.muted}>Submit every required answer to complete participation. Answer points combine 75% SQL correctness and 25% explanation grade. Track both in your Dashboard.</p>
-        <button className="btn btn-brand" disabled={busy || !comp.open} onClick={() => void join()}>{busy ? 'Joining…' : 'Join competition'}</button>
+        <button className="btn btn-brand" disabled={busy || !comp.open} onClick={() => void join()}>{busy ? 'Joining…' : comp.practice ? 'Start practice' : 'Join competition'}</button>
       </section> : <Tabs value={tab} onChange={value => { if (value) view(value); }} classNames={{ list: styles.sectionTabs, tab: styles.sectionTab }}>
         <Tabs.List aria-label="Competition sections">
           <Tabs.Tab value="dashboard" leftSection={<IconLayoutDashboard size={18} aria-hidden="true" />}>Dashboard</Tabs.Tab>
@@ -107,7 +127,7 @@ function CompetitionOverviewContent() {
 
         <Tabs.Panel value="dashboard" pt="lg">
           <div className={styles.stack}>
-            <div><h2>Your dashboard</h2><p className={styles.muted}>Track your participation, successful repairs and class standing.</p></div>
+            <div><h2>Your dashboard</h2><p className={styles.muted}>{comp.practice ? 'Track this practice attempt and start fresh as often as you like.' : 'Track your participation, successful repairs and class standing.'}</p></div>
             <div className={styles.statsGrid}>
               <article className={`${styles.panel} ${styles.statCard}`}><div className={styles.between}><span className={styles.muted}>Answer points</span><IconTrophy size={20} aria-hidden="true" /></div><div className={styles.metric}>{part.points}<span className={styles.metricTotal}> / {maxPoints}</span></div><p className={styles.muted}>75% SQL correctness, 25% explanation.</p></article>
               <article className={`${styles.panel} ${styles.statCard}`}><div className={styles.between}><span className={styles.muted}>Answers submitted</span><IconChartBar size={20} aria-hidden="true" /></div><div className={styles.metric}>{submitted}<span className={styles.metricTotal}> / {total}</span></div><button className={styles.textButton} onClick={() => showMissions('submitted')}>View submitted missions <IconArrowRight size={14} aria-hidden="true" /></button></article>
@@ -123,7 +143,7 @@ function CompetitionOverviewContent() {
                 <div className={styles.progressRow}><span>{restored} / {total} missions restored</span><progress className={`${styles.progressBar} ${styles.restoredProgress}`} aria-label="Missions restored" value={restored} max={total || 1} /></div>
                 <button className="btn btn-brand" onClick={() => showMissions(part.participation_complete ? 'all' : 'required')}>{part.participation_complete ? 'View mission status' : submitted ? 'Continue missions' : 'Start your first mission'}<IconArrowRight size={16} aria-hidden="true" /></button>
               </section>
-              <section className={styles.panel}><div className={styles.row}><IconTrophy size={20} aria-hidden="true" /><h2 className={styles.inlineHeading}>Skill badges</h2></div><p className={styles.muted}>Recognition for restoring application features.</p>{part.badges.length ? <div className={styles.badges}>{part.badges.map(badge => <span className={styles.earnedBadge} key={badge}><IconCircleCheck size={18} aria-hidden="true" />{badge}</span>)}</div> : <div className={styles.badgePlaceholder}><IconTrophy size={32} aria-hidden="true" /><p>Work towards your first badge</p><p className={styles.muted}>Restore two missions, including a medium or hard mission, to earn a topic badge.</p></div>}</section>
+              {!comp.practice && <section className={styles.panel}><div className={styles.row}><IconTrophy size={20} aria-hidden="true" /><h2 className={styles.inlineHeading}>Skill badges</h2></div><p className={styles.muted}>Recognition for restoring application features.</p>{part.badges.length ? <div className={styles.badges}>{part.badges.map(badge => <span className={styles.earnedBadge} key={badge}><IconCircleCheck size={18} aria-hidden="true" />{badge}</span>)}</div> : <div className={styles.badgePlaceholder}><IconTrophy size={32} aria-hidden="true" /><p>Work towards your first badge</p><p className={styles.muted}>Restore two missions, including a medium or hard mission, to earn a topic badge.</p></div>}</section>}
             </div>
 
             {submitted > 0 && <section className={styles.panel}>
@@ -140,7 +160,7 @@ function CompetitionOverviewContent() {
               {comp.leaderboard.rows.length ? <div className={styles.tableWrap}><table className={styles.table}><caption className={styles.srOnly}>Class leaderboard ranked by answer points</caption><thead><tr><th scope="col">Rank</th><th scope="col">Engineer</th><th scope="col">Points</th>{comp.time_tiebreak && <th scope="col">Time to latest restoration</th>}</tr></thead><tbody>{comp.leaderboard.rows.map(row => <tr key={row.alias} className={row.is_you ? styles.yourRow : undefined}><td>{row.rank}</td><td>{row.alias}{row.is_you ? ' (you)' : ''}</td><td>{row.points}</td>{comp.time_tiebreak && <td>{elapsed(row.elapsed_seconds)}</td>}</tr>)}</tbody></table></div> : <p className={styles.notice}>No class results are available yet.</p>}
               <details className={styles.component}><summary>How ranking works</summary><p className={styles.muted}>{comp.time_tiebreak ? 'Equal points are ranked by time from joining to the first successful submission for the most recently restored mission. Judging delays do not add time.' : 'Equal points share a rank.'} Participation is based on submitted answers and does not depend on your rank.</p></details>
             </section>}
-            {part.participation_complete && <OptionalSurvey sessionId={part.id} />}
+            {part.participation_complete && !comp.practice && <OptionalSurvey sessionId={part.id} />}
           </div>
         </Tabs.Panel>
 

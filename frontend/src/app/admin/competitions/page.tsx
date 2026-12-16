@@ -157,6 +157,7 @@ export default function AdminCompetitions() {
 
   const showingIncidents = tab === 'incidents';
   const activeQuery = showingIncidents ? incidents : competitions;
+  const practice = competitions.data?.find(comp => comp.config.practice);
   const filteredCompetitions = (competitions.data ?? []).filter(comp => comp.title.toLowerCase().includes(search.toLowerCase()) && (status === 'all' || (comp.published ? 'published' : 'draft') === status));
   const filteredIncidents = (incidents.data ?? []).filter(incident => incident.title.toLowerCase().includes(search.toLowerCase()) && (difficulty === 'all' || incident.difficulty === difficulty) && (status === 'all' || incident.status === status));
   const filteredCount = showingIncidents ? filteredIncidents.length : filteredCompetitions.length;
@@ -172,9 +173,11 @@ export default function AdminCompetitions() {
         </button>)}
       </nav>
       <div className={managementStyles.content}>
+        {!showingIncidents && practice && <section className={styles.practiceCard} aria-label="Manage practice competition"><div><span className={styles.eyebrow}>All students | 3 Easy questions | Unlimited attempts</span><h2>{practice.title}</h2><p>Edit the practice questions and competition details. Changes apply when students start a new attempt.</p></div><Link className="btn btn-brand" href={`/admin/competitions/${practice.id}`}>Edit practice competition</Link></section>}
         <div className="page-head">
           <div><h2>{showingIncidents ? 'Incident Management' : 'Competitions'}</h2><p>{showingIncidents ? 'Create, review and approve incidents for your competitions.' : 'Create, publish and manage your Database Rescue competitions.'}</p></div>
           <div className="button-row">
+            {!showingIncidents && <Link className="btn btn-secondary" href="/admin/competitions/new?mode=practice"><IconPlus size={16} />Create practice competition</Link>}
             <button className="btn btn-secondary" disabled={activeQuery.isFetching || !!busy} title="Reload latest data from the server" onClick={() => { setError(''); void activeQuery.refetch(); }}><IconRefresh size={15} />{activeQuery.isFetching ? 'Refreshing…' : 'Refresh'}</button>
             <button className="btn btn-danger" disabled={!!busy || activeQuery.isFetching || !!activeQuery.error || totalCount === 0} onClick={() => setDeleteTarget({ kind: showingIncidents ? 'incident' : 'competition', id: 'all', title: showingIncidents ? 'all incidents' : 'all competitions', count: totalCount })}><IconTrash size={15} />{showingIncidents ? 'Delete all incidents' : 'Delete all competitions'}</button>
             {showingIncidents ? <Menu shadow="md" position="bottom-end" withinPortal>
@@ -217,7 +220,7 @@ export default function AdminCompetitions() {
             </table> : <table className="da-table" aria-label="Competitions">
               <thead><tr><th>Title</th><th>Topic</th><th>Incidents</th><th>Status</th><th>Actions</th></tr></thead>
               <tbody>{filteredCompetitions.map(comp => <tr key={comp.id}>
-                <td><div className={managementStyles.title}>{comp.title}</div><div className={managementStyles.description}>{comp.description}</div></td><td><span className="badge badge-info">{comp.topic}</span></td><td>{comp.config.missions.length}</td>
+                <td><div className={managementStyles.title}>{comp.title}{comp.config.practice && <span className="badge badge-info">Practice | Unlimited</span>}</div><div className={managementStyles.description}>{comp.description}</div></td><td><span className="badge badge-info">{comp.topic}</span></td><td>{comp.config.missions.length}</td>
                 <td><span className={`badge ${comp.published ? 'badge-success' : 'badge-warn'}`} title={comp.published ? 'Published content and incident versions are frozen' : undefined}>{comp.published ? 'Published' : 'Draft'}</span></td>
                 <td><div className="actions">
                   <button className={`icon-btn ${comp.published ? managementStyles.withdrawAction : managementStyles.approveAction}`} title={comp.published ? 'Unpublish competition' : 'Publish competition'} aria-label={`${comp.published ? 'Unpublish' : 'Publish'} ${comp.title}`} disabled={!!busy} onClick={() => void setCompetitionPublication(comp.id, !comp.published)}>{comp.published ? <IconEyeOff size={15} /> : <IconArrowUp size={15} />}</button>

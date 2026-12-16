@@ -22,10 +22,11 @@ from app.models.competition import (
 from app.schemas.competition import (
     AdaptRequest, CompetitionWrite, DraftWrite, FaultGenerationRequest, ImportRequest, IncidentWrite,
     ReviewRequest, RunRequest, SubmitRequest, WindowRequest,
-    InspectionRequest, SurveyRequest,
+    InspectionRequest, SurveyRequest, PracticeRestartRequest,
 )
 from app.services import competition as service
 from app.services import competition_explanation_grading as explanation_grading
+from app.services.competition_practice import ensure_practice, latest_practice
 from app.services.incident_authoring import normalise_source, adaptation, generate_fault, validate_document, PARSER_VERSION
 from app.core.competition_executor import digest, execute, public_database
 
@@ -44,11 +45,18 @@ def list_competitions(db: Session = Depends(get_db), user: User = Depends(get_cu
     rows = db.query(Competition).filter_by(published=1, is_deleted=0).order_by(Competition.id.desc()).all()
     result = []
     for comp in rows:
-        if comp.config.get("class_groups") and (user.class_group or "").strip() not in comp.config["class_groups"]:
+        if not comp.config.get("practice") and comp.config.get("class_groups") and (user.class_group or "").strip() not in comp.config["class_groups"]:
             continue
         part = db.query(CompetitionParticipation).filter_by(competition_id=comp.id, user_id=user.id).first()
         result.append({**service.metadata(comp), "participation_id": part.id if part else None, "phase": service.summary(db, part, comp)["phase"] if part else None})
-    return result
+    return sorted(result, key=lambda row: not row["practice"])
+
+
+@student.get("/competitions/practice")
+def practice_competition(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    ensure_practice(db, user)
+    comp = latest_practice(db, published_only=True)
+    return service.metadata(comp) if comp else None
 
 
 @student.get("/competitions/{competition_id}")
@@ -63,6 +71,18 @@ def competition_detail(competition_id: int, db: Session = Depends(get_db), user:
 def join_competition(competition_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     part = service.join(db, competition_id, user)
     return {"participation_id": part.id}
+
+
+@student.post("/competitions/{competition_id}/practice-attempts")
+def restart_practice(competition_id: int, body: PracticeRestartRequest, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    comp = service.get_competition(db, competition_id, user, mutate=True)
+    if user.role.value != "student" or not comp.config.get("practice"):
+        service.fail("Only students in practice competitions can start new attempts.", 403)
+    part = db.query(CompetitionParticipation).filter_by(competition_id=comp.id, user_id=user.id).first()
+    if not part:
+        service.fail("Join practice before starting a new attempt.", 409)
+    service.start_practice_attempt(db, part, comp, body.request_key)
+    return service.summary(db, part, comp)
 
 
 @student.post("/competition-sessions/{part_id}/phases/{phase}/{action}")
@@ -114,7 +134,9 @@ def submit_item(part_id: int, key: str, body: SubmitRequest, db: Session = Depen
 
 @student.post("/competition-sessions/{part_id}/items/{key}/submissions/{submission_id}/explanation-grade/retry")
 def retry_student_explanation(part_id: int, key: str, submission_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    service.item(db, part_id, key, user)
+    part, comp = service.participation(db, part_id, user)
+    if not comp.config.get("practice"):
+        service.item(db, part_id, key, user)
     submission = db.get(CompetitionSubmission, submission_id)
     if not submission or submission.participation_id != part_id or submission.item_key != key:
         service.fail("Submission not found.", 404)
@@ -419,6 +441,12 @@ def admin_competitions(db: Session = Depends(get_db)):
     return [admin_competition(row) for row in db.query(Competition).filter_by(is_deleted=0).order_by(Competition.id.desc())]
 
 
+@staff.get("/competitions/practice")
+def admin_practice(db: Session = Depends(get_db), user: User = Depends(require_staff_role)):
+    starter = ensure_practice(db, user)
+    return admin_competition(latest_practice(db) or starter)
+
+
 @staff.post("/competitions")
 def create_competition(body: CompetitionWrite, db: Session = Depends(get_db), user: User = Depends(require_staff_role)):
     row = Competition(title=body.title, description=body.description, topic=body.topic, config=body.config.model_dump(),
@@ -448,12 +476,19 @@ def edit_competition(competition_id: int, body: CompetitionWrite, db: Session = 
     row = db.query(Competition).filter_by(id=competition_id).with_for_update().first()
     if not row or row.is_deleted:
         service.fail("Competition not found.", 404)
-    if row.published or row.content_hash:
+    practice = bool(row.config.get("practice"))
+    if practice != body.config.practice:
+        service.fail("The competition mode cannot be changed. Create a new competition instead.")
+    if not practice and (row.published or row.content_hash):
         service.fail("Published competition content is frozen. Create a new competition to change it.")
+    if practice:
+        validate_competition_versions(db, body.topic, body.config.model_dump())
     for key in ("title", "description", "topic", "opens_at", "closes_at"):
         value = getattr(body, key)
         setattr(row, key, service.utc(value) if key in {"opens_at", "closes_at"} else value)
     row.config = body.config.model_dump()
+    if practice:
+        row.content_hash = competition_hash(db, row)
     db.commit()
     return admin_competition(row)
 
@@ -466,11 +501,18 @@ def publish_competition(competition_id: int, db: Session = Depends(get_db)):
     if row.published:
         return admin_competition(row)
     # Republish the original frozen definition, including retired incident versions.
-    if row.content_hash:
+    if row.content_hash and not row.config.get("practice"):
         row.published = 1
         db.commit()
         return admin_competition(row)
-    config = row.config
+    validate_competition_versions(db, row.topic, row.config)
+    row.content_hash = competition_hash(db, row)
+    row.published = 1
+    db.commit()
+    return admin_competition(row)
+
+
+def validate_competition_versions(db, topic, config):
     ids = config["missions"]
     versions = [db.get(CompetitionIncidentVersion, i) for i in ids]
     if any(v is None for v in versions):
@@ -479,15 +521,18 @@ def publish_competition(competition_id: int, db: Session = Depends(get_db)):
         service.fail("Every competition item must be an approved incident version.")
     if len({v.incident_id for v in versions}) != len(versions):
         service.fail("Use each incident identity only once.")
-    if any(v.document["topic"].lower() != row.topic.lower() for v in versions):
+    if config.get("practice") and (len(versions) != 3 or any(v.document["difficulty"] != "easy" for v in versions)):
+        service.fail("Practice competitions require exactly three Easy incidents.")
+    if any(v.document["topic"].lower() != topic.lower() for v in versions):
         service.fail("All incidents must match the competition topic.")
     schemas = [digest(v.document["schema_sql"]) for v in versions]
     if len(schemas) != len(set(schemas)):
         service.fail("Use distinct schemas for independent incidents.")
-    row.content_hash = digest({"title": row.title, "topic": row.topic, "config": config, "versions": [v.content_hash for v in versions]})
-    row.published = 1
-    db.commit()
-    return admin_competition(row)
+
+
+def competition_hash(db, row):
+    return digest({"title": row.title, "topic": row.topic, "config": row.config,
+                   "versions": [db.get(CompetitionIncidentVersion, i).content_hash for i in row.config["missions"]]})
 
 
 @staff.post("/competitions/{competition_id}/unpublish")
@@ -515,6 +560,8 @@ def window(competition_id: int, body: WindowRequest, db: Session = Depends(get_d
     row = db.get(Competition, competition_id)
     if not row or row.is_deleted:
         service.fail("Competition not found.", 404)
+    if row.config.get("practice"):
+        service.fail("Practice is always available and cannot have a participation window.")
     row.opens_at, row.closes_at = service.utc(body.opens_at), service.utc(body.closes_at)
     db.commit()
     return admin_competition(row)
@@ -537,7 +584,7 @@ def submissions(competition_id: int, db: Session = Depends(get_db)):
     rows = db.query(CompetitionSubmission, CompetitionParticipation, User).join(CompetitionParticipation, CompetitionParticipation.id == CompetitionSubmission.participation_id).join(User, User.id == CompetitionParticipation.user_id).filter(CompetitionParticipation.competition_id == competition_id).order_by(CompetitionSubmission.id.desc()).all()
     result = []
     for submission, part, user in rows:
-        if submission.item_key not in service.item_versions(part, comp):
+        if not comp.config.get("practice") and submission.item_key not in service.item_versions(db, part, comp):
             continue
         reviews = db.query(CompetitionReview).filter_by(submission_id=submission.id).order_by(CompetitionReview.id.desc()).all()
         document = db.get(CompetitionIncidentVersion, submission.incident_version_id).document

@@ -6,9 +6,14 @@ const paths = API_ENDPOINTS.COMPETITION;
 const item = (id: number, key: string) => `${paths.SESSIONS}/${id}/items/${encodeURIComponent(key)}`;
 export const competitionService = {
   capabilities: async () => (await api.get<{ enabled: boolean }>(`${paths.BASE}/capabilities`)).data,
-  list: async () => (await api.get<CompetitionSummary[]>(paths.BASE)).data,
+  practice: async () => (await api.get<CompetitionSummary | null>(`${paths.BASE}/practice`)).data,
+  list: async () => {
+    await competitionService.practice();
+    return (await api.get<CompetitionSummary[]>(paths.BASE)).data;
+  },
   detail: async (id: number) => (await api.get<CompetitionDetail>(`${paths.BASE}/${id}`)).data,
   join: async (id: number) => (await api.post<{ participation_id: number }>(`${paths.BASE}/${id}/join`)).data,
+  restartPractice: async (id: number, request_key: string) => (await api.post(`${paths.BASE}/${id}/practice-attempts`, { request_key })).data,
   incident: async (id: number, key: string) => (await api.get<PublicIncident>(item(id, key))).data,
   save: async (id: number, key: string, revision: number, report: IncidentReport) => (await api.put<{ revision: number; report: IncidentReport }>(`${item(id, key)}/draft`, { revision, report })).data,
   run: async (id: number, key: string, query: string, component_id?: string) => (await api.post<QueryOutput & { run_id: number }>(`${item(id, key)}/runs`, { query, component_id })).data,
@@ -18,7 +23,10 @@ export const competitionService = {
   survey: async (id: number, usability: number, engagement: number, feedback: string) => (await api.post(`${paths.SESSIONS}/${id}/survey`, { usability, engagement, feedback })).data,
   submit: async (id: number, key: string, revision: number, request_key: string) => (await api.post<SubmissionResult>(`${item(id, key)}/submissions`, { revision, request_key })).data,
   retryStudentExplanation: async (id: number, key: string, submissionId: number) => (await api.post<Pick<SubmissionResult, 'explanation_grade' | 'answer_score'>>(`${item(id, key)}/submissions/${submissionId}/explanation-grade/retry`, {}, { timeout: 150000 })).data,
-  adminList: async () => (await api.get<AdminCompetition[]>(paths.ADMIN)).data,
+  adminList: async () => {
+    await api.get(`${paths.ADMIN}/practice`);
+    return (await api.get<AdminCompetition[]>(paths.ADMIN)).data;
+  },
   adminDetail: async (id: number) => (await api.get<AdminCompetition>(`${paths.ADMIN}/${id}`)).data,
   saveCompetition: async (body: Omit<AdminCompetition, 'id' | 'published' | 'content_hash'>, id?: number) => (await (id ? api.put<AdminCompetition>(`${paths.ADMIN}/${id}`, body) : api.post<AdminCompetition>(paths.ADMIN, body))).data,
   publish: async (id: number) => (await api.post<AdminCompetition>(`${paths.ADMIN}/${id}/publish`)).data,

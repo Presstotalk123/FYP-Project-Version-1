@@ -3060,6 +3060,481 @@
           }
         }
       ]
+    },
+    {
+      "key": "P01",
+      "document": {
+        "title": "The wrong pass list",
+        "topic": "sql-basics",
+        "difficulty": "easy",
+        "report_style": "verdict",
+        "complaint": "The pass list is showing students who scored below 50, while students who passed are missing.",
+        "business_rules": "Show the name and score of every student with a score of at least 50. Include a score of exactly 50. Row order does not matter.",
+        "schema_sql": "CREATE TABLE PracticeScores (id INTEGER PRIMARY KEY, name TEXT, score INTEGER);",
+        "components": [
+          {
+            "id": "report",
+            "label": "Application query",
+            "purpose": "Provides the records described in the complaint.",
+            "query": "SELECT name, score FROM PracticeScores WHERE score < 50",
+            "reference_query": "SELECT name, score FROM PracticeScores WHERE score >= 50",
+            "order_sensitive": false,
+            "numeric_tolerance": 0
+          }
+        ],
+        "culprit_component": "report",
+        "fault_template": "manual:v1",
+        "fault_cause": "The WHERE condition selects scores below 50. Using >= 50 includes passing students and the boundary score of exactly 50.",
+        "checkpoints": [
+          "Compare the scores in the table with the pass rule.",
+          "Which comparison includes both 50 and scores above 50?"
+        ],
+        "oracle_confirmed": true,
+        "alternative_repairs": [],
+        "scenarios": [
+          {
+            "id": "visible",
+            "label": "Example records",
+            "visible": true,
+            "seed_sql": "INSERT INTO PracticeScores VALUES (1,'Aisha',80),(2,'Ben',40),(3,'Chen',50);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "name",
+                  "score"
+                ],
+                "rows": [
+                  [
+                    "Aisha",
+                    80
+                  ],
+                  [
+                    "Chen",
+                    50
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "boundary",
+            "label": "Boundary records",
+            "visible": false,
+            "seed_sql": "INSERT INTO PracticeScores VALUES (4,'Devi',49),(5,'Eli',50),(6,'Farah',51);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "name",
+                  "score"
+                ],
+                "rows": [
+                  [
+                    "Eli",
+                    50
+                  ],
+                  [
+                    "Farah",
+                    51
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "empty",
+            "label": "Empty table",
+            "visible": false,
+            "seed_sql": "",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "name",
+                  "score"
+                ],
+                "rows": []
+              }
+            }
+          }
+        ]
+      },
+      "sample_answers": [
+        {
+          "label": "Correct repair and complete explanation",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT name, score FROM PracticeScores WHERE score >= 50",
+            "explanation": "The WHERE condition selects scores below 50. Using >= 50 includes passing students and the boundary score of exactly 50."
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              4,
+              5
+            ],
+            "explanation_score_band": [
+              4,
+              5
+            ]
+          }
+        },
+        {
+          "label": "Correct repair but no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT name, score FROM PracticeScores WHERE score >= 50",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "label": "Unrepaired SQL and no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT name, score FROM PracticeScores WHERE score < 50",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": false,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "P02",
+      "document": {
+        "title": "Repeated workshop names",
+        "topic": "sql-basics",
+        "difficulty": "easy",
+        "report_style": "verdict",
+        "complaint": "The workshop picker repeats SQL Basics because several students registered for the same workshop.",
+        "business_rules": "Show each workshop name exactly once, even when multiple students have registered for it. Row order does not matter.",
+        "schema_sql": "CREATE TABLE PracticeRegistrations (id INTEGER PRIMARY KEY, student TEXT, workshop TEXT NOT NULL);",
+        "components": [
+          {
+            "id": "report",
+            "label": "Application query",
+            "purpose": "Provides the records described in the complaint.",
+            "query": "SELECT workshop FROM PracticeRegistrations",
+            "reference_query": "SELECT DISTINCT workshop FROM PracticeRegistrations",
+            "order_sensitive": false,
+            "numeric_tolerance": 0
+          }
+        ],
+        "culprit_component": "report",
+        "fault_template": "manual:v1",
+        "fault_cause": "SELECT returns one workshop value per registration, causing duplicates. DISTINCT returns each workshop name only once.",
+        "checkpoints": [
+          "Look for repeated workshop values in different registration rows.",
+          "Which SELECT keyword removes duplicate output rows?"
+        ],
+        "oracle_confirmed": true,
+        "alternative_repairs": [],
+        "scenarios": [
+          {
+            "id": "visible",
+            "label": "Example records",
+            "visible": true,
+            "seed_sql": "INSERT INTO PracticeRegistrations VALUES (1,'Aisha','SQL Basics'),(2,'Ben','SQL Basics'),(3,'Chen','Data Design');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "workshop"
+                ],
+                "rows": [
+                  [
+                    "SQL Basics"
+                  ],
+                  [
+                    "Data Design"
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "boundary",
+            "label": "Boundary records",
+            "visible": false,
+            "seed_sql": "INSERT INTO PracticeRegistrations VALUES (4,'Devi','Joins'),(5,'Eli','Joins'),(6,'Farah','Joins');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "workshop"
+                ],
+                "rows": [
+                  [
+                    "Joins"
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "empty",
+            "label": "Empty table",
+            "visible": false,
+            "seed_sql": "",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "workshop"
+                ],
+                "rows": []
+              }
+            }
+          }
+        ]
+      },
+      "sample_answers": [
+        {
+          "label": "Correct repair and complete explanation",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT DISTINCT workshop FROM PracticeRegistrations",
+            "explanation": "SELECT returns one workshop value per registration, causing duplicates. DISTINCT returns each workshop name only once."
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              4,
+              5
+            ],
+            "explanation_score_band": [
+              4,
+              5
+            ]
+          }
+        },
+        {
+          "label": "Correct repair but no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT DISTINCT workshop FROM PracticeRegistrations",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "label": "Unrepaired SQL and no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT workshop FROM PracticeRegistrations",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": false,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "P03",
+      "document": {
+        "title": "The backwards price list",
+        "topic": "sql-basics",
+        "difficulty": "easy",
+        "report_style": "verdict",
+        "complaint": "The shop promises cheapest first, but its catalogue currently displays the most expensive item first.",
+        "business_rules": "Show each product name and price in ascending price order, cheapest first. For equal prices, sort product names alphabetically in ascending order.",
+        "schema_sql": "CREATE TABLE PracticeProducts (id INTEGER PRIMARY KEY, name TEXT NOT NULL, price INTEGER NOT NULL);",
+        "components": [
+          {
+            "id": "report",
+            "label": "Application query",
+            "purpose": "Provides the records described in the complaint.",
+            "query": "SELECT name, price FROM PracticeProducts ORDER BY price DESC, name ASC",
+            "reference_query": "SELECT name, price FROM PracticeProducts ORDER BY price ASC, name ASC",
+            "order_sensitive": true,
+            "numeric_tolerance": 0
+          }
+        ],
+        "culprit_component": "report",
+        "fault_template": "manual:v1",
+        "fault_cause": "ORDER BY price DESC puts the highest price first. ASC puts the cheapest first, while name ASC preserves the required order for price ties.",
+        "checkpoints": [
+          "Compare the first price in the output with the cheapest price in the table.",
+          "ASC sorts upwards; DESC sorts downwards. Keep the name tie rule too."
+        ],
+        "oracle_confirmed": true,
+        "alternative_repairs": [],
+        "scenarios": [
+          {
+            "id": "visible",
+            "label": "Example records",
+            "visible": true,
+            "seed_sql": "INSERT INTO PracticeProducts VALUES (1,'Notebook',5),(2,'Pen',2),(3,'Bag',20);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "name",
+                  "price"
+                ],
+                "rows": [
+                  [
+                    "Pen",
+                    2
+                  ],
+                  [
+                    "Notebook",
+                    5
+                  ],
+                  [
+                    "Bag",
+                    20
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "boundary",
+            "label": "Boundary records",
+            "visible": false,
+            "seed_sql": "INSERT INTO PracticeProducts VALUES (4,'Pencil',1),(5,'Eraser',1),(6,'Ruler',3);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "name",
+                  "price"
+                ],
+                "rows": [
+                  [
+                    "Eraser",
+                    1
+                  ],
+                  [
+                    "Pencil",
+                    1
+                  ],
+                  [
+                    "Ruler",
+                    3
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "empty",
+            "label": "Empty table",
+            "visible": false,
+            "seed_sql": "",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "name",
+                  "price"
+                ],
+                "rows": []
+              }
+            }
+          }
+        ]
+      },
+      "sample_answers": [
+        {
+          "label": "Correct repair and complete explanation",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT name, price FROM PracticeProducts ORDER BY price ASC, name ASC",
+            "explanation": "ORDER BY price DESC puts the highest price first. ASC puts the cheapest first, while name ASC preserves the required order for price ties."
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              4,
+              5
+            ],
+            "explanation_score_band": [
+              4,
+              5
+            ]
+          }
+        },
+        {
+          "label": "Correct repair but no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT name, price FROM PracticeProducts ORDER BY price ASC, name ASC",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "label": "Unrepaired SQL and no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT name, price FROM PracticeProducts ORDER BY price DESC, name ASC",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": false,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
     }
   ],
   "competitions": [
@@ -3135,6 +3610,30 @@
           "hard": 30
         },
         "time_tiebreak": true
+      },
+      "opens_at": null,
+      "closes_at": null
+    },
+    {
+      "key": "practice",
+      "title": "Practice competition",
+      "description": "Build confidence with three easy SQL repairs: filtering, duplicates and sorting. Practise as many times as you like.",
+      "topic": "sql-basics",
+      "incident_keys": [
+        "P01",
+        "P02",
+        "P03"
+      ],
+      "config": {
+        "practice": true,
+        "class_groups": [],
+        "leaderboard": false,
+        "points": {
+          "easy": 10,
+          "medium": 20,
+          "hard": 30
+        },
+        "time_tiebreak": false
       },
       "opens_at": null,
       "closes_at": null

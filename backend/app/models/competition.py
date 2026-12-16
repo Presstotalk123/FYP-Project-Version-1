@@ -1,5 +1,5 @@
 """Database Rescue records. Published documents and submitted reports are snapshots."""
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, JSON, String, Text, UniqueConstraint
+from sqlalchemy import Column, DateTime, ForeignKey, Index, Integer, JSON, String, Text, UniqueConstraint
 from sqlalchemy.sql import func
 
 from app.database import Base
@@ -51,7 +51,9 @@ class CompetitionIncidentVersion(Base):
 
 class Competition(Base):
     __tablename__ = "competitions"
+    __table_args__ = (Index("ix_competitions_origin_key", "origin_key", unique=True),)
     id = Column(Integer, primary_key=True)
+    origin_key = Column(String(100))
     title = Column(String(255), nullable=False)
     description = Column(Text, nullable=False, default="")
     topic = Column(String(100), nullable=False)
@@ -79,6 +81,18 @@ class CompetitionParticipation(Base):
     phase_active = Column(Integer, nullable=False, default=0)
     pre_submitted_at = Column(DateTime(timezone=True))
     post_submitted_at = Column(DateTime(timezone=True))
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class CompetitionPracticeAttempt(Base):
+    """A fresh set of drafts, pinned to the practice definition at its start."""
+    __tablename__ = "competition_practice_attempts"
+    __table_args__ = (UniqueConstraint("participation_id", "request_key"),)
+    id = Column(Integer, primary_key=True)
+    participation_id = Column(Integer, ForeignKey("competition_participations.id"), nullable=False, index=True)
+    request_key = Column(String(80), nullable=False)
+    config = Column(JSON, nullable=False)
+    content_hash = Column(String(64), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 

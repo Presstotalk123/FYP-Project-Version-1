@@ -2801,6 +2801,265 @@
           }
         }
       ]
+    },
+    {
+      "key": "I01",
+      "document": {
+        "title": "I01 - Reader directory omits readers without locations",
+        "topic": "joins",
+        "difficulty": "medium",
+        "report_style": "investigation",
+        "complaint": "The reader summary shows two registered readers, but the directory displays only Bo. Ari has no saved location.",
+        "business_rules": "The directory must show every reader with their ID, name and city, including NULL city for readers without a location. Show one row per saved location, ordered by reader_id then location_id. The reader summary must count all registered readers once, independently of their locations.",
+        "schema_sql": "CREATE TABLE I01Readers(reader_id INTEGER PRIMARY KEY, reader_name TEXT);\nCREATE TABLE I01Locations(location_id INTEGER PRIMARY KEY, reader_id INTEGER REFERENCES I01Readers(reader_id), city TEXT);",
+        "components": [
+          {
+            "id": "directory",
+            "label": "Reader directory",
+            "purpose": "Lists every reader and their saved locations, preserving readers without locations.",
+            "query": "SELECT r.reader_id, r.reader_name, l.city FROM I01Readers r INNER JOIN I01Locations l ON l.reader_id=r.reader_id ORDER BY r.reader_id, l.location_id;",
+            "reference_query": "SELECT r.reader_id, r.reader_name, l.city FROM I01Readers r LEFT JOIN I01Locations l ON l.reader_id=r.reader_id ORDER BY r.reader_id, l.location_id;",
+            "order_sensitive": true,
+            "numeric_tolerance": 0
+          },
+          {
+            "id": "summary",
+            "label": "Reader summary",
+            "purpose": "Counts all registered readers.",
+            "query": "SELECT COUNT(*) AS readers FROM I01Readers;",
+            "reference_query": "SELECT COUNT(*) AS readers FROM I01Readers;",
+            "order_sensitive": true,
+            "numeric_tolerance": 0
+          }
+        ],
+        "culprit_component": "directory",
+        "fault_template": "left_to_inner:v1",
+        "fault_cause": "The INNER JOIN keeps only readers with a matching location, so Ari disappears from the directory even though the healthy reader summary correctly counts two registered readers. A LEFT JOIN from Readers preserves readers without a location and supplies NULL for their city. The repair must show Ari with NULL and Bo with East, retain one row per saved location, and keep distinct readers with the same name. The summary already counts Readers directly and needs no repair.",
+        "checkpoints": [
+          "Compare the required records and counts with the displayed report.",
+          "Trace the join, grouping or NULL handling for a record that is missing or counted incorrectly.",
+          "The INNER JOIN keeps only readers with a matching location, so Ari disappears from the directory even though the healthy reader summary correctly counts two registered readers. A LEFT JOIN from Readers preserves readers without a location and supplies NULL for their city. The repair must show Ari with NULL and Bo with East, retain one row per saved location, and keep distinct readers with the same name. The summary already counts Readers directly and needs no repair."
+        ],
+        "scenarios": [
+          {
+            "id": "visible",
+            "label": "Visible",
+            "visible": true,
+            "seed_sql": "INSERT INTO I01Readers VALUES (1, 'Ari'), (2, 'Bo');\nINSERT INTO I01Locations VALUES (10, 2, 'East');",
+            "approved_outputs": {
+              "directory": {
+                "columns": [
+                  "reader_id",
+                  "reader_name",
+                  "city"
+                ],
+                "rows": [
+                  [
+                    1,
+                    "Ari",
+                    null
+                  ],
+                  [
+                    2,
+                    "Bo",
+                    "East"
+                  ]
+                ]
+              },
+              "summary": {
+                "columns": [
+                  "readers"
+                ],
+                "rows": [
+                  [
+                    2
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "shared_names_and_locations",
+            "label": "Shared Names And Locations",
+            "visible": false,
+            "seed_sql": "INSERT INTO I01Readers VALUES (9, 'Same'), (4, 'Same'), (12, 'No location');\nINSERT INTO I01Locations VALUES (20, 4, 'North'), (21, 4, 'South'), (22, 9, 'West');",
+            "approved_outputs": {
+              "directory": {
+                "columns": [
+                  "reader_id",
+                  "reader_name",
+                  "city"
+                ],
+                "rows": [
+                  [
+                    4,
+                    "Same",
+                    "North"
+                  ],
+                  [
+                    4,
+                    "Same",
+                    "South"
+                  ],
+                  [
+                    9,
+                    "Same",
+                    "West"
+                  ],
+                  [
+                    12,
+                    "No location",
+                    null
+                  ]
+                ]
+              },
+              "summary": {
+                "columns": [
+                  "readers"
+                ],
+                "rows": [
+                  [
+                    3
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "no_locations",
+            "label": "No Locations",
+            "visible": false,
+            "seed_sql": "INSERT INTO I01Readers VALUES (8, 'Dee'), (7, 'Dee');",
+            "approved_outputs": {
+              "directory": {
+                "columns": [
+                  "reader_id",
+                  "reader_name",
+                  "city"
+                ],
+                "rows": [
+                  [
+                    7,
+                    "Dee",
+                    null
+                  ],
+                  [
+                    8,
+                    "Dee",
+                    null
+                  ]
+                ]
+              },
+              "summary": {
+                "columns": [
+                  "readers"
+                ],
+                "rows": [
+                  [
+                    2
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "empty",
+            "label": "Empty",
+            "visible": false,
+            "seed_sql": "",
+            "approved_outputs": {
+              "directory": {
+                "columns": [
+                  "reader_id",
+                  "reader_name",
+                  "city"
+                ],
+                "rows": []
+              },
+              "summary": {
+                "columns": [
+                  "readers"
+                ],
+                "rows": [
+                  [
+                    0
+                  ]
+                ]
+              }
+            }
+          }
+        ],
+        "oracle_confirmed": true,
+        "alternative_repairs": []
+      },
+      "sample_answers": [
+        {
+          "label": "Correct component, repair and complete investigation report",
+          "report": {
+            "investigation_sql": "SELECT r.reader_id, r.reader_name FROM I01Readers r LEFT JOIN I01Locations l ON l.reader_id=r.reader_id WHERE l.location_id IS NULL ORDER BY r.reader_id;",
+            "component_id": "directory",
+            "evidence": "The summary counts 2 readers, but the original directory shows only Bo. The investigation returns Ari (reader_id 1) with no matching location.",
+            "diagnosis": "The directory uses an INNER JOIN, which removes readers without matching locations. The summary counts Readers directly and is already correct.",
+            "repair_sql": "SELECT r.reader_id, r.reader_name, l.city FROM I01Readers r LEFT JOIN I01Locations l ON l.reader_id=r.reader_id ORDER BY r.reader_id, l.location_id;",
+            "explanation": "The INNER JOIN keeps only readers with a matching location, so Ari disappears from the directory even though the healthy reader summary correctly counts two registered readers. A LEFT JOIN from Readers preserves readers without a location and supplies NULL for their city. The repair must show Ari with NULL and Bo with East, retain one row per saved location, and keep distinct readers with the same name. The summary already counts Readers directly and needs no repair."
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              4,
+              5
+            ],
+            "explanation_score_band": [
+              4,
+              5
+            ]
+          }
+        },
+        {
+          "label": "Correct repair but no understanding",
+          "report": {
+            "investigation_sql": "SELECT r.reader_id, r.reader_name FROM I01Readers r LEFT JOIN I01Locations l ON l.reader_id=r.reader_id WHERE l.location_id IS NULL ORDER BY r.reader_id;",
+            "component_id": "directory",
+            "evidence": "im not too sure",
+            "diagnosis": "im not too sure",
+            "repair_sql": "SELECT r.reader_id, r.reader_name, l.city FROM I01Readers r LEFT JOIN I01Locations l ON l.reader_id=r.reader_id ORDER BY r.reader_id, l.location_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "label": "Unrepaired SQL and no understanding",
+          "report": {
+            "investigation_sql": "SELECT r.reader_id, r.reader_name FROM I01Readers r LEFT JOIN I01Locations l ON l.reader_id=r.reader_id WHERE l.location_id IS NULL ORDER BY r.reader_id;",
+            "component_id": "directory",
+            "evidence": "im not too sure",
+            "diagnosis": "im not too sure",
+            "repair_sql": "SELECT r.reader_id, r.reader_name, l.city FROM I01Readers r INNER JOIN I01Locations l ON l.reader_id=r.reader_id ORDER BY r.reader_id, l.location_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": false,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
     }
   ],
   "competitions": [
@@ -2845,6 +3104,27 @@
         "M08",
         "M09",
         "M10"
+      ],
+      "config": {
+        "class_groups": [],
+        "leaderboard": true,
+        "points": {
+          "easy": 10,
+          "medium": 20,
+          "hard": 30
+        },
+        "time_tiebreak": true
+      },
+      "opens_at": null,
+      "closes_at": null
+    },
+    {
+      "key": "investigation",
+      "title": "DEV - Database Rescue - Investigation",
+      "description": "Development test competition: one medium investigation incident with two application queries. Run an investigation, identify the faulty query, record evidence, diagnose, repair and explain its effect. Submission is final. Answer points are 75% SQL and 25% explanation.",
+      "topic": "joins",
+      "incident_keys": [
+        "I01"
       ],
       "config": {
         "class_groups": [],

@@ -57,6 +57,69 @@ def incident(key, difficulty, title, complaint, rules, schema, faulty, reference
     ]}
 
 
+def investigation_incident():
+    reference = (
+        "SELECT r.reader_id, r.reader_name, l.city FROM I01Readers r "
+        "LEFT JOIN I01Locations l ON l.reader_id=r.reader_id ORDER BY r.reader_id, l.location_id;"
+    )
+    faulty = reference.replace("LEFT JOIN", "INNER JOIN")
+    cause = (
+        "The INNER JOIN keeps only readers with a matching location, so Ari disappears from the directory "
+        "even though the healthy reader summary correctly counts two registered readers. A LEFT JOIN "
+        "from Readers preserves readers without a location and supplies NULL for their city. The repair "
+        "must show Ari with NULL and Bo with East, retain one row per saved location, and keep distinct "
+        "readers with the same name. The summary already counts Readers directly and needs no repair."
+    )
+    entry = incident("I01", "medium", "Reader directory omits readers without locations",
+        "The reader summary shows two registered readers, but the directory displays only Bo. Ari has no saved location.",
+        "The directory must show every reader with their ID, name and city, including NULL city for readers "
+        "without a location. Show one row per saved location, ordered by reader_id then location_id. "
+        "The reader summary must count all registered readers once, independently of their locations.",
+        "CREATE TABLE I01Readers(reader_id INTEGER PRIMARY KEY, reader_name TEXT);\n"
+        "CREATE TABLE I01Locations(location_id INTEGER PRIMARY KEY, reader_id INTEGER REFERENCES I01Readers(reader_id), city TEXT);",
+        faulty, reference, cause, ["reader_id", "reader_name", "city"], [
+            ("visible", {"I01Readers": [(1, "Ari"), (2, "Bo")], "I01Locations": [(10, 2, "East")]},
+             [[1, "Ari", None], [2, "Bo", "East"]]),
+            ("shared_names_and_locations", {"I01Readers": [(9, "Same"), (4, "Same"), (12, "No location")],
+                                            "I01Locations": [(20, 4, "North"), (21, 4, "South"), (22, 9, "West")]},
+             [[4, "Same", "North"], [4, "Same", "South"], [9, "Same", "West"], [12, "No location", None]]),
+            ("no_locations", {"I01Readers": [(8, "Dee"), (7, "Dee")]}, [[7, "Dee", None], [8, "Dee", None]]),
+            ("empty", {}, []),
+        ], "left_to_inner")
+    document = entry["document"]
+    document["report_style"] = "investigation"
+    document["culprit_component"] = "directory"
+    document["components"][0].update(id="directory", label="Reader directory",
+                                      purpose="Lists every reader and their saved locations, preserving readers without locations.")
+    summary = "SELECT COUNT(*) AS readers FROM I01Readers;"
+    document["components"].append({"id": "summary", "label": "Reader summary", "purpose": "Counts all registered readers.",
+                                    "query": summary, "reference_query": summary, "order_sensitive": True, "numeric_tolerance": 0})
+    for scenario, count in zip(document["scenarios"], (2, 3, 2, 0)):
+        scenario["approved_outputs"] = {"directory": scenario["approved_outputs"]["report"],
+                                        "summary": {"columns": ["readers"], "rows": [[count]]}}
+    investigation = (
+        "SELECT r.reader_id, r.reader_name FROM I01Readers r LEFT JOIN I01Locations l "
+        "ON l.reader_id=r.reader_id WHERE l.location_id IS NULL ORDER BY r.reader_id;"
+    )
+    entry["sample_answers"] = [
+        {"label": "Correct component, repair and complete investigation report", "report": {
+            "investigation_sql": investigation, "component_id": "directory",
+            "evidence": "The summary counts 2 readers, but the original directory shows only Bo. The investigation returns Ari (reader_id 1) with no matching location.",
+            "diagnosis": "The directory uses an INNER JOIN, which removes readers without matching locations. The summary counts Readers directly and is already correct.",
+            "repair_sql": reference, "explanation": cause},
+         "expected": {"sql_restored": True, "diagnosis_score_band": [4, 5], "explanation_score_band": [4, 5]}},
+        {"label": "Correct repair but no understanding", "report": {
+            "investigation_sql": investigation, "component_id": "directory", "evidence": "im not too sure",
+            "diagnosis": "im not too sure", "repair_sql": reference, "explanation": "im not too sure"},
+         "expected": {"sql_restored": True, "diagnosis_score_band": [0, 0], "explanation_score_band": [0, 0]}},
+        {"label": "Unrepaired SQL and no understanding", "report": {
+            "investigation_sql": investigation, "component_id": "directory", "evidence": "im not too sure",
+            "diagnosis": "im not too sure", "repair_sql": faulty, "explanation": "im not too sure"},
+         "expected": {"sql_restored": False, "diagnosis_score_band": [0, 0], "explanation_score_band": [0, 0]}},
+    ]
+    return entry
+
+
 def build_pack():
     cases = []
     add = cases.append
@@ -255,57 +318,84 @@ def build_pack():
             ("no_payments", {"M10Customers": [(7, "Unused")]}, []),
             ("empty", {}, []),
         ]))
+    competitions = [{"key": difficulty, "title": f"DEV - Database Rescue - {difficulty.title()}",
+                     "description": f"Development test competition: {count} {difficulty} SQL incidents. Judge the query, repair it and explain its effect. Submission is final. Answer points are 75% SQL and 25% explanation.",
+                     "topic": "joins", "incident_keys": [row["key"] for row in cases if row["document"]["difficulty"] == difficulty],
+                     "config": {"class_groups": [], "leaderboard": True, "points": {"easy": 10, "medium": 20, "hard": 30}, "time_tiebreak": True},
+                     "opens_at": None, "closes_at": None}
+                    for difficulty, count in (("easy", 5), ("medium", 10))]
+    cases.append(investigation_incident())
+    competitions.append({"key": "investigation", "title": "DEV - Database Rescue - Investigation",
+                         "description": "Development test competition: one medium investigation incident with two application queries. Run an investigation, identify the faulty query, record evidence, diagnose, repair and explain its effect. Submission is final. Answer points are 75% SQL and 25% explanation.",
+                         "topic": "joins", "incident_keys": ["I01"],
+                         "config": {"class_groups": [], "leaderboard": True, "points": {"easy": 10, "medium": 20, "hard": 30}, "time_tiebreak": True},
+                         "opens_at": None, "closes_at": None})
     return {
         "version": "rescue-dev-competitions-v1", "origin": "Original synthetic teaching and development fixtures; no external question-bank content.",
         "notes": "Private instructor material. Expected SQL outputs are exact. LLM score bands are proposed calibration labels, not measured scores or guarantees. All incidents deliberately contain an incorrect query.",
         "incidents": cases,
-        "competitions": [{"key": difficulty, "title": f"DEV - Database Rescue - {difficulty.title()}",
-                          "description": f"Development test competition: {count} {difficulty} SQL incidents. Judge the query, repair it and explain its effect. Submission is final. Answer points are 75% SQL and 25% explanation.",
-                          "topic": "joins", "incident_keys": [row["key"] for row in cases if row["document"]["difficulty"] == difficulty],
-                          "config": {"class_groups": [], "leaderboard": True, "points": {"easy": 10, "medium": 20, "hard": 30}, "time_tiebreak": True},
-                          "opens_at": None, "closes_at": None}
-                         for difficulty, count in (("easy", 5), ("medium", 10))],
+        "competitions": competitions,
     }
 
 
 def guide(pack):
     lines = ["# Azure development competition test cases", "",
              "Private instructor material: this file contains repairs, hidden datasets and answer keys. Do not put it in frontend/public or show it to students.", "",
-             "The pack creates **DEV - Database Rescue - Easy** (5 incidents, 50 maximum points) and **DEV - Database Rescue - Medium** (10 incidents, 200 maximum points). All incidents use the existing Correct / Incorrect + SQL + Short explanation interface and the joins topic. Every initial query is incorrect.", "",
+             "The pack creates **DEV - Database Rescue - Easy** (5 verdict incidents, 50 maximum points), **DEV - Database Rescue - Medium** (10 verdict incidents, 200 maximum points), and **DEV - Database Rescue - Investigation** (1 medium investigation incident with two queries, 20 maximum points). All use the joins topic. Each incident contains exactly one incorrect query; I01 also includes a healthy reader summary.", "",
              "## Run these locally", "",
-             "The disposable local preview automatically includes both competitions, already approved and published, alongside the original presentation competition. Start or restart it from the repository root with `.\\.venv\\Scripts\\python.exe backend\\competition_tests\\browser_server.py`, then open http://127.0.0.1:3017/student/competitions using the local student login described in COMPETITION_README.md. Staff can see all 15 imported incidents under Incident Management. No browser importer is needed locally. Restarting this preview restores the original examples and resets its temporary student work; the full application and Azure databases are unaffected.", "",
+             "The disposable local preview automatically includes all three competitions, already approved and published, alongside the original presentation competition. Start or restart it from the repository root with `.\\.venv\\Scripts\\python.exe backend\\competition_tests\\browser_server.py`, then open http://127.0.0.1:3017/student/competitions using the local student login described in COMPETITION_README.md. Staff can see all 16 imported incidents under Incident Management. No browser importer is needed locally. Restarting this preview restores the original examples and resets its temporary student work; the full application and Azure databases are unaffected.", "",
              "## Add these to the deployed development site", "",
              "The deployment workflow watches `developer`; deploying code does not insert competition data. These files work through the existing staff API and need no new application deployment.", "",
              "1. Sign in as an admin/staff at https://proud-stone-0ec93a000.2.azurestaticapps.net/ and open Competition management.",
              "2. Open `backend/scripts/import_competition_dev_pack.js`, copy its complete contents and run it in the browser developer console on that site. A small import panel appears at the top right of the webpage. Click its Choose File control and select `backend/app/data/database_rescue_dev_competitions.json`. `Promise <pending>` is normal while the script waits for your file. Closing the file picker keeps the panel open so you can retry; Cancel import closes it without making requests. The script uses your existing access token locally; do not paste your token or password into this chat.",
-             "3. The script creates/validates/approves the 15 incidents and creates both competitions as **drafts**. It never publishes, changes existing definitions or creates student submissions. Re-running reuses identical content; conflicting titles stop with an error. A failed run may leave reusable drafts; fix the cause and rerun.",
+             "3. The script creates/validates/approves the 16 incidents and creates all three competitions as **drafts**. It never publishes, changes existing definitions or creates student submissions. Re-running reuses identical content, including the original Easy/Medium competitions if already imported; conflicting titles stop with an error. A failed run may leave reusable drafts; fix the cause and rerun.",
              "4. In Competition management, open each new competition. Choose the intended test class groups and participation window, save, then Publish. Empty class groups mean every student can see a published competition. If the student Competition tab is hidden, configure `COMPETITIONS_ENABLED=True` on the Azure backend and restart it.",
-             "5. Use a student in an allowed class group. Easy should have 5 missions and 50 maximum points; Medium should have 10 missions and 200 maximum points. Every student gets one final answer per mission per competition.", "",
+             "5. Use a student in an allowed class group. Easy should have 5 missions and 50 maximum points; Medium should have 10 missions and 200 maximum points; Investigation should have 1 mission and 20 maximum points. Every student gets one final answer per mission per competition.", "",
              "The script is restricted to the supplied development site's origin and its deployed backend, https://aidb-backend.azurewebsites.net/api/v1. It does not rely on Azure management credentials or direct database access. No commits or pushes are needed to run it.", "",
              "## Exact student test inputs", "",
-             "For every incident select **Incorrect**. Paste **Reference repair SQL** below into the SQL editor and **Complete explanation** into Short explanation. Preview and check the repair before submitting.", "",
+             "For E01-E05 and M01-M10 select **Incorrect**. Paste **Reference repair SQL** below into the SQL editor and **Complete explanation** into Short explanation. Preview and check the repair before submitting. I01 uses the investigation report workflow described below, without a Correct / Incorrect choice.", "",
              "- Complete explanation: proposed diagnosis 4-5/5 and effect 4-5/5; SQL passes all four fixtures. Easy answer points should be 9.5-10/10, Medium 19-20/20 if both criteria fall in those bands. LLM marks can vary; these bands are calibration expectations.",
              "- Correct repair + exact explanation `im not too sure`: expected explanation 0/10; Easy 7.5/10 or Medium 15/20. SQL correctness must not earn explanation marks.",
              "- Original faulty SQL + exact explanation `im not too sure`: SQL must fail at least the visible fixture; expected explanation 0/10 and answer points 0.",
              "- Correct repair + blank explanation: submission must be rejected and the mission must remain editable.",
              "- Correct verdict + correct repair pasted: the original faulty SQL is judged, so SQL points must be 0; the declared verdict contradicts the fault. Use the Incorrect verdict for valid repairs.",
              "- After an accepted submission: return to that competition's Dashboard; show the points and grade; remove the mission edit/review link. Opening its old URL returns to Dashboard. API draft edits/new submissions must return 409. Other unsubmitted missions remain editable.",
-             "- After all required answers, including incorrect ones: participation is Complete and optional feedback appears. No additional completion points are awarded. Only the Medium competition can earn the topic badge because the badge requires a Medium/Hard restoration.",
+             "- After all required answers, including incorrect ones: participation is Complete and optional feedback appears. No additional completion points are awarded. Only the Medium competition can earn the topic badge: Easy has no Medium/Hard incident, and Investigation has only one mission whereas the badge requires two restorations.",
              "- Grading failure: retain the final answer and any 75% SQL points; explanation is pending, not a fabricated zero. Retry explanation grading from Dashboard without creating another submission.", "",
              "Because submissions are final, use another test student or create a separate competition with the same approved incidents to test another answer variant. Do not try to overwrite the first submission.", "",
              "## Exact incident authoring fields and datasets", "",
-             "The importer fills these automatically. For manual entry choose Create Incident > Create from scratch. In Overview use topic `joins`, the stated difficulty and Student response format `Single-query verdict`. In SQL & fault keep one query, set Query name to `Application report`, and select it as the faulty query. Component IDs such as `report` are internal JSON identifiers; retain the ID assigned by the manual form. Fill the complaint, required behaviour, schema, initial SQL, reference SQL and private cause below. In Result comparison settings enable `Require rows in the expected order` and use numeric tolerance `0`. In Datasets add the four datasets with the exact expected columns/rows, marking only `visible` as visible. Use the listed fault type, validate, approve, then select the approved versions when creating each competition. JSON null below means a database NULL cell.", ""]
+             "The importer fills these automatically. For manual entry choose Create Incident > Create from scratch. In Overview use topic `joins` and the stated difficulty. For E01-E05 and M01-M10 use Student response format `Single-query verdict`; in SQL & fault keep one query, name it `Application report`, and select it as faulty. For I01 use `Investigation report`, retain two queries named `Reader directory` and `Reader summary`, and designate only Reader directory as faulty. Component IDs such as `report`, `directory` and `summary` are internal JSON identifiers; retain the IDs assigned by the manual form. Fill the complaint, required behaviour, schema, initial SQL, reference SQL and private cause below. In Result comparison settings enable `Require rows in the expected order` and use numeric tolerance `0`. In Datasets add the four datasets with exact expected outputs for every component, marking only `visible` as visible. Use the listed fault type, validate, approve, then select the approved versions when creating each competition. JSON null below means a database NULL cell.", ""]
     for entry in pack["incidents"]:
         d = entry["document"]
-        lines.extend([f"## {d['title']} ({d['difficulty']})", "", f"Fault type: `{d['fault_template']}`. Report style: `verdict`. Component ID: `report`.", "",
+        culprit = next(c for c in d["components"] if c["id"] == d["culprit_component"])
+        lines.extend([f"## {d['title']} ({d['difficulty']})", "", f"Fault type: `{d['fault_template']}`. Report style: `{d['report_style']}`. Faulty component ID: `{d['culprit_component']}`.", "",
                       "**Application complaint**", "", d["complaint"], "", "**Required application behaviour / component purpose**", "", d["business_rules"], "",
-                      "**Schema SQL**", "", "```sql", d["schema_sql"], "```", "", "**Initial faulty SQL**", "", "```sql", d["components"][0]["query"], "```", "",
-                      "**Reference repair SQL**", "", "```sql", d["components"][0]["reference_query"], "```", "",
+                      "**Schema SQL**", "", "```sql", d["schema_sql"], "```", "", "**Initial faulty SQL**", "", "```sql", culprit["query"], "```", "",
+                      "**Reference repair SQL**", "", "```sql", culprit["reference_query"], "```", "",
                       "**Private fault cause / Complete explanation**", "", d["fault_cause"], "", "**Checkpoint hints**", ""])
         lines.extend(f"{i}. {hint}" for i, hint in enumerate(d["checkpoints"], 1))
+        if d["report_style"] == "investigation":
+            for component in d["components"]:
+                if component["id"] != d["culprit_component"]:
+                    lines.extend(["", f"**Healthy query: {component['label']} (`{component['id']}`)**", "",
+                                  component["purpose"], "", "```sql", component["query"], "```", "",
+                                  "Use the same SQL for its initial and reference query; it must remain correct in every dataset."])
+            sample = entry["sample_answers"][0]["report"]
+            lines.extend(["", "**Exact student investigation steps**", "",
+                          "1. Open I01 under DEV - Database Rescue - Investigation and inspect both application query outputs.",
+                          "2. Paste this SQL in Investigate and click Run investigation. It returns Ari (reader_id 1), who has no location:",
+                          "", "```sql", sample["investigation_sql"], "```", "",
+                          "3. In Evidence gathered enter:", "", sample["evidence"], "",
+                          "4. Select Reader directory as the suspected query component. In Semantic cause enter:", "", sample["diagnosis"], "",
+                          "5. Paste Reference repair SQL into the repair editor. Leave the healthy Reader summary unchanged. Preview and check the repair; all 8 checks (2 queries x 4 datasets) should pass.",
+                          "6. Paste Complete explanation into Effect on application outputs, then Submit incident report. Expected SQL points: 15/20; explanation contributes up to 5/20. Proposed total with the complete explanation: 19-20/20.",
+                          "7. Confirm participation completes and the answer is locked. A blank evidence/diagnosis/repair/explanation or a missing investigation run must reject submission. Selecting Reader summary cannot repair the still-faulty directory.",
+                          "", "For the no-understanding variants, fill Evidence gathered, Semantic cause and Effect on application outputs with `im not too sure`; keep a real investigation run. With the correct repair expect 15/20 SQL points and proposed explanation 0/10; with the original faulty SQL expect 0 points.",
+                          "For direct API tests, run investigation SQL through the mission's /runs endpoint and put its returned run_id in the report before saving and submitting. The JSON sample reports omit run_id because it is allocated at runtime."])
         lines.extend(["", "**Datasets and exact expected outputs**", ""])
         for s in d["scenarios"]:
-            lines.extend([f"Dataset `{s['id']}` ({'visible' if s['visible'] else 'hidden'}):", "", "```sql", s["seed_sql"] or "-- Empty dataset: leave the records SQL field blank.", "```", "", "```json", json.dumps(s["approved_outputs"]["report"], indent=2), "```", ""])
+            outputs = s["approved_outputs"]["report"] if d["report_style"] == "verdict" else s["approved_outputs"]
+            lines.extend([f"Dataset `{s['id']}` ({'visible' if s['visible'] else 'hidden'}):", "", "```sql", s["seed_sql"] or "-- Empty dataset: leave the records SQL field blank.", "```", "", "```json", json.dumps(outputs, indent=2), "```", ""])
     lines.extend(["## Rebuild and check locally", "", "```powershell", ".\\.venv\\Scripts\\python.exe backend\\scripts\\build_competition_dev_pack.py", ".\\.venv\\Scripts\\python.exe -m pytest backend/competition_tests/test_dev_competitions.py -q", "```", "",
                   "Local tests validate every independently authored oracle, verify repairs and original faults, and exercise importing through the real staff/student APIs with mocked Azure grading. They do not write to Azure. Real grading still requires working Azure OpenAI settings on the deployed backend.", ""])
     return "\n".join(lines)

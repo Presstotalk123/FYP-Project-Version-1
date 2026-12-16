@@ -25,3 +25,6 @@
   .category { width: auto; }
   .content { width: 100%; }
 }
+.pageHead:global(.page-head) { flex-wrap: wrap; }
+.pageHead:global(.page-head) > :first-child { flex: 1 1 240px; }
+.pageHead:global(.page-head) :global(.button-row) { flex: 0 1 auto; flex-wrap: wrap; }

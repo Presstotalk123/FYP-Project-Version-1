@@ -6,6 +6,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
+from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -130,6 +131,11 @@ def submit_item(part_id: int, key: str, body: SubmitRequest, db: Session = Depen
     result["explanation_grade"] = explanation_grading.public_grade(explanation_grading.grade_submission(db, result["id"]))
     result["answer_score"] = service.answer_score_for_submission(db, result["id"])
     return result
+
+
+@student.post("/competition-sessions/{part_id}/items/{key}/retry")
+def retry_stage(part_id: int, key: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    return service.retry_stage(db, part_id, key, user)
 
 
 @student.post("/competition-sessions/{part_id}/items/{key}/submissions/{submission_id}/explanation-grade/retry")
@@ -430,21 +436,21 @@ def preview(incident_id: int, db: Session = Depends(get_db)):
                           "reference": execute(doc["schema_sql"], scenario["seed_sql"], c["reference_query"], preview=True)} for c in doc["components"]]}
 
 
-def admin_competition(row):
+def admin_competition(row, db):
     return {"id": row.id, "title": row.title, "description": row.description, "topic": row.topic, "config": service.competition_config(row),
             "published": bool(row.published), "opens_at": service.utc(row.opens_at), "closes_at": service.utc(row.closes_at),
-            "content_hash": row.content_hash}
+            "content_hash": row.content_hash, "content_editable": service.content_editable(db, row)}
 
 
 @staff.get("/competitions")
 def admin_competitions(db: Session = Depends(get_db)):
-    return [admin_competition(row) for row in db.query(Competition).filter_by(is_deleted=0).order_by(Competition.id.desc())]
+    return [admin_competition(row, db) for row in db.query(Competition).filter_by(is_deleted=0).order_by(Competition.id.desc())]
 
 
 @staff.get("/competitions/practice")
 def admin_practice(db: Session = Depends(get_db), user: User = Depends(require_staff_role)):
     starter = ensure_practice(db, user)
-    return admin_competition(latest_practice(db) or starter)
+    return admin_competition(latest_practice(db) or starter, db)
 
 
 @staff.post("/competitions")
@@ -453,7 +459,7 @@ def create_competition(body: CompetitionWrite, db: Session = Depends(get_db), us
                       opens_at=service.utc(body.opens_at), closes_at=service.utc(body.closes_at), created_by=user.id)
     db.add(row)
     db.commit()
-    return admin_competition(row)
+    return admin_competition(row, db)
 
 
 @staff.delete("/competitions")
@@ -468,7 +474,7 @@ def admin_detail(competition_id: int, db: Session = Depends(get_db)):
     row = db.get(Competition, competition_id)
     if not row or row.is_deleted:
         service.fail("Competition not found.", 404)
-    return admin_competition(row)
+    return admin_competition(row, db)
 
 
 @staff.put("/competitions/{competition_id}")
@@ -477,20 +483,35 @@ def edit_competition(competition_id: int, body: CompetitionWrite, db: Session = 
     if not row or row.is_deleted:
         service.fail("Competition not found.", 404)
     practice = bool(row.config.get("practice"))
-    if practice != body.config.practice:
+    if practice != body.config.practice or bool(row.config.get("multi_stage")) != body.config.multi_stage:
         service.fail("The competition mode cannot be changed. Create a new competition instead.")
-    if not practice and (row.published or row.content_hash):
+    multi_stage = bool(row.config.get("multi_stage"))
+    if not service.content_editable(db, row):
+        if multi_stage:
+            service.fail("Students have joined this competition. Create an editable copy to change its questions or stage order.", 409)
         service.fail("Published competition content is frozen. Create a new competition to change it.")
-    if practice:
+    if practice or (multi_stage and (row.published or row.content_hash)):
         validate_competition_versions(db, body.topic, body.config.model_dump())
+    values = {"config": body.config.model_dump()}
     for key in ("title", "description", "topic", "opens_at", "closes_at"):
         value = getattr(body, key)
-        setattr(row, key, service.utc(value) if key in {"opens_at", "closes_at"} else value)
-    row.config = body.config.model_dump()
-    if practice:
-        row.content_hash = competition_hash(db, row)
+        values[key] = service.utc(value) if key in {"opens_at", "closes_at"} else value
+    if practice or (multi_stage and (row.published or row.content_hash)):
+        values["content_hash"] = competition_hash(db, row, definition=body)
+    if multi_stage:
+        # The condition also protects SQLite, where FOR UPDATE is ignored.
+        joined = db.query(CompetitionParticipation.id).filter(CompetitionParticipation.competition_id == row.id).exists()
+        changed = db.execute(update(Competition).where(Competition.id == row.id, ~joined)
+                             .values(**values).execution_options(synchronize_session=False))
+        if changed.rowcount != 1:
+            db.rollback()
+            service.fail("Students have joined this competition. Create an editable copy to change its questions or stage order.", 409)
+    else:
+        for key, value in values.items():
+            setattr(row, key, value)
     db.commit()
-    return admin_competition(row)
+    db.refresh(row)
+    return admin_competition(row, db)
 
 
 @staff.post("/competitions/{competition_id}/publish")
@@ -499,17 +520,17 @@ def publish_competition(competition_id: int, db: Session = Depends(get_db)):
     if not row or row.is_deleted:
         service.fail("Competition not found.", 404)
     if row.published:
-        return admin_competition(row)
+        return admin_competition(row, db)
     # Republish the original frozen definition, including retired incident versions.
     if row.content_hash and not row.config.get("practice"):
         row.published = 1
         db.commit()
-        return admin_competition(row)
+        return admin_competition(row, db)
     validate_competition_versions(db, row.topic, row.config)
     row.content_hash = competition_hash(db, row)
     row.published = 1
     db.commit()
-    return admin_competition(row)
+    return admin_competition(row, db)
 
 
 def validate_competition_versions(db, topic, config):
@@ -526,13 +547,14 @@ def validate_competition_versions(db, topic, config):
     if any(v.document["topic"].lower() != topic.lower() for v in versions):
         service.fail("All incidents must match the competition topic.")
     schemas = [digest(v.document["schema_sql"]) for v in versions]
-    if len(schemas) != len(set(schemas)):
+    if not config.get("multi_stage") and len(schemas) != len(set(schemas)):
         service.fail("Use distinct schemas for independent incidents.")
 
 
-def competition_hash(db, row):
-    return digest({"title": row.title, "topic": row.topic, "config": row.config,
-                   "versions": [db.get(CompetitionIncidentVersion, i).content_hash for i in row.config["missions"]]})
+def competition_hash(db, row, *, definition=None):
+    config = definition.config.model_dump() if definition else row.config
+    return digest({"title": definition.title if definition else row.title, "topic": definition.topic if definition else row.topic, "config": config,
+                   "versions": [db.get(CompetitionIncidentVersion, i).content_hash for i in config["missions"]]})
 
 
 @staff.post("/competitions/{competition_id}/unpublish")
@@ -542,7 +564,7 @@ def unpublish_competition(competition_id: int, db: Session = Depends(get_db)):
         service.fail("Competition not found.", 404)
     row.published = 0
     db.commit()
-    return admin_competition(row)
+    return admin_competition(row, db)
 
 
 @staff.delete("/competitions/{competition_id}")
@@ -564,7 +586,7 @@ def window(competition_id: int, body: WindowRequest, db: Session = Depends(get_d
         service.fail("Practice is always available and cannot have a participation window.")
     row.opens_at, row.closes_at = service.utc(body.opens_at), service.utc(body.closes_at)
     db.commit()
-    return admin_competition(row)
+    return admin_competition(row, db)
 
 
 @staff.get("/competitions/{competition_id}/participants")

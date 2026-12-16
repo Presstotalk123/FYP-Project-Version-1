@@ -82,6 +82,10 @@ def join(db, competition_id, user):
     comp = get_competition(db, competition_id, user, mutate=True)
     if user.role != UserRole.STUDENT:
         fail("Use the instructor incident preview to rehearse; staff do not enter participant rankings.", 403)
+    if comp.config.get("multi_stage"):
+        # Serialise the first join with edits to the published stage order.
+        db.refresh(comp, with_for_update=True)
+        comp = get_competition(db, competition_id, user, mutate=True)
     part = db.query(CompetitionParticipation).filter_by(competition_id=comp.id, user_id=user.id).first()
     if part:
         if comp.config.get("practice"):
@@ -178,9 +182,16 @@ def item_versions(db, part, comp):
 def competition_config(comp):
     """Expose current settings while preserving frozen legacy JSON in storage."""
     config = comp.config
-    return {"practice": config.get("practice", False), "missions": config["missions"], "class_groups": config.get("class_groups", []),
+    return {"practice": config.get("practice", False), "multi_stage": config.get("multi_stage", False),
+            "missions": config["missions"], "class_groups": config.get("class_groups", []),
             "leaderboard": config.get("leaderboard", True), "time_tiebreak": config.get("time_tiebreak", True),
             "points": config.get("points", config.get("restoration_xp", {"easy": 10, "medium": 20, "hard": 30}))}
+
+
+def content_editable(db, comp):
+    if comp.config.get("multi_stage"):
+        return not db.query(CompetitionParticipation.id).filter_by(competition_id=comp.id).first()
+    return bool(comp.config.get("practice") or not (comp.published or comp.content_hash))
 
 
 def item(db, participation_id, key, user, *, mutate=False):
@@ -188,6 +199,11 @@ def item(db, participation_id, key, user, *, mutate=False):
     ids = item_versions(db, part, comp)
     if key not in ids:
         fail("Incident not found in this competition.", 404)
+    if comp.config.get("multi_stage"):
+        previous = list(ids)[:list(ids).index(key)]
+        solved = {d.item_key for d in db.query(CompetitionDraft).filter_by(participation_id=participation_id, restored=1)}
+        if not set(previous).issubset(solved):
+            fail("Solve the previous stages before opening this stage.", 403)
     version = db.get(CompetitionIncidentVersion, ids[key])
     if not version:
         fail("The published incident is unavailable.", 503)
@@ -207,6 +223,32 @@ def get_draft(db, participation_id, key):
             db.rollback()
         draft = db.query(CompetitionDraft).filter_by(participation_id=participation_id, item_key=key).one()
     return draft
+
+
+def retry_stage(db, part_id, key, user):
+    part, comp, _version = item(db, part_id, key, user)
+    if not comp.config.get("multi_stage"):
+        fail("Only multi-stage competitions allow retrying an unsolved stage.", 403)
+    user_id = user.id
+    token = acquire(db, user_id)
+    try:
+        # Recheck ownership, availability and prerequisites under the same lease
+        # used by submissions so a retry cannot reopen a solved/pending stage.
+        item(db, part_id, key, user, mutate=False)
+        get_competition(db, comp.id, user, mutate=True)
+        draft = db.query(CompetitionDraft).filter_by(participation_id=part_id, item_key=key).first()
+        latest = db.query(CompetitionSubmission).filter_by(participation_id=part_id, item_key=key).order_by(CompetitionSubmission.id.desc()).first()
+        if not draft or draft.restored or not latest or latest.status != "graded" or (latest.result or {}).get("restored"):
+            fail("Only a judged, unsolved stage can be retried.", 409)
+        if draft.submitted:
+            draft.submitted = 0
+            draft.revision += 1
+            event(db, part_id, "stage_retry_started", item_key=key, payload={"previous_submission_id": latest.id, "revision": draft.revision})
+            db.commit()
+        # A repeated request leaves any newer edits intact.
+        return {"revision": draft.revision, "report": draft.payload, "submitted": False}
+    finally:
+        release(db, user_id, token)
 
 
 def save_draft(db, part_id, key, user, request):
@@ -257,6 +299,8 @@ def finish_phase(db, part_id, phase, user):
     part, comp = participation(db, part_id, user, mutate=True)
     if phase != "gameplay":
         fail("Unknown competition stage.", 404)
+    if comp.config.get("multi_stage") and not summary(db, part, comp)["participation_complete"]:
+        fail("Solve every stage to complete this competition.")
     keys = list(item_versions(db, part, comp))
     submitted = {d.item_key for d in db.query(CompetitionDraft).filter_by(participation_id=part_id, submitted=1)}
     if not set(keys).issubset(submitted):
@@ -396,7 +440,7 @@ def submit_report(db, part_id, key, user, request):
         draft.submitted = 1  # Presence/attempt requirements already passed; grading is independent.
         submission_id = existing.id
         submitted_keys = {d.item_key for d in db.query(CompetitionDraft).filter_by(participation_id=part_id, submitted=1)}
-        if set(item_versions(db, part, comp)).issubset(submitted_keys):
+        if not comp.config.get("multi_stage") and set(item_versions(db, part, comp)).issubset(submitted_keys):
             part.phase, part.phase_active = "complete", 0
         event(db, part_id, "report_accepted", item_key=key, payload={"submission_id": submission_id, "incident_version_id": version_id})
         db.commit()  # Immutable report survives worker failure; release pool slot.
@@ -414,6 +458,10 @@ def submit_report(db, part_id, key, user, request):
         draft.restored = int(bool(draft.restored) or result["restored"])
         if result["restored"]:
             _award(db, part_id, key, "restoration", config["points"][document["difficulty"]], submission_id)
+        if comp.config.get("multi_stage"):
+            solved = {d.item_key for d in db.query(CompetitionDraft).filter_by(participation_id=part_id, restored=1)}
+            if set(item_versions(db, part, comp)).issubset(solved):
+                part.phase, part.phase_active = "complete", 0
         event(db, part_id, "report_submitted", item_key=key, payload={"submission_id": submission_id, "incident_version_id": version_id, "restored": result["restored"]})
         db.commit()
         return submission_response(existing, comp)
@@ -452,6 +500,9 @@ def public_incident(db, part_id, key, user):
     db.commit()
     public = {k: document[k] for k in ("title", "topic", "difficulty", "complaint", "business_rules", "schema_sql")}
     public["report_style"] = document.get("report_style", "investigation")
+    if comp.config.get("multi_stage"):
+        public["stage"] = {"number": list(item_versions(db, part, comp)).index(key) + 1,
+                           "total": len(comp.config["missions"]), "story": comp.description}
     public["points"] = attempt_config(db, part, comp)["points"][document["difficulty"]]
     public["components"] = [{k: c[k] for k in ("id", "label", "purpose", "query")} for c in document["components"]]
     public["features"] = [{"component_id": c["id"], "label": c["label"], "output": execute(document["schema_sql"], scenario["seed_sql"], c["query"], preview=True)} for c in document["components"]]
@@ -474,7 +525,8 @@ def summary(db, part, comp):
     latest = {}
     for submission in db.query(CompetitionSubmission).filter_by(participation_id=part.id).order_by(CompetitionSubmission.id):
         latest[submission.item_key] = submission
-    for key, version_id in item_versions(db, part, comp).items():
+    previous_solved = True
+    for index, (key, version_id) in enumerate(item_versions(db, part, comp).items()):
         version = db.get(CompetitionIncidentVersion, version_id)
         draft = drafts.get(key)
         entry = {"key": key, "title": version.document["title"], "difficulty": version.document["difficulty"],
@@ -484,19 +536,25 @@ def summary(db, part, comp):
         entry["answer_score"] = scores[key]
         submission = latest.get(key)
         entry["explanation_grade"] = public_grade(submission.explanation_grade) if submission else None
+        entry["locked"] = bool(comp.config.get("multi_stage") and not previous_solved)
+        entry["stage"] = index + 1 if comp.config.get("multi_stage") else None
+        entry["can_retry"] = bool(comp.config.get("multi_stage") and previous_solved and entry["submitted"]
+                                  and not entry["restored"] and submission and submission.status == "graded")
+        previous_solved = previous_solved and entry["restored"]
         items.append(entry)
     restorations = db.query(CompetitionReward).filter_by(participation_id=part.id, kind="restoration").all()
     restorations = [r for r in restorations if r.item_key in scores]
     difficult = any(i["difficulty"] in {"medium", "hard"} and i["key"] in {r.item_key for r in restorations} for i in items)
     badges = [f"{comp.topic.title()} Rescuer"] if len(restorations) >= 2 and difficult else []
-    complete = all(i["submitted"] for i in items)
+    complete = all(i["restored"] if comp.config.get("multi_stage") else i["submitted"] for i in items)
     return {"id": part.id, "competition_id": comp.id, "phase": "complete" if complete else "gameplay",
             "participation_complete": complete,
             "points": round(sum(s["total_score"] for s in scores.values()), 2), "badges": badges, "items": items}
 
 
 def metadata(comp):
-    return {"id": comp.id, "title": comp.title, "description": comp.description, "topic": comp.topic, "practice": bool(comp.config.get("practice")),
+    return {"id": comp.id, "title": comp.title, "description": comp.description, "topic": comp.topic,
+            "practice": bool(comp.config.get("practice")), "multi_stage": bool(comp.config.get("multi_stage")),
             "opens_at": utc(comp.opens_at), "closes_at": utc(comp.closes_at), "open": within_window(comp),
             "mission_count": len(comp.config["missions"]), "time_tiebreak": competition_config(comp)["time_tiebreak"]}
 

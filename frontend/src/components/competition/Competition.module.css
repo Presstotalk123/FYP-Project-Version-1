@@ -77,6 +77,10 @@
 .missionToolbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 240px); gap: 18px; }
 .missionToolbar .field { margin: 0; }
 .missionCard { display: flex; flex-direction: column; gap: 16px; }
+.missionCard[data-locked="true"] { background: var(--surface-brand); border-style: dashed; }
+.stageOrder { padding-left: 24px; }
+.stageOrder li { padding: 12px 0; overflow-wrap: anywhere; }
+.stageOrder li > .row { margin-top: 8px; }
 .missionCard h3 { margin: 0; font-size: 18px; line-height: 1.45; overflow-wrap: anywhere; }
 .missionCard > a { align-self: flex-start; margin-top: auto; }
 .missionStatus { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-muted); }

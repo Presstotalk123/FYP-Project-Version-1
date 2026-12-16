@@ -1,4 +1,4 @@
-"""Build private, synthetic competition content and exact answer cases, including practice.
+"""Build private, synthetic competition content and exact answer cases, including practice and multi-stage stories.
 
 Run from the repository root. This writes local files only; it never connects to
 an application database, calls Azure, approves incidents or publishes anything.
@@ -72,6 +72,58 @@ def practice_incidents():
         cases.append({"key": f"P{index:02}", "document": document,
                       "sample_answers": verdict_samples(component["query"], component["reference_query"], document["fault_cause"])})
     return cases
+
+
+def staged_incidents():
+    """One campus food-drive story, shared tables and three SQL concepts."""
+    schema = (
+        "CREATE TABLE DriveCentres(centre_id INTEGER PRIMARY KEY, centre_name TEXT);\n"
+        "CREATE TABLE DriveDonations(donation_id INTEGER PRIMARY KEY, centre_id INTEGER REFERENCES DriveCentres(centre_id), donor TEXT, items INTEGER NOT NULL, status TEXT NOT NULL);"
+    )
+    datasets = [
+        ("visible", {"DriveCentres": [(1, "North"), (2, "East"), (3, "West"), (4, "South")],
+                     "DriveDonations": [(1, 1, "Aisha", 6, "CONFIRMED"), (2, 1, "Ben", 5, "CONFIRMED"),
+                                        (3, 2, "Chen", 12, "PENDING"), (4, 2, "Devi", 4, "CONFIRMED"),
+                                        (5, 4, "Eli", 12, "CONFIRMED"), (6, 4, "Farah", 2, "CONFIRMED")]}),
+        ("threshold_and_names", {"DriveCentres": [(9, "Same"), (4, "Same")],
+                                 "DriveDonations": [(21, 4, "Gita", 5, "CONFIRMED"), (22, 4, "Hari", 5, "CONFIRMED"),
+                                                    (23, 9, "Ivy", 9, "CONFIRMED"), (24, 9, "Jin", 20, "PENDING")]}),
+        ("no_confirmed", {"DriveCentres": [(7, "Quiet")], "DriveDonations": [(31, 7, "Kai", 100, "PENDING")]}),
+        ("empty", {}),
+    ]
+    expected = [
+        [[[1, "Aisha", 6], [2, "Ben", 5], [4, "Devi", 4], [5, "Eli", 12], [6, "Farah", 2]],
+         [[21, "Gita", 5], [22, "Hari", 5], [23, "Ivy", 9]], [], []],
+        [[[1, "North", 2], [2, "East", 1], [3, "West", 0], [4, "South", 2]],
+         [[4, "Same", 2], [9, "Same", 1]], [[7, "Quiet", 0]], []],
+        [[[1, "North", 11], [4, "South", 14]], [[4, "Same", 10]], [], []],
+    ]
+    definitions = [
+        ("easy", "Food drive: verify confirmed donations",
+         "The campus food-drive coordinator's packing list contains pending pledges, so volunteers are preparing parcels that have not been confirmed.",
+         "Show donation_id, donor and items for CONFIRMED donations only, ordered by donation_id. Pending pledges must not be packed.",
+         "SELECT donation_id, donor, items FROM DriveDonations WHERE status='PENDING' ORDER BY donation_id;",
+         "SELECT donation_id, donor, items FROM DriveDonations WHERE status='CONFIRMED' ORDER BY donation_id;",
+         "The WHERE condition selects PENDING pledges instead of CONFIRMED donations. Filter status='CONFIRMED' so the packing list contains only verified donations: Aisha, Ben, Devi, Eli and Farah in the visible records. Chen's pending pledge must be excluded.",
+         ["donation_id", "donor", "items"]),
+        ("medium", "Food drive: keep every collection centre",
+         "With the confirmed packing list fixed, the coordinator checks collection-centre coverage. West has disappeared because it has no confirmed donation yet.",
+         "Show every collection centre with the number of CONFIRMED donations, including zero for centres with none. Keep separate centres even when their names match. Order by centre_id.",
+         "SELECT c.centre_id, c.centre_name, COUNT(d.donation_id) AS confirmed_donations FROM DriveCentres c INNER JOIN DriveDonations d ON d.centre_id=c.centre_id AND d.status='CONFIRMED' GROUP BY c.centre_id, c.centre_name ORDER BY c.centre_id;",
+         "SELECT c.centre_id, c.centre_name, COUNT(d.donation_id) AS confirmed_donations FROM DriveCentres c LEFT JOIN DriveDonations d ON d.centre_id=c.centre_id AND d.status='CONFIRMED' GROUP BY c.centre_id, c.centre_name ORDER BY c.centre_id;",
+         "The INNER JOIN removes centres without matching confirmed donations. Use LEFT JOIN and retain the status filter in ON to preserve every centre. COUNT(d.donation_id) counts matched donations without counting the NULL placeholder: West must appear with zero, while East has one confirmed donation and its pending pledge is ignored.",
+         ["centre_id", "centre_name", "confirmed_donations"]),
+        ("medium", "Food drive: schedule bulk pickups",
+         "Now every centre is visible, but the food-drive pickup report misses North even though its confirmed donations together reach the ten-item pickup threshold.",
+         "Show centres whose combined CONFIRMED donation items total at least 10, with their complete total_items. Apply the threshold after adding all confirmed donations per centre; ignore pending pledges. Keep distinct centre IDs and order by centre_id.",
+         "SELECT c.centre_id, c.centre_name, SUM(d.items) AS total_items FROM DriveCentres c JOIN DriveDonations d ON d.centre_id=c.centre_id WHERE d.status='CONFIRMED' AND d.items>=10 GROUP BY c.centre_id, c.centre_name ORDER BY c.centre_id;",
+         "SELECT c.centre_id, c.centre_name, SUM(d.items) AS total_items FROM DriveCentres c JOIN DriveDonations d ON d.centre_id=c.centre_id WHERE d.status='CONFIRMED' GROUP BY c.centre_id, c.centre_name HAVING SUM(d.items)>=10 ORDER BY c.centre_id;",
+         "WHERE d.items>=10 filters individual donations before summing. Group all confirmed donations per centre, then use HAVING SUM(d.items)>=10 to apply the pickup threshold to the combined total. North's 6+5 qualifies with 11; South must total 12+2=14, not 12. A total of exactly 10 qualifies, and pending pledges never contribute.",
+         ["centre_id", "centre_name", "total_items"]),
+    ]
+    return [incident(f"S{index + 1:02}", difficulty, title, complaint, rules, schema, faulty, reference, cause, columns,
+                     [(name, tables, rows) for (name, tables), rows in zip(datasets, expected[index])])
+            for index, (difficulty, title, complaint, rules, faulty, reference, cause, columns) in enumerate(definitions)]
 
 
 def investigation_incident():
@@ -355,6 +407,14 @@ def build_pack():
                          "config": {"practice": True, "class_groups": [], "leaderboard": False,
                                     "points": {"easy": 10, "medium": 20, "hard": 30}, "time_tiebreak": False},
                          "opens_at": None, "closes_at": None})
+    stages = staged_incidents()
+    cases.extend(stages)
+    competitions.append({"key": "multi-stage", "title": "DEV - Database Rescue - Campus Food Drive",
+                         "description": "The campus food drive needs reliable reports before pickup day. Help its coordinator verify confirmed donations, restore the collection-centre overview, and schedule bulk pickups. The stages share the same centres and donations but test filtering, LEFT JOIN, and GROUP BY with HAVING. Solve each stage to unlock the next.",
+                         "topic": "joins", "incident_keys": [entry["key"] for entry in stages],
+                         "config": {"multi_stage": True, "class_groups": [], "leaderboard": True,
+                                    "points": {"easy": 10, "medium": 20, "hard": 30}, "time_tiebreak": True},
+                         "opens_at": None, "closes_at": None})
     return {
         "version": "rescue-dev-competitions-v1", "origin": "Original synthetic teaching and development fixtures; no external question-bank content.",
         "notes": "Private instructor material. Expected SQL outputs are exact. LLM score bands are proposed calibration labels, not measured scores or guarantees. All incidents deliberately contain an incorrect query.",
@@ -366,30 +426,30 @@ def build_pack():
 def guide(pack):
     lines = ["# Azure development competition test cases", "",
              "Private instructor material: this file contains repairs, hidden datasets and answer keys. Do not put it in frontend/public or show it to students.", "",
-             "The pack creates **DEV - Database Rescue - Easy** (5 verdict incidents, 50 maximum points), **DEV - Database Rescue - Medium** (10 verdict incidents, 200 maximum points), **DEV - Database Rescue - Investigation** (1 medium investigation incident with two queries, 20 maximum points), and **Practice competition** (3 easy verdict incidents, 30 maximum points). The three DEV competitions use the joins topic; Practice uses sql-basics. Each incident contains exactly one incorrect query; I01 also includes a healthy reader summary. Practice covers filtering (P01), DISTINCT (P02), and sorting (P03), and allows unlimited retries.", "",
+             "The pack creates **DEV - Database Rescue - Easy** (5 verdict incidents, 50 maximum points), **DEV - Database Rescue - Medium** (10 verdict incidents, 200 maximum points), **DEV - Database Rescue - Investigation** (1 medium investigation incident with two queries, 20 maximum points), **Practice competition** (3 easy verdict incidents, 30 maximum points), and **DEV - Database Rescue - Campus Food Drive** (3 related stages, 50 maximum points). The four DEV competitions use the joins topic; Practice uses sql-basics. Each incident contains exactly one incorrect query; I01 also includes a healthy reader summary. Practice covers filtering (P01), DISTINCT (P02), and sorting (P03), and allows unlimited retries.", "",
              "## Run these locally", "",
-             "The disposable local preview automatically includes all four competitions, already approved and published, alongside the original presentation competition. Start or restart it from the repository root with `.\\.venv\\Scripts\\python.exe backend\\competition_tests\\browser_server.py`, then open http://127.0.0.1:3017/student/competitions using the local student login described in COMPETITION_README.md. Staff can see all 19 imported incidents under Incident Management. No browser importer is needed locally. Restarting this preview restores the original examples and resets its temporary student work; the full application and Azure databases are unaffected.", "",
+             "The disposable local preview automatically includes all five competitions, already approved and published, alongside the original presentation competition. Start or restart it from the repository root with `.\\.venv\\Scripts\\python.exe backend\\competition_tests\\browser_server.py`, then open http://127.0.0.1:3017/student/competitions using the local student login described in COMPETITION_README.md. Staff can see all 22 imported incidents under Incident Management. No browser importer is needed locally. Restarting this preview restores the original examples and resets its temporary student work; the full application and Azure databases are unaffected.", "",
              "## Add these to the deployed development site", "",
-             "The deployment workflow watches `developer`; deploying code does not insert competition data. Deploy the practice competition feature before importing this updated pack: the backend must accept config.practice and support repeatable practice sessions. The importer uses the staff API to load data; it does not deploy code.", "",
+             "The deployment workflow watches `developer`; deploying code does not insert competition data. Deploy the practice and multi-stage competition features before importing this updated pack: the backend must accept config.practice and config.multi_stage, support repeatable practice sessions, and enforce stage prerequisites. The importer uses the staff API to load data; it does not deploy code.", "",
              "1. Sign in as an admin/staff at https://proud-stone-0ec93a000.2.azurestaticapps.net/ and open Competition management.",
              "2. Open `backend/scripts/import_competition_dev_pack.js`, copy its complete contents and run it in the browser developer console on that site. A small import panel appears at the top right of the webpage. Click its Choose File control and select `backend/app/data/database_rescue_dev_competitions.json`. `Promise <pending>` is normal while the script waits for your file. Closing the file picker keeps the panel open so you can retry; Cancel import closes it without making requests. The script uses your existing access token locally; do not paste your token or password into this chat.",
-             "3. The script creates/validates/approves the 19 incidents and creates all four competitions as **drafts**. It never publishes, changes existing definitions or creates student submissions. Re-running reuses identical content, including the original Easy/Medium competitions if already imported; conflicting titles stop with an error. A failed run may leave reusable drafts; fix the cause and rerun.",
-             "4. In Competition management, open each new competition. For the three DEV competitions, choose the intended test class groups and participation window, save, then Publish. For Practice competition, keep practice mode, all class groups, no dates and no leaderboard; publish it to show the prominent practice card. Empty class groups mean every student can see a published competition. If the student Competition tab is hidden, configure `COMPETITIONS_ENABLED=True` on the Azure backend and restart it.",
-             "5. Use a student in an allowed class group. Easy should have 5 missions and 50 maximum points; Medium should have 10 missions and 200 maximum points; Investigation should have 1 mission and 20 maximum points. Practice should have 3 Easy missions and 30 maximum points. A submitted answer is final within its session; students can start Practice again without limit. Each restart clears the current answers and points without displaying an attempt number.", "",
+             "3. The script creates/validates/approves the 22 incidents and creates all five competitions as **drafts**. It never publishes, changes existing definitions or creates student submissions. Re-running reuses identical content, including the original Easy/Medium competitions if already imported; conflicting titles stop with an error. A failed run may leave reusable drafts; fix the cause and rerun.",
+             "4. In Competition management, open each new competition. For the four DEV competitions, choose the intended test class groups and participation window, save, then Publish. For Practice competition, keep practice mode, all class groups, no dates and no leaderboard; publish it to show the prominent practice card. Empty class groups mean every student can see a published competition. If the student Competition tab is hidden, configure `COMPETITIONS_ENABLED=True` on the Azure backend and restart it.",
+             "5. Use a student in an allowed class group. Easy should have 5 missions and 50 maximum points; Medium should have 10 missions and 200 maximum points; Investigation should have 1 mission and 20 maximum points. Campus Food Drive should have three stages and 50 maximum points, with stages 2 and 3 initially locked. A failed submission must leave later stages locked; use Retry stage to submit a new repair. Only a successful submitted repair unlocks the next stage; merely checking a repair or receiving explanation points cannot unlock it. Practice should have 3 Easy missions and 30 maximum points. A submitted answer is final within its session; students can start Practice again without limit. Each restart clears the current answers and points without displaying an attempt number.", "",
              "The script is restricted to the supplied development site's origin and its deployed backend, https://aidb-backend.azurewebsites.net/api/v1. It does not rely on Azure management credentials or direct database access. Once the feature is deployed, no additional commits or pushes are needed to import this data.", "",
              "## Exact student test inputs", "",
-             "For E01-E05, M01-M10 and P01-P03 select **Incorrect**. Paste **Reference repair SQL** below into the SQL editor and **Complete explanation** into Short explanation. Preview and check the repair before submitting. I01 uses the investigation report workflow described below, without a Correct / Incorrect choice.", "",
+             "For E01-E05, M01-M10, P01-P03 and S01-S03 select **Incorrect**. Paste **Reference repair SQL** below into the SQL editor and **Complete explanation** into Short explanation. Preview and check the repair before submitting. I01 uses the investigation report workflow described below, without a Correct / Incorrect choice.", "",
              "- Complete explanation: proposed diagnosis 4-5/5 and effect 4-5/5; SQL passes all fixtures (three for practice, four for the other incidents). Easy answer points should be 9.5-10/10, Medium 19-20/20 if both criteria fall in those bands. LLM marks can vary; these bands are calibration expectations.",
              "- Correct repair + exact explanation `im not too sure`: expected explanation 0/10; Easy 7.5/10 or Medium 15/20. SQL correctness must not earn explanation marks.",
              "- Original faulty SQL + exact explanation `im not too sure`: SQL must fail at least the visible fixture; expected explanation 0/10 and answer points 0.",
              "- Correct repair + blank explanation: submission must be rejected and the mission must remain editable.",
              "- Correct verdict + correct repair pasted: the original faulty SQL is judged, so SQL points must be 0; the declared verdict contradicts the fault. Use the Incorrect verdict for valid repairs.",
-             "- After an accepted submission: return to that competition's Dashboard; show the points and grade; remove the mission edit/review link. Opening its old URL returns to Dashboard. API draft edits/new submissions must return 409. Other unsubmitted missions remain editable.",
-             "- After all required answers, including incorrect ones: participation is Complete and optional feedback appears. No additional completion points are awarded. Only the Medium competition can earn the topic badge: Easy has no Medium/Hard incident, and Investigation has only one mission whereas the badge requires two restorations.",
+             "- After an accepted submission: return to that competition's Dashboard; show the points and grade; remove the mission edit/review link. Opening its old URL returns to Dashboard. API draft edits/new submissions must return 409 until an unsolved story stage is explicitly retried. Solved story stages stay complete. Other available, unsubmitted missions remain editable.",
+             "- For independent competitions, after all required answers, including incorrect ones: participation is Complete and optional feedback appears. No additional completion points are awarded. The Medium and Campus Food Drive competitions can earn the topic badge: Easy has no Medium/Hard incident, and Investigation has only one mission whereas the badge requires two restorations. Campus Food Drive includes medium stages and completes only after all three stages are solved.",
              "- Grading failure: retain the final answer and any 75% SQL points; explanation is pending, not a fabricated zero. Retry explanation grading from Dashboard without creating another submission.", "",
-             "For Practice, use Practise again to start a fresh session and test another answer variant; earlier submissions remain available to staff. For the three DEV competitions, use another test student or create a separate competition with the same approved incidents to test another answer variant. Do not try to overwrite the first submission.", "",
+             "For the food-drive story, use Retry stage after an unsuccessful submission; a solved stage stays complete, and all three stages must be solved to complete participation. For Practice, use Start new attempt to start a fresh session and test another answer variant; earlier submissions remain available to staff. For the independent DEV competitions, use another test student or create a separate competition with the same approved incidents to test another answer variant. Do not try to overwrite the first submission.", "",
              "## Exact incident authoring fields and datasets", "",
-             "The importer fills these automatically. For manual entry choose Create Incident > Create from scratch. In Overview use topic `joins` for E/M/I incidents and `sql-basics` for P01-P03, with the stated difficulty. For E01-E05 and M01-M10 use Student response format `Single-query verdict`; in SQL & fault keep one query, name it `Application report`, and select it as faulty. For P01-P03 use `Single-query verdict` with one faulty query named `Application query`. For I01 use `Investigation report`, retain two queries named `Reader directory` and `Reader summary`, and designate only Reader directory as faulty. Component IDs such as `report`, `directory` and `summary` are internal JSON identifiers; retain the IDs assigned by the manual form. Fill the complaint, required behaviour, schema, initial SQL, reference SQL and private cause below. In Result comparison settings enable `Require rows in the expected order` for E/M/I incidents and P03, leave it disabled for P01/P02, and use numeric tolerance `0`. In Datasets add the listed datasets (three for practice, four for the others) with exact expected outputs for every component, marking only `visible` as visible. Use the listed fault type, validate, approve, then select the approved versions when creating each competition. JSON null below means a database NULL cell.", ""]
+             "The importer fills these automatically. For manual entry choose Create Incident > Create from scratch. In Overview use topic `joins` for E/M/I/S incidents and `sql-basics` for P01-P03, with the stated difficulty. For E01-E05 and M01-M10 use Student response format `Single-query verdict`; in SQL & fault keep one query, name it `Application report`, and select it as faulty. For S01-S03 use `Single-query verdict` with one faulty query named `Application report`. The three stages deliberately share one schema; create a Multi-stage competition, write its shared story, and order the stages S01, S02, S03. You can reorder a published story and Save changes before any student joins. Once students join, use Create editable copy to prepare a changed order in a new draft without changing their progress. For P01-P03 use `Single-query verdict` with one faulty query named `Application query`. For I01 use `Investigation report`, retain two queries named `Reader directory` and `Reader summary`, and designate only Reader directory as faulty. Component IDs such as `report`, `directory` and `summary` are internal JSON identifiers; retain the IDs assigned by the manual form. Fill the complaint, required behaviour, schema, initial SQL, reference SQL and private cause below. In Result comparison settings enable `Require rows in the expected order` for E/M/I/S incidents and P03, leave it disabled for P01/P02, and use numeric tolerance `0`. In Datasets add the listed datasets (three for practice, four for the others) with exact expected outputs for every component, marking only `visible` as visible. Use the listed fault type, validate, approve, then select the approved versions when creating each competition. JSON null below means a database NULL cell.", ""]
     for entry in pack["incidents"]:
         d = entry["document"]
         culprit = next(c for c in d["components"] if c["id"] == d["culprit_component"])

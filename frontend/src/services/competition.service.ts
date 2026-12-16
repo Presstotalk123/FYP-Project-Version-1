@@ -15,6 +15,7 @@ export const competitionService = {
   join: async (id: number) => (await api.post<{ participation_id: number }>(`${paths.BASE}/${id}/join`)).data,
   restartPractice: async (id: number, request_key: string) => (await api.post(`${paths.BASE}/${id}/practice-attempts`, { request_key })).data,
   incident: async (id: number, key: string) => (await api.get<PublicIncident>(item(id, key))).data,
+  retryStage: async (id: number, key: string) => (await api.post(`${item(id, key)}/retry`)).data,
   save: async (id: number, key: string, revision: number, report: IncidentReport) => (await api.put<{ revision: number; report: IncidentReport }>(`${item(id, key)}/draft`, { revision, report })).data,
   run: async (id: number, key: string, query: string, component_id?: string) => (await api.post<QueryOutput & { run_id: number }>(`${item(id, key)}/runs`, { query, component_id })).data,
   check: async (id: number, key: string, query: string, component_id: string) => (await api.post<RepairFeedback>(`${item(id, key)}/checks`, { query, component_id })).data,
@@ -28,7 +29,7 @@ export const competitionService = {
     return (await api.get<AdminCompetition[]>(paths.ADMIN)).data;
   },
   adminDetail: async (id: number) => (await api.get<AdminCompetition>(`${paths.ADMIN}/${id}`)).data,
-  saveCompetition: async (body: Omit<AdminCompetition, 'id' | 'published' | 'content_hash'>, id?: number) => (await (id ? api.put<AdminCompetition>(`${paths.ADMIN}/${id}`, body) : api.post<AdminCompetition>(paths.ADMIN, body))).data,
+  saveCompetition: async (body: Omit<AdminCompetition, 'id' | 'published' | 'content_hash' | 'content_editable'>, id?: number) => (await (id ? api.put<AdminCompetition>(`${paths.ADMIN}/${id}`, body) : api.post<AdminCompetition>(paths.ADMIN, body))).data,
   publish: async (id: number) => (await api.post<AdminCompetition>(`${paths.ADMIN}/${id}/publish`)).data,
   unpublish: async (id: number) => (await api.post<AdminCompetition>(`${paths.ADMIN}/${id}/unpublish`)).data,
   deleteCompetition: async (id: number) => (await api.delete(`${paths.ADMIN}/${id}`)).data,

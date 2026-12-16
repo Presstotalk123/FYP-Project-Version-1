@@ -5,8 +5,8 @@ import { CompetitionShell } from '@/components/competition/CompetitionUI';
 import { CompetitionManager } from '@/components/competition/CompetitionManager';
 
 function NewCompetitionForm() {
-  const practice = useSearchParams().get('mode') === 'practice';
-  return <CompetitionManager key={practice ? 'practice' : 'competition'} initialPractice={practice} />;
+  const mode = useSearchParams().get('mode');
+  return <CompetitionManager key={mode ?? 'competition'} initialPractice={mode === 'practice'} initialMultiStage={mode === 'multi-stage'} />;
 }
 
 export default function NewCompetition() {

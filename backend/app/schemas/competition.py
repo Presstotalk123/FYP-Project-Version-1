@@ -75,6 +75,7 @@ class IncidentWrite(StrictModel):
 
 class CompetitionConfig(StrictModel):
     practice: bool = False
+    multi_stage: bool = False
     missions: list[int] = Field(min_length=1, max_length=30)
     class_groups: list[str] = Field(default_factory=list, max_length=100)
     leaderboard: bool = True
@@ -83,6 +84,8 @@ class CompetitionConfig(StrictModel):
 
     @model_validator(mode="after")
     def rules(self):
+        if self.multi_stage and (self.practice or len(self.missions) < 2):
+            raise ValueError("Multi-stage competitions need at least two stages and cannot use practice mode")
         if self.practice and (len(self.missions) != 3 or self.class_groups or self.leaderboard or self.time_tiebreak):
             raise ValueError("Practice needs exactly three Easy incidents, all classes, and no leaderboard or time ranking")
         if len(self.missions) != len(set(self.missions)):
@@ -102,6 +105,8 @@ class CompetitionWrite(StrictModel):
 
     @model_validator(mode="after")
     def dates(self):
+        if self.config.multi_stage and len(self.description.strip()) < 15:
+            raise ValueError("Describe the shared story for this multi-stage competition")
         if self.config.practice and (self.opens_at or self.closes_at):
             raise ValueError("Practice is always available and cannot have a participation window")
         for value in (self.opens_at, self.closes_at):

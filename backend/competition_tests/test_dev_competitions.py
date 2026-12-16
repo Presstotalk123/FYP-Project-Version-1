@@ -107,6 +107,14 @@ with TestClient(app) as client:
             assert not item['read_only'] and not item['draft']['submitted']
             assert item['components'][0]['query'] == expected['components'][0]['query']
             assert 'scenarios' not in item and 'reference_query' not in item['components'][0]
+            if definition['config'].get('multi_stage'):
+                assert item['stage']['number'] == index + 1
+                report = next(entry['sample_answers'][0]['report'] for entry in pack['incidents'] if entry['key'] == key)
+                base = f'/api/v1/competition-sessions/{part}/items/{item_key}'
+                saved = client.put(base + '/draft', json={'revision': item['draft']['revision'], 'report': report}, headers=student)
+                assert saved.status_code == 200, saved.text
+                submitted = client.post(base + '/submissions', json={'revision': saved.json()['revision'], 'request_key': f'preview-{key}'}, headers=student)
+                assert submitted.status_code == 200 and submitted.json()['feedback']['restored'], submitted.text
     print(json.dumps({'competitions': len(available), 'approved_incidents': len(incidents)}))
 """
     result = subprocess.run([sys.executable, "-c", script, str(ROOT / "backend/competition_tests"), str(PACK_PATH)],
@@ -195,7 +203,7 @@ def run_importer(client, pack_path=PACK_PATH, *, cancel=False):
             thread.join(timeout=5)
 
 
-def test_browser_importer_creates_four_drafts_reuses_content_and_grades_all_competitions(environment, tmp_path):
+def test_browser_importer_creates_five_drafts_reuses_content_and_grades_all_competitions(environment, tmp_path):
     client, session, identity, _engine = environment
     cancelled = run_importer(client, cancel=True)
     assert cancelled.returncode == 0, cancelled.stdout + cancelled.stderr
@@ -203,18 +211,18 @@ def test_browser_importer_creates_four_drafts_reuses_content_and_grades_all_comp
     assert session.query(Competition).count() == 0
     imported = run_importer(client)
     assert imported.returncode == 0, imported.stdout + imported.stderr
-    assert session.query(CompetitionIncident).count() == 19
-    assert session.query(CompetitionIncidentVersion).count() == 19
+    assert session.query(CompetitionIncident).count() == 22
+    assert session.query(CompetitionIncidentVersion).count() == 22
     assert session.query(CompetitionSubmission).count() == 0
     competitions = client.get("/api/v1/admin/competitions").json()
-    assert len(competitions) == 4 and all(not c["published"] for c in competitions)
-    assert sorted(len(c["config"]["missions"]) for c in competitions) == [1, 3, 5, 10]
+    assert len(competitions) == 5 and all(not c["published"] for c in competitions)
+    assert sorted(len(c["config"]["missions"]) for c in competitions) == [1, 3, 3, 5, 10]
     for comp in competitions:
         definition = next(d for d in PACK["competitions"] if d["title"] == comp["title"])
         documents = [client.get(f"/api/v1/admin/competition-incident-versions/{vid}").json()["document"] for vid in comp["config"]["missions"]]
         expected = [next(entry["document"] for entry in PACK["incidents"] if entry["key"] == key) for key in definition["incident_keys"]]
         assert documents == expected
-        assert len({digest(d["schema_sql"]) for d in documents}) == len(documents)
+        assert len({digest(d["schema_sql"]) for d in documents}) == (1 if comp["config"]["multi_stage"] else len(documents))
         # Repeated imports preserve staff-selected dates/groups and publication.
         edit = {k: comp[k] for k in ("title", "description", "topic", "config", "opens_at", "closes_at")}
         edit["config"] = {**comp["config"], "class_groups": [] if comp["config"]["practice"] else ["G1"]}
@@ -223,9 +231,9 @@ def test_browser_importer_creates_four_drafts_reuses_content_and_grades_all_comp
         assert published.status_code == 200, published.text
     repeated = run_importer(client)
     assert repeated.returncode == 0, repeated.stdout + repeated.stderr
-    assert session.query(CompetitionIncident).count() == 19
-    assert session.query(CompetitionIncidentVersion).count() == 19
-    assert session.query(Competition).count() == 4
+    assert session.query(CompetitionIncident).count() == 22
+    assert session.query(CompetitionIncidentVersion).count() == 22
+    assert session.query(Competition).count() == 5
     assert all(c["published"] and c["config"]["class_groups"] == ([] if c["config"]["practice"] else ["G1"])
                for c in client.get("/api/v1/admin/competitions").json())
     # A similarly named regular competition must never replace practice mode.
@@ -242,16 +250,16 @@ def test_browser_importer_creates_four_drafts_reuses_content_and_grades_all_comp
     changed.write_text(json.dumps(altered), encoding="utf-8")
     conflict = run_importer(client, changed)
     assert conflict.returncode != 0 and "Existing incident differs" in conflict.stderr
-    assert session.query(CompetitionIncidentVersion).count() == 19
-    assert session.query(Competition).count() == 4
+    assert session.query(CompetitionIncidentVersion).count() == 22
+    assert session.query(Competition).count() == 5
     identity["id"] = 3
     forbidden = run_importer(client)
     assert forbidden.returncode != 0 and "Staff access required (403)" in forbidden.stderr
-    assert session.query(CompetitionIncident).count() == 19
-    # Mock Azure scores 4+5/10: verify both response formats across all 19 items.
+    assert session.query(CompetitionIncident).count() == 22
+    # Mock Azure scores 4+5/10: verify both response formats across all 22 items.
     identity["id"] = 2
     student_list = client.get("/api/v1/competitions").json()
-    assert len(student_list) == 4
+    assert len(student_list) == 5
     for comp in competitions:
         definition = next(d for d in PACK["competitions"] if d["title"] == comp["title"])
         joined = client.post(f"/api/v1/competitions/{comp['id']}/join")
@@ -297,7 +305,7 @@ def test_browser_importer_creates_four_drafts_reuses_content_and_grades_all_comp
         completed = client.get(f"/api/v1/competitions/{comp['id']}").json()["participation"]
         assert completed["participation_complete"]
         assert completed["points"] == maximum_points(definition) * 0.975
-        assert completed["badges"] == (["Joins Rescuer"] if definition["key"] == "medium" else [])
+        assert completed["badges"] == (["Joins Rescuer"] if definition["key"] in {"medium", "multi-stage"} else [])
         if definition["config"].get("practice"):
             assert not detail["leaderboard"]["enabled"]
             previous_keys = {item["key"] for item in completed["items"]}
@@ -314,7 +322,7 @@ def test_browser_importer_creates_four_drafts_reuses_content_and_grades_all_comp
             assert client.get(f"/api/v1/competitions/{comp['id']}").status_code == 200
             assert client.post(f"/api/v1/competitions/{comp['id']}/join").status_code == 200
             identity["id"] = 2
-    assert session.query(CompetitionSubmission).count() == 19
+    assert session.query(CompetitionSubmission).count() == 22
 
 
 @pytest.mark.parametrize("legacy_defaults", [False, True])
@@ -333,10 +341,10 @@ def test_importer_reuses_published_starter_practice(environment, monkeypatch, le
     for _ in range(2):
         imported = run_importer(client)
         assert imported.returncode == 0, imported.stdout + imported.stderr
-        assert session.query(CompetitionIncident).count() == 19
-        assert session.query(CompetitionIncidentVersion).count() == 19
+        assert session.query(CompetitionIncident).count() == 22
+        assert session.query(CompetitionIncidentVersion).count() == 22
         competitions = client.get("/api/v1/admin/competitions").json()
-        assert len(competitions) == 4
+        assert len(competitions) == 5
         practice = next(c for c in competitions if c["config"]["practice"])
         assert practice["id"] == starter["id"] and practice["published"]
         assert practice["config"]["missions"] == starter["config"]["missions"]

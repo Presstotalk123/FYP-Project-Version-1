@@ -3535,6 +3535,586 @@
           }
         }
       ]
+    },
+    {
+      "key": "S01",
+      "document": {
+        "title": "S01 - Food drive: verify confirmed donations",
+        "topic": "joins",
+        "difficulty": "easy",
+        "report_style": "verdict",
+        "complaint": "The campus food-drive coordinator's packing list contains pending pledges, so volunteers are preparing parcels that have not been confirmed.",
+        "business_rules": "Show donation_id, donor and items for CONFIRMED donations only, ordered by donation_id. Pending pledges must not be packed.",
+        "schema_sql": "CREATE TABLE DriveCentres(centre_id INTEGER PRIMARY KEY, centre_name TEXT);\nCREATE TABLE DriveDonations(donation_id INTEGER PRIMARY KEY, centre_id INTEGER REFERENCES DriveCentres(centre_id), donor TEXT, items INTEGER NOT NULL, status TEXT NOT NULL);",
+        "components": [
+          {
+            "id": "report",
+            "label": "Application report",
+            "purpose": "Show donation_id, donor and items for CONFIRMED donations only, ordered by donation_id. Pending pledges must not be packed.",
+            "query": "SELECT donation_id, donor, items FROM DriveDonations WHERE status='PENDING' ORDER BY donation_id;",
+            "reference_query": "SELECT donation_id, donor, items FROM DriveDonations WHERE status='CONFIRMED' ORDER BY donation_id;",
+            "order_sensitive": true,
+            "numeric_tolerance": 0
+          }
+        ],
+        "culprit_component": "report",
+        "fault_template": "manual:v1",
+        "fault_cause": "The WHERE condition selects PENDING pledges instead of CONFIRMED donations. Filter status='CONFIRMED' so the packing list contains only verified donations: Aisha, Ben, Devi, Eli and Farah in the visible records. Chen's pending pledge must be excluded.",
+        "checkpoints": [
+          "Compare the required records and counts with the displayed report.",
+          "Trace the join, grouping or NULL handling for a record that is missing or counted incorrectly.",
+          "The WHERE condition selects PENDING pledges instead of CONFIRMED donations. Filter status='CONFIRMED' so the packing list contains only verified donations: Aisha, Ben, Devi, Eli and Farah in the visible records. Chen's pending pledge must be excluded."
+        ],
+        "scenarios": [
+          {
+            "id": "visible",
+            "label": "Visible",
+            "visible": true,
+            "seed_sql": "INSERT INTO DriveCentres VALUES (1, 'North'), (2, 'East'), (3, 'West'), (4, 'South');\nINSERT INTO DriveDonations VALUES (1, 1, 'Aisha', 6, 'CONFIRMED'), (2, 1, 'Ben', 5, 'CONFIRMED'), (3, 2, 'Chen', 12, 'PENDING'), (4, 2, 'Devi', 4, 'CONFIRMED'), (5, 4, 'Eli', 12, 'CONFIRMED'), (6, 4, 'Farah', 2, 'CONFIRMED');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "donation_id",
+                  "donor",
+                  "items"
+                ],
+                "rows": [
+                  [
+                    1,
+                    "Aisha",
+                    6
+                  ],
+                  [
+                    2,
+                    "Ben",
+                    5
+                  ],
+                  [
+                    4,
+                    "Devi",
+                    4
+                  ],
+                  [
+                    5,
+                    "Eli",
+                    12
+                  ],
+                  [
+                    6,
+                    "Farah",
+                    2
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "threshold_and_names",
+            "label": "Threshold And Names",
+            "visible": false,
+            "seed_sql": "INSERT INTO DriveCentres VALUES (9, 'Same'), (4, 'Same');\nINSERT INTO DriveDonations VALUES (21, 4, 'Gita', 5, 'CONFIRMED'), (22, 4, 'Hari', 5, 'CONFIRMED'), (23, 9, 'Ivy', 9, 'CONFIRMED'), (24, 9, 'Jin', 20, 'PENDING');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "donation_id",
+                  "donor",
+                  "items"
+                ],
+                "rows": [
+                  [
+                    21,
+                    "Gita",
+                    5
+                  ],
+                  [
+                    22,
+                    "Hari",
+                    5
+                  ],
+                  [
+                    23,
+                    "Ivy",
+                    9
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "no_confirmed",
+            "label": "No Confirmed",
+            "visible": false,
+            "seed_sql": "INSERT INTO DriveCentres VALUES (7, 'Quiet');\nINSERT INTO DriveDonations VALUES (31, 7, 'Kai', 100, 'PENDING');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "donation_id",
+                  "donor",
+                  "items"
+                ],
+                "rows": []
+              }
+            }
+          },
+          {
+            "id": "empty",
+            "label": "Empty",
+            "visible": false,
+            "seed_sql": "",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "donation_id",
+                  "donor",
+                  "items"
+                ],
+                "rows": []
+              }
+            }
+          }
+        ],
+        "oracle_confirmed": true,
+        "alternative_repairs": []
+      },
+      "sample_answers": [
+        {
+          "label": "Correct repair and complete explanation",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT donation_id, donor, items FROM DriveDonations WHERE status='CONFIRMED' ORDER BY donation_id;",
+            "explanation": "The WHERE condition selects PENDING pledges instead of CONFIRMED donations. Filter status='CONFIRMED' so the packing list contains only verified donations: Aisha, Ben, Devi, Eli and Farah in the visible records. Chen's pending pledge must be excluded."
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              4,
+              5
+            ],
+            "explanation_score_band": [
+              4,
+              5
+            ]
+          }
+        },
+        {
+          "label": "Correct repair but no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT donation_id, donor, items FROM DriveDonations WHERE status='CONFIRMED' ORDER BY donation_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "label": "Unrepaired SQL and no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT donation_id, donor, items FROM DriveDonations WHERE status='PENDING' ORDER BY donation_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": false,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "S02",
+      "document": {
+        "title": "S02 - Food drive: keep every collection centre",
+        "topic": "joins",
+        "difficulty": "medium",
+        "report_style": "verdict",
+        "complaint": "With the confirmed packing list fixed, the coordinator checks collection-centre coverage. West has disappeared because it has no confirmed donation yet.",
+        "business_rules": "Show every collection centre with the number of CONFIRMED donations, including zero for centres with none. Keep separate centres even when their names match. Order by centre_id.",
+        "schema_sql": "CREATE TABLE DriveCentres(centre_id INTEGER PRIMARY KEY, centre_name TEXT);\nCREATE TABLE DriveDonations(donation_id INTEGER PRIMARY KEY, centre_id INTEGER REFERENCES DriveCentres(centre_id), donor TEXT, items INTEGER NOT NULL, status TEXT NOT NULL);",
+        "components": [
+          {
+            "id": "report",
+            "label": "Application report",
+            "purpose": "Show every collection centre with the number of CONFIRMED donations, including zero for centres with none. Keep separate centres even when their names match. Order by centre_id.",
+            "query": "SELECT c.centre_id, c.centre_name, COUNT(d.donation_id) AS confirmed_donations FROM DriveCentres c INNER JOIN DriveDonations d ON d.centre_id=c.centre_id AND d.status='CONFIRMED' GROUP BY c.centre_id, c.centre_name ORDER BY c.centre_id;",
+            "reference_query": "SELECT c.centre_id, c.centre_name, COUNT(d.donation_id) AS confirmed_donations FROM DriveCentres c LEFT JOIN DriveDonations d ON d.centre_id=c.centre_id AND d.status='CONFIRMED' GROUP BY c.centre_id, c.centre_name ORDER BY c.centre_id;",
+            "order_sensitive": true,
+            "numeric_tolerance": 0
+          }
+        ],
+        "culprit_component": "report",
+        "fault_template": "manual:v1",
+        "fault_cause": "The INNER JOIN removes centres without matching confirmed donations. Use LEFT JOIN and retain the status filter in ON to preserve every centre. COUNT(d.donation_id) counts matched donations without counting the NULL placeholder: West must appear with zero, while East has one confirmed donation and its pending pledge is ignored.",
+        "checkpoints": [
+          "Compare the required records and counts with the displayed report.",
+          "Trace the join, grouping or NULL handling for a record that is missing or counted incorrectly.",
+          "The INNER JOIN removes centres without matching confirmed donations. Use LEFT JOIN and retain the status filter in ON to preserve every centre. COUNT(d.donation_id) counts matched donations without counting the NULL placeholder: West must appear with zero, while East has one confirmed donation and its pending pledge is ignored."
+        ],
+        "scenarios": [
+          {
+            "id": "visible",
+            "label": "Visible",
+            "visible": true,
+            "seed_sql": "INSERT INTO DriveCentres VALUES (1, 'North'), (2, 'East'), (3, 'West'), (4, 'South');\nINSERT INTO DriveDonations VALUES (1, 1, 'Aisha', 6, 'CONFIRMED'), (2, 1, 'Ben', 5, 'CONFIRMED'), (3, 2, 'Chen', 12, 'PENDING'), (4, 2, 'Devi', 4, 'CONFIRMED'), (5, 4, 'Eli', 12, 'CONFIRMED'), (6, 4, 'Farah', 2, 'CONFIRMED');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "centre_id",
+                  "centre_name",
+                  "confirmed_donations"
+                ],
+                "rows": [
+                  [
+                    1,
+                    "North",
+                    2
+                  ],
+                  [
+                    2,
+                    "East",
+                    1
+                  ],
+                  [
+                    3,
+                    "West",
+                    0
+                  ],
+                  [
+                    4,
+                    "South",
+                    2
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "threshold_and_names",
+            "label": "Threshold And Names",
+            "visible": false,
+            "seed_sql": "INSERT INTO DriveCentres VALUES (9, 'Same'), (4, 'Same');\nINSERT INTO DriveDonations VALUES (21, 4, 'Gita', 5, 'CONFIRMED'), (22, 4, 'Hari', 5, 'CONFIRMED'), (23, 9, 'Ivy', 9, 'CONFIRMED'), (24, 9, 'Jin', 20, 'PENDING');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "centre_id",
+                  "centre_name",
+                  "confirmed_donations"
+                ],
+                "rows": [
+                  [
+                    4,
+                    "Same",
+                    2
+                  ],
+                  [
+                    9,
+                    "Same",
+                    1
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "no_confirmed",
+            "label": "No Confirmed",
+            "visible": false,
+            "seed_sql": "INSERT INTO DriveCentres VALUES (7, 'Quiet');\nINSERT INTO DriveDonations VALUES (31, 7, 'Kai', 100, 'PENDING');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "centre_id",
+                  "centre_name",
+                  "confirmed_donations"
+                ],
+                "rows": [
+                  [
+                    7,
+                    "Quiet",
+                    0
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "empty",
+            "label": "Empty",
+            "visible": false,
+            "seed_sql": "",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "centre_id",
+                  "centre_name",
+                  "confirmed_donations"
+                ],
+                "rows": []
+              }
+            }
+          }
+        ],
+        "oracle_confirmed": true,
+        "alternative_repairs": []
+      },
+      "sample_answers": [
+        {
+          "label": "Correct repair and complete explanation",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT c.centre_id, c.centre_name, COUNT(d.donation_id) AS confirmed_donations FROM DriveCentres c LEFT JOIN DriveDonations d ON d.centre_id=c.centre_id AND d.status='CONFIRMED' GROUP BY c.centre_id, c.centre_name ORDER BY c.centre_id;",
+            "explanation": "The INNER JOIN removes centres without matching confirmed donations. Use LEFT JOIN and retain the status filter in ON to preserve every centre. COUNT(d.donation_id) counts matched donations without counting the NULL placeholder: West must appear with zero, while East has one confirmed donation and its pending pledge is ignored."
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              4,
+              5
+            ],
+            "explanation_score_band": [
+              4,
+              5
+            ]
+          }
+        },
+        {
+          "label": "Correct repair but no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT c.centre_id, c.centre_name, COUNT(d.donation_id) AS confirmed_donations FROM DriveCentres c LEFT JOIN DriveDonations d ON d.centre_id=c.centre_id AND d.status='CONFIRMED' GROUP BY c.centre_id, c.centre_name ORDER BY c.centre_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "label": "Unrepaired SQL and no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT c.centre_id, c.centre_name, COUNT(d.donation_id) AS confirmed_donations FROM DriveCentres c INNER JOIN DriveDonations d ON d.centre_id=c.centre_id AND d.status='CONFIRMED' GROUP BY c.centre_id, c.centre_name ORDER BY c.centre_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": false,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "S03",
+      "document": {
+        "title": "S03 - Food drive: schedule bulk pickups",
+        "topic": "joins",
+        "difficulty": "medium",
+        "report_style": "verdict",
+        "complaint": "Now every centre is visible, but the food-drive pickup report misses North even though its confirmed donations together reach the ten-item pickup threshold.",
+        "business_rules": "Show centres whose combined CONFIRMED donation items total at least 10, with their complete total_items. Apply the threshold after adding all confirmed donations per centre; ignore pending pledges. Keep distinct centre IDs and order by centre_id.",
+        "schema_sql": "CREATE TABLE DriveCentres(centre_id INTEGER PRIMARY KEY, centre_name TEXT);\nCREATE TABLE DriveDonations(donation_id INTEGER PRIMARY KEY, centre_id INTEGER REFERENCES DriveCentres(centre_id), donor TEXT, items INTEGER NOT NULL, status TEXT NOT NULL);",
+        "components": [
+          {
+            "id": "report",
+            "label": "Application report",
+            "purpose": "Show centres whose combined CONFIRMED donation items total at least 10, with their complete total_items. Apply the threshold after adding all confirmed donations per centre; ignore pending pledges. Keep distinct centre IDs and order by centre_id.",
+            "query": "SELECT c.centre_id, c.centre_name, SUM(d.items) AS total_items FROM DriveCentres c JOIN DriveDonations d ON d.centre_id=c.centre_id WHERE d.status='CONFIRMED' AND d.items>=10 GROUP BY c.centre_id, c.centre_name ORDER BY c.centre_id;",
+            "reference_query": "SELECT c.centre_id, c.centre_name, SUM(d.items) AS total_items FROM DriveCentres c JOIN DriveDonations d ON d.centre_id=c.centre_id WHERE d.status='CONFIRMED' GROUP BY c.centre_id, c.centre_name HAVING SUM(d.items)>=10 ORDER BY c.centre_id;",
+            "order_sensitive": true,
+            "numeric_tolerance": 0
+          }
+        ],
+        "culprit_component": "report",
+        "fault_template": "manual:v1",
+        "fault_cause": "WHERE d.items>=10 filters individual donations before summing. Group all confirmed donations per centre, then use HAVING SUM(d.items)>=10 to apply the pickup threshold to the combined total. North's 6+5 qualifies with 11; South must total 12+2=14, not 12. A total of exactly 10 qualifies, and pending pledges never contribute.",
+        "checkpoints": [
+          "Compare the required records and counts with the displayed report.",
+          "Trace the join, grouping or NULL handling for a record that is missing or counted incorrectly.",
+          "WHERE d.items>=10 filters individual donations before summing. Group all confirmed donations per centre, then use HAVING SUM(d.items)>=10 to apply the pickup threshold to the combined total. North's 6+5 qualifies with 11; South must total 12+2=14, not 12. A total of exactly 10 qualifies, and pending pledges never contribute."
+        ],
+        "scenarios": [
+          {
+            "id": "visible",
+            "label": "Visible",
+            "visible": true,
+            "seed_sql": "INSERT INTO DriveCentres VALUES (1, 'North'), (2, 'East'), (3, 'West'), (4, 'South');\nINSERT INTO DriveDonations VALUES (1, 1, 'Aisha', 6, 'CONFIRMED'), (2, 1, 'Ben', 5, 'CONFIRMED'), (3, 2, 'Chen', 12, 'PENDING'), (4, 2, 'Devi', 4, 'CONFIRMED'), (5, 4, 'Eli', 12, 'CONFIRMED'), (6, 4, 'Farah', 2, 'CONFIRMED');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "centre_id",
+                  "centre_name",
+                  "total_items"
+                ],
+                "rows": [
+                  [
+                    1,
+                    "North",
+                    11
+                  ],
+                  [
+                    4,
+                    "South",
+                    14
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "threshold_and_names",
+            "label": "Threshold And Names",
+            "visible": false,
+            "seed_sql": "INSERT INTO DriveCentres VALUES (9, 'Same'), (4, 'Same');\nINSERT INTO DriveDonations VALUES (21, 4, 'Gita', 5, 'CONFIRMED'), (22, 4, 'Hari', 5, 'CONFIRMED'), (23, 9, 'Ivy', 9, 'CONFIRMED'), (24, 9, 'Jin', 20, 'PENDING');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "centre_id",
+                  "centre_name",
+                  "total_items"
+                ],
+                "rows": [
+                  [
+                    4,
+                    "Same",
+                    10
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "no_confirmed",
+            "label": "No Confirmed",
+            "visible": false,
+            "seed_sql": "INSERT INTO DriveCentres VALUES (7, 'Quiet');\nINSERT INTO DriveDonations VALUES (31, 7, 'Kai', 100, 'PENDING');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "centre_id",
+                  "centre_name",
+                  "total_items"
+                ],
+                "rows": []
+              }
+            }
+          },
+          {
+            "id": "empty",
+            "label": "Empty",
+            "visible": false,
+            "seed_sql": "",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "centre_id",
+                  "centre_name",
+                  "total_items"
+                ],
+                "rows": []
+              }
+            }
+          }
+        ],
+        "oracle_confirmed": true,
+        "alternative_repairs": []
+      },
+      "sample_answers": [
+        {
+          "label": "Correct repair and complete explanation",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT c.centre_id, c.centre_name, SUM(d.items) AS total_items FROM DriveCentres c JOIN DriveDonations d ON d.centre_id=c.centre_id WHERE d.status='CONFIRMED' GROUP BY c.centre_id, c.centre_name HAVING SUM(d.items)>=10 ORDER BY c.centre_id;",
+            "explanation": "WHERE d.items>=10 filters individual donations before summing. Group all confirmed donations per centre, then use HAVING SUM(d.items)>=10 to apply the pickup threshold to the combined total. North's 6+5 qualifies with 11; South must total 12+2=14, not 12. A total of exactly 10 qualifies, and pending pledges never contribute."
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              4,
+              5
+            ],
+            "explanation_score_band": [
+              4,
+              5
+            ]
+          }
+        },
+        {
+          "label": "Correct repair but no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT c.centre_id, c.centre_name, SUM(d.items) AS total_items FROM DriveCentres c JOIN DriveDonations d ON d.centre_id=c.centre_id WHERE d.status='CONFIRMED' GROUP BY c.centre_id, c.centre_name HAVING SUM(d.items)>=10 ORDER BY c.centre_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "label": "Unrepaired SQL and no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT c.centre_id, c.centre_name, SUM(d.items) AS total_items FROM DriveCentres c JOIN DriveDonations d ON d.centre_id=c.centre_id WHERE d.status='CONFIRMED' AND d.items>=10 GROUP BY c.centre_id, c.centre_name ORDER BY c.centre_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": false,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
     }
   ],
   "competitions": [
@@ -3634,6 +4214,30 @@
           "hard": 30
         },
         "time_tiebreak": false
+      },
+      "opens_at": null,
+      "closes_at": null
+    },
+    {
+      "key": "multi-stage",
+      "title": "DEV - Database Rescue - Campus Food Drive",
+      "description": "The campus food drive needs reliable reports before pickup day. Help its coordinator verify confirmed donations, restore the collection-centre overview, and schedule bulk pickups. The stages share the same centres and donations but test filtering, LEFT JOIN, and GROUP BY with HAVING. Solve each stage to unlock the next.",
+      "topic": "joins",
+      "incident_keys": [
+        "S01",
+        "S02",
+        "S03"
+      ],
+      "config": {
+        "multi_stage": true,
+        "class_groups": [],
+        "leaderboard": true,
+        "points": {
+          "easy": 10,
+          "medium": 20,
+          "hard": 30
+        },
+        "time_tiebreak": true
       },
       "opens_at": null,
       "closes_at": null

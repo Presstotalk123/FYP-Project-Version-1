@@ -71,7 +71,7 @@ The competition preview also responds to the shared header's heartbeat, page-lea
 6. Assemble approved incidents into a topic competition. Any mix of difficulties is allowed, including Easy/Medium only. Select the class groups, participation window, answer points and leaderboard tie rule. Publication rejects reused incident identities/schemas and freezes content/scoring.
 7. Publish, set `COMPETITIONS_ENABLED=True` and restart the backend. The authenticated capability endpoint makes the student Competition tab visible without a frontend build flag.
 
-Published definitions remain frozen, including while unpublished; source/draft edits do not alter running competitions. Unpublish hides a competition from students, and republishing restores access to retained work. Unapprove removes incident versions from future competition selection while existing competitions retain their snapshots. Delete removes an item from management and, for competitions, student access; historical versions, submissions and participation records are retained. Update the access window to reopen retained work. Existing databases retain legacy test columns and records without deletion, but those tests are no longer accessible or required. Historical point values for existing published missions remain frozen.
+Published independent competition definitions remain frozen, including while unpublished; source/draft edits do not alter running competitions. Unpublish hides a competition from students, and republishing restores access to retained work. Unapprove removes incident versions from future competition selection while existing competitions retain their snapshots. Delete removes an item from management and, for competitions, student access; historical versions, submissions and participation records are retained. Update the access window to reopen retained work. Existing databases retain legacy test columns and records without deletion, but those tests are no longer accessible or required. Historical point values for existing published missions remain frozen.
 
 ## Student flow and scoring
 
@@ -202,9 +202,17 @@ npm.cmd run dev -- --hostname 127.0.0.1 --port 3017
 
 ## Importing test cases into Developer Deployed on Azure
 
-Deploy the practice feature code before importing this updated pack. Practice is available to every student with unlimited retries, no participation window and no leaderboard. The importer loads data only; it does not deploy code.
+Deploy the practice and multi-stage feature code before importing this updated pack. Practice is available to every student with unlimited retries, no participation window and no leaderboard. The importer loads data only; it does not deploy code.
 
 1. Sign into developer website (deployed)
 2. Copy the complete file contents under backend/scripts/import_competition_dev_pack.js into that page’s browser developer console and run it.
 3. When the file picker opens, select backend/app/data/database_rescue_dev_competitions.json
-4. Refresh Competition management. The pack contains 19 incidents and four competitions, including Practice competition with three Easy questions. New competitions are drafts; publish them when ready.
+4. Refresh Competition management. The pack contains 22 incidents and five competitions, including Practice competition with three Easy questions. New competitions are drafts; publish them when ready.
+
+## Multi-stage competitions
+
+In Competition management, choose Create multi-stage competition. Write the shared story, select at least two related approved incidents for the same topic, and arrange them with Move up / Move down. Related stages may share a database schema. Multi-stage competitions remain editable after publication until the first student joins. Use Move up / Move down and Save changes to update their order. After a student joins, the editor locks the original questions and offers Create editable copy, which creates a separate draft and leaves the original student work intact.
+
+Students start with stage 1. A submitted repair must pass every visible and hidden SQL check before the next stage opens. Preview/check runs and explanation marks do not unlock stages. Students can use Retry stage after a judged, unsuccessful submission; each earlier report is retained. Solved stages stay complete, and all stages must be solved to finish the competition.
+
+The local preview includes DEV - Database Rescue - Campus Food Drive, with three linked stages: confirmed donations (WHERE), collection-centre coverage (LEFT JOIN), and bulk pickup totals (GROUP BY / HAVING). It is included in backend/app/data/database_rescue_dev_competitions.json, and its private reference repairs and exact datasets are in COMPETITION_DEV_TEST_CASES.md. Restart the disposable preview to load the updated pack.

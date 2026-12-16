@@ -174,10 +174,11 @@ export default function AdminCompetitions() {
       </nav>
       <div className={managementStyles.content}>
         {!showingIncidents && practice && <section className={styles.practiceCard} aria-label="Manage practice competition"><div><span className={styles.eyebrow}>All students | 3 Easy questions | Unlimited attempts</span><h2>{practice.title}</h2><p>Edit the practice questions and competition details. Changes apply when students start a new attempt.</p></div><Link className="btn btn-brand" href={`/admin/competitions/${practice.id}`}>Edit practice competition</Link></section>}
-        <div className="page-head">
+        <div className={`page-head ${managementStyles.pageHead}`}>
           <div><h2>{showingIncidents ? 'Incident Management' : 'Competitions'}</h2><p>{showingIncidents ? 'Create, review and approve incidents for your competitions.' : 'Create, publish and manage your Database Rescue competitions.'}</p></div>
           <div className="button-row">
             {!showingIncidents && <Link className="btn btn-secondary" href="/admin/competitions/new?mode=practice"><IconPlus size={16} />Create practice competition</Link>}
+            {!showingIncidents && <Link className="btn btn-secondary" href="/admin/competitions/new?mode=multi-stage"><IconPlus size={16} />Create multi-stage competition</Link>}
             <button className="btn btn-secondary" disabled={activeQuery.isFetching || !!busy} title="Reload latest data from the server" onClick={() => { setError(''); void activeQuery.refetch(); }}><IconRefresh size={15} />{activeQuery.isFetching ? 'Refreshing…' : 'Refresh'}</button>
             <button className="btn btn-danger" disabled={!!busy || activeQuery.isFetching || !!activeQuery.error || totalCount === 0} onClick={() => setDeleteTarget({ kind: showingIncidents ? 'incident' : 'competition', id: 'all', title: showingIncidents ? 'all incidents' : 'all competitions', count: totalCount })}><IconTrash size={15} />{showingIncidents ? 'Delete all incidents' : 'Delete all competitions'}</button>
             {showingIncidents ? <Menu shadow="md" position="bottom-end" withinPortal>

@@ -1,7 +1,21 @@
 import { expect, test, type Page } from '@playwright/test';
+import { resolve, sep } from 'node:path';
+import { readFileSync } from 'node:fs';
 import type { IncidentDocument } from '../src/types/competition.types';
 
 const api = `http://127.0.0.1:${process.env.RESCUE_TEST_API_PORT || '8017'}`;
+
+// Use the installed editor in browser tests, including its workers and styles.
+// Production continues to use the configured Monaco loader.
+test.beforeEach(async ({ context }) => {
+  const root = resolve(__dirname, '../node_modules/monaco-editor/min/vs');
+  await context.route(/^https:\/\/cdn\.jsdelivr\.net\/npm\/monaco-editor@[^/]+\/min\/vs\//, async route => {
+    const relative = decodeURIComponent(new URL(route.request().url()).pathname.split('/min/vs/')[1]);
+    const asset = resolve(root, relative);
+    if (!asset.startsWith(root + sep)) return route.abort();
+    await route.fulfill({ path: asset, headers: { 'Access-Control-Allow-Origin': '*' } });
+  });
+});
 
 async function editQuery(page: Page, sql: string) {
   const editor = page.locator('.monaco-editor');
@@ -10,6 +24,213 @@ async function editQuery(page: Page, sql: string) {
   await page.keyboard.press('ControlOrMeta+A');
   await page.keyboard.insertText(sql);
 }
+
+test('multi-stage story requires successful repairs and supports retrying unsolved stages', async ({ page, request }) => {
+  test.setTimeout(120000);
+  const pack = JSON.parse(readFileSync(resolve(__dirname, '../../backend/app/data/database_rescue_dev_competitions.json'), 'utf8')) as { incidents: { key: string; document: IncidentDocument }[] };
+  const token = (await (await request.get(`${api}/test-token/student`)).json()).token as string;
+  const headers = { Authorization: `Bearer ${token}` };
+  const competitions = await (await request.get(`${api}/api/v1/competitions`, { headers })).json();
+  const comp = competitions.find((row: { multi_stage: boolean }) => row.multi_stage);
+  expect(comp).toBeTruthy();
+  await page.goto('/login');
+  await page.evaluate(value => localStorage.setItem('access_token', value), token);
+  await page.goto(`/student/competitions/${comp.id}`);
+  await page.getByRole('button', { name: 'Join competition', exact: true }).click();
+  await page.getByRole('tab', { name: 'Stages', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Open stage', exact: true })).toHaveCount(1);
+  for (const stage of [2, 3]) await expect(page.getByRole('article', { name: `Stage ${stage}`, exact: true }).getByText('Locked', { exact: true })).toBeVisible();
+  await page.goto(`/student/competitions/${comp.id}/incidents/gameplay%3A1`);
+  await expect(page.getByText('Solve the previous stages before opening this stage.', { exact: true })).toBeVisible();
+  await expect(page.locator('.monaco-editor')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Return to stages', exact: true }).click();
+  await page.getByRole('link', { name: 'Open stage', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Competition story', exact: true })).toBeVisible();
+  await page.getByLabel('Correct', { exact: true }).check();
+  await page.getByRole('textbox', { name: 'Short explanation', exact: true }).fill('The original query lists pending donations, so it still needs to be fixed.');
+  await page.getByRole('button', { name: 'Submit answer', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Retry stage 1', exact: true })).toBeVisible();
+  let detail = await (await request.get(`${api}/api/v1/competitions/${comp.id}`, { headers })).json();
+  expect(detail.participation.items.map((item: { locked: boolean }) => item.locked)).toEqual([false, true, true]);
+  expect(detail.participation.participation_complete).toBe(false);
+  await page.getByRole('button', { name: 'Retry stage 1', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Short explanation', exact: true })).toHaveValue('The original query lists pending donations, so it still needs to be fixed.');
+  for (let stage = 1; stage <= 3; stage++) {
+    const doc = pack.incidents.find(entry => entry.key === `S0${stage}`)!.document;
+    await expect(page.getByRole('heading', { name: doc.title, exact: true })).toBeVisible();
+    await page.getByLabel('Incorrect', { exact: true }).check();
+    await editQuery(page, doc.components[0].reference_query);
+    await page.getByRole('textbox', { name: 'Short explanation', exact: true }).fill(doc.fault_cause);
+    await page.getByRole('button', { name: 'Submit answer', exact: true }).click();
+    await expect(page.getByText(`${Math.round(stage / 3 * 100)}% solved`, { exact: true })).toBeVisible();
+    detail = await (await request.get(`${api}/api/v1/competitions/${comp.id}`, { headers })).json();
+    expect(detail.participation.items[stage - 1].restored).toBe(true);
+    if (stage < 3) {
+      await page.getByRole('tab', { name: 'Stages', exact: true }).click();
+      await expect(page.getByRole('link', { name: 'Open stage', exact: true })).toHaveCount(1);
+      await page.getByRole('link', { name: 'Open stage', exact: true }).click();
+    }
+  }
+  await expect(page.getByRole('heading', { name: 'Complete', exact: true })).toBeVisible();
+  expect(detail.participation.points).toBe(48.75);
+  expect(detail.participation.participation_complete).toBe(true);
+});
+
+test('admins can reorder published stages before students join and create editable copies afterwards', async ({ page, request }) => {
+  const token = (await (await request.get(`${api}/test-token/staff`)).json()).token as string;
+  const headers = { Authorization: `Bearer ${token}` };
+  const competitions = await (await request.get(`${api}/api/v1/admin/competitions`, { headers })).json();
+  const starter = competitions.find((row: { config: { multi_stage: boolean } }) => row.config.multi_stage);
+  const ids = starter.config.missions as number[];
+  await page.goto('/login');
+  await page.evaluate(value => localStorage.setItem('access_token', value), token);
+  await page.goto('/admin/competitions');
+  await page.getByRole('link', { name: 'Create multi-stage competition', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Create a multi-stage competition', exact: true })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Competition type', exact: true })).toHaveValue('multi-stage');
+  await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Browser test: food-drive stages');
+  await page.getByRole('textbox', { name: 'Shared story', exact: true }).fill(starter.description);
+  await page.getByRole('textbox', { name: 'Topic', exact: true }).fill(starter.topic);
+  const questions = page.getByRole('listbox', { name: 'Stage questions', exact: true });
+  for (let count = 1; count <= 3; count++) await questions.selectOption(ids.slice(0, count).map(String));
+  await page.getByRole('button', { name: 'Move stage 3 up', exact: true }).click();
+  const order = page.getByRole('list', { name: 'Stage order', exact: true });
+  await expect(order.getByRole('listitem').nth(1)).toContainText('S03 - Food drive: schedule bulk pickups');
+  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/competitions\/\d+$/);
+  const id = Number(new URL(page.url()).pathname.split('/').pop());
+  const saved = await (await request.get(`${api}/api/v1/admin/competitions/${id}`, { headers })).json();
+  expect(saved.config.multi_stage).toBe(true);
+  expect(saved.config.missions).toEqual([ids[0], ids[2], ids[1]]);
+  await page.getByRole('button', { name: 'Publish multi-stage competition', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Multi-stage competition published.' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Move stage 2 down', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'Move stage 2 down', exact: true }).click();
+  await expect(order.getByRole('listitem').nth(1)).toContainText('S02 - Food drive: keep every collection centre');
+  await page.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Competition changes saved.' })).toBeVisible();
+  await page.reload();
+  await expect(order.getByRole('listitem').nth(1)).toContainText('S02 - Food drive: keep every collection centre');
+  const studentToken = (await (await request.get(`${api}/test-token/student`)).json()).token as string;
+  const studentHeaders = { Authorization: `Bearer ${studentToken}` };
+  const joined = await (await request.post(`${api}/api/v1/competitions/${id}/join`, { headers: studentHeaders })).json();
+  const firstStage = await (await request.get(`${api}/api/v1/competition-sessions/${joined.participation_id}/items/gameplay:0`, { headers: studentHeaders })).json();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Move stage 2 up', exact: true })).toBeDisabled();
+  await expect(page.getByText('Students have joined this competition.', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Create editable copy', exact: true }).click();
+  await expect(page).not.toHaveURL(new RegExp(`/admin/competitions/${id}$`));
+  await expect(page.getByRole('heading', { name: 'Browser test: food-drive stages (copy)', exact: true })).toBeVisible();
+  const copyId = Number(new URL(page.url()).pathname.split('/').pop());
+  await page.getByRole('button', { name: 'Move stage 3 up', exact: true }).click();
+  await page.getByRole('button', { name: 'Save draft', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Competition draft saved.' })).toBeVisible();
+  await page.reload();
+  await expect(order.getByRole('listitem').nth(1)).toContainText('S03 - Food drive: schedule bulk pickups');
+  const copy = await (await request.get(`${api}/api/v1/admin/competitions/${copyId}`, { headers })).json();
+  expect(copy.published).toBe(false);
+  expect(copy.config.missions).toEqual([ids[0], ids[2], ids[1]]);
+  const original = await (await request.get(`${api}/api/v1/admin/competitions/${id}`, { headers })).json();
+  expect(original.config.missions).toEqual(ids);
+  const originalStage = await (await request.get(`${api}/api/v1/competition-sessions/${joined.participation_id}/items/gameplay:0`, { headers: studentHeaders })).json();
+  expect(originalStage.title).toBe(firstStage.title);
+});
+
+test('practice is prominent, repeatable and editable by admins', async ({ page, request }) => {
+  test.setTimeout(120000);
+  const token = (await (await request.get(`${api}/test-token/student`)).json()).token as string;
+  const headers = { Authorization: `Bearer ${token}` };
+  await page.goto('/login');
+  await page.evaluate(value => localStorage.setItem('access_token', value), token);
+  await page.goto('/student/competitions');
+  const card = page.getByRole('article', { name: 'Practice competition', exact: true });
+  await expect(card).toBeVisible();
+  await expect(card.getByText(/3 Easy questions.*Unlimited attempts/)).toBeVisible();
+  await card.getByRole('link', { name: 'Enter practice', exact: true }).click();
+  await page.getByRole('button', { name: 'Start practice', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Keep practising', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Start your first mission', exact: true }).click();
+  await expect(page.getByRole('link', { name: 'Open mission', exact: true })).toHaveCount(3);
+  await page.getByRole('link', { name: 'Open mission', exact: true }).first().click();
+  await page.getByLabel('Incorrect', { exact: true }).check();
+  await page.getByRole('textbox', { name: 'Short explanation', exact: true }).fill('The pass list needs scores greater than or equal to 50. The current less-than comparison shows failing students.');
+  await editQuery(page, 'SELECT name, score FROM PracticeScores WHERE score >= 50');
+  await page.getByRole('button', { name: 'Submit answer', exact: true }).click();
+  await expect(page.getByText('1 / 3 answers submitted', { exact: true })).toBeVisible();
+  const detailUrl = page.url().split('?')[0];
+  const compId = Number(new URL(detailUrl).pathname.split('/').pop());
+  const first = await (await request.get(`${api}/api/v1/competitions/${compId}`, { headers })).json();
+  expect(first.participation.points).toBe(9.75);
+  await page.getByRole('button', { name: 'Start new attempt', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Keep practising', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open mission', exact: true })).toHaveCount(3);
+  await page.getByRole('link', { name: 'Open mission', exact: true }).first().click();
+  await expect(page.getByRole('textbox', { name: 'Short explanation', exact: true })).toHaveValue('');
+  const fresh = await (await request.get(`${api}/api/v1/competitions/${compId}`, { headers })).json();
+  expect(fresh.participation.points).toBe(0);
+  expect(fresh.participation.items[0].key).not.toBe(first.participation.items[0].key);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/student/competitions');
+  await expect(card).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
+
+  const staffToken = (await (await request.get(`${api}/test-token/staff`)).json()).token as string;
+  await page.evaluate(value => localStorage.setItem('access_token', value), staffToken);
+  await page.goto('/admin/competitions');
+  await page.getByRole('link', { name: 'Edit practice competition', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toBeEditable();
+  await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Practice competition - edited');
+  await expect(page.getByRole('link', { name: 'Edit The wrong pass list', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Save practice competition', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Practice competition saved.' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue('Practice competition - edited');
+  await page.evaluate(value => localStorage.setItem('access_token', value), token);
+  await page.goto('/student/competitions');
+  await expect(card.getByRole('heading', { name: 'Practice competition - edited', exact: true })).toBeVisible();
+});
+
+test('admins can create and publish a replacement practice competition after deletion', async ({ page, request }) => {
+  const staffToken = (await (await request.get(`${api}/test-token/staff`)).json()).token as string;
+  const staffHeaders = { Authorization: `Bearer ${staffToken}` };
+  await page.goto('/login');
+  await page.evaluate(value => localStorage.setItem('access_token', value), staffToken);
+  await page.goto('/admin/competitions');
+  await expect(page.getByRole('link', { name: 'Create practice competition', exact: true })).toBeVisible();
+  const competitions = await (await request.get(`${api}/api/v1/admin/competitions`, { headers: staffHeaders })).json();
+  const starter = competitions.find((comp: { config: { practice: boolean } }) => comp.config.practice);
+  expect(starter).toBeTruthy();
+  expect((await request.delete(`${api}/api/v1/admin/competitions/${starter.id}`, { headers: staffHeaders })).ok()).toBeTruthy();
+  await page.reload();
+  await expect(page.getByRole('link', { name: 'Edit practice competition', exact: true })).toHaveCount(0);
+  await page.getByRole('link', { name: 'Create practice competition', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Create a practice competition', exact: true })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Competition type', exact: true })).toHaveValue('practice');
+  await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Replacement practice competition');
+  await page.getByRole('textbox', { name: 'Topic', exact: true }).fill(starter.topic);
+  await page.getByRole('listbox', { name: 'Easy questions (select exactly three)', exact: true }).selectOption(starter.config.missions.map(String));
+  await page.getByRole('button', { name: 'Save practice competition', exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/competitions\/\d+$/);
+  const replacementId = Number(new URL(page.url()).pathname.split('/').pop());
+  expect(replacementId).not.toBe(starter.id);
+  await page.getByRole('button', { name: 'Publish practice competition', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Practice competition published for all students.' })).toBeVisible();
+
+  const token = (await (await request.get(`${api}/test-token/student`)).json()).token as string;
+  const headers = { Authorization: `Bearer ${token}` };
+  const prominent = await (await request.get(`${api}/api/v1/competitions/practice`, { headers })).json();
+  expect(prominent.id).toBe(replacementId);
+  await page.evaluate(value => localStorage.setItem('access_token', value), token);
+  await page.goto('/student/competitions');
+  const card = page.getByRole('article', { name: 'Practice competition', exact: true });
+  await expect(card.getByRole('heading', { name: 'Replacement practice competition', exact: true })).toBeVisible();
+  await card.getByRole('link', { name: 'Enter practice', exact: true }).click();
+  await page.getByRole('button', { name: 'Start practice', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Keep practising', exact: true })).toBeVisible();
+  await expect(page.getByText(/Practice attempt \d+/)).toHaveCount(0);
+  const detail = await (await request.get(`${api}/api/v1/competitions/${replacementId}`, { headers })).json();
+  expect(detail.participation).not.toHaveProperty('practice_attempt');
+});
 
 test('presentation missions open directly, autosave, judge repairs and complete participation', async ({ page, request }) => {
   test.setTimeout(120000);
@@ -255,7 +476,8 @@ test('staff sees the two slide examples and mission-only configuration', async (
   await page.getByRole('link', { name: 'Competition management', exact: false }).click();
   await page.getByRole('button', { name: 'Incident Management', exact: true }).click();
   const incidents = page.getByRole('table', { name: 'Incidents', exact: true });
-  await expect(incidents.getByRole('row')).toHaveCount(18);
+  const incidentCount = (await (await request.get(`${api}/api/v1/admin/competition-incidents`, { headers: { Authorization: `Bearer ${token}` } })).json()).length;
+  await expect(incidents.getByRole('row')).toHaveCount(incidentCount + 1);
   await page.getByRole('searchbox', { name: 'Search incidents', exact: true }).fill('Missing residents');
   await expect(incidents.getByRole('row')).toHaveCount(2);
   await page.getByRole('combobox', { name: 'Difficulty', exact: true }).selectOption('easy');

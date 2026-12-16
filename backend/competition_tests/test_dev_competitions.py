@@ -14,6 +14,8 @@ from app.core.competition_executor import digest
 from app.models.competition import Competition, CompetitionIncident, CompetitionIncidentVersion, CompetitionSubmission
 from app.services.competition import judge
 from app.services.incident_authoring import validate_document
+from app.data.competition_practice import practice_documents
+from scripts.build_competition_dev_pack import build_pack, guide
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -22,16 +24,40 @@ IMPORTER = ROOT / "backend/scripts/import_competition_dev_pack.js"
 PACK = json.loads(PACK_PATH.read_text(encoding="utf-8"))
 
 
+def test_generated_pack_matches_starter_and_saved_files():
+    assert build_pack() == PACK
+    assert (ROOT / "COMPETITION_DEV_TEST_CASES.md").read_text(encoding="utf-8") == guide(PACK)
+    definition = next(row for row in PACK["competitions"] if row["key"] == "practice")
+    documents = {entry["key"]: entry["document"] for entry in PACK["incidents"]}
+    assert [documents[key] for key in definition["incident_keys"]] == practice_documents()
+    assert len(definition["incident_keys"]) == 3
+    assert all(documents[key]["difficulty"] == "easy" for key in definition["incident_keys"])
+    assert definition["config"]["practice"] and not definition["config"]["class_groups"]
+    assert not definition["config"]["leaderboard"] and not definition["config"]["time_tiebreak"]
+    assert definition["opens_at"] is None and definition["closes_at"] is None
+
+
+def maximum_points(definition):
+    documents = {entry["key"]: entry["document"] for entry in PACK["incidents"]}
+    return sum(definition["config"]["points"][documents[key]["difficulty"]] for key in definition["incident_keys"])
+
+
 @pytest.mark.parametrize("entry", PACK["incidents"], ids=lambda entry: entry["key"])
 def test_independent_oracles_and_exact_student_answers(environment, entry):
     document = entry["document"]
     validation = validate_document(document)
     assert validation["valid"], validation["errors"]
-    assert len(document["scenarios"]) == 4 and sum(s["visible"] for s in document["scenarios"]) == 1
+    assert len(document["scenarios"]) == (3 if entry["key"].startswith("P") else 4)
+    assert sum(s["visible"] for s in document["scenarios"]) == 1
     for sample in entry["sample_answers"]:
         answer = sample["report"]
         result = judge(document, answer["component_id"], answer["repair_sql"])
         assert result["restored"] == sample["expected"]["sql_restored"]
+    if document["report_style"] == "investigation":
+        assert len(document["components"]) > 1
+        healthy = next(c for c in document["components"] if c["id"] != document["culprit_component"])
+        # Repairing a healthy component leaves the actual fault unresolved.
+        assert not judge(document, healthy["id"], healthy["reference_query"])["restored"]
 
 
 def test_local_preview_loads_published_competitions_and_approved_incidents():
@@ -48,33 +74,54 @@ pack = json.loads(Path(sys.argv[2]).read_text(encoding='utf-8'))
 with TestClient(app) as client:
     staff = {'Authorization': 'Bearer ' + client.get('/test-token/staff').json()['token']}
     student = {'Authorization': 'Bearer ' + client.get('/test-token/student').json()['token']}
+    for headers in (student, staff):
+        for path in ('heartbeat', 'leave'):
+            response = client.post(f'/api/v1/login-activity/{path}', headers=headers)
+            assert response.status_code == 204 and response.content == b''
+        points = client.get('/api/v1/points/me', headers=headers)
+        assert points.status_code == 200 and points.json() == {'balance': 0, 'lifetime': 0}
+    for method, path in (('post', '/api/v1/login-activity/heartbeat'), ('post', '/api/v1/login-activity/leave'), ('get', '/api/v1/points/me')):
+        assert getattr(client, method)(path).status_code == 401
     incidents = client.get('/api/v1/admin/competition-incidents', headers=staff).json()
-    assert len(incidents) == 17 and all(row['status'] == 'approved' for row in incidents)
+    assert len(incidents) == len(pack['incidents']) + 2 and all(row['status'] == 'approved' for row in incidents)
     available = client.get('/api/v1/competitions', headers=student).json()
-    assert len(available) == 3
+    assert len(available) == len(pack['competitions']) + 1
     assert next(c for c in available if c['title'] == 'Database Rescue: Joins')['id'] == 1
     for definition in pack['competitions']:
         comp = next(c for c in available if c['title'] == definition['title'])
         assert comp['open'] and comp['mission_count'] == len(definition['incident_keys'])
         part = client.post(f"/api/v1/competitions/{comp['id']}/join", headers=student).json()['participation_id']
         detail = client.get(f"/api/v1/competitions/{comp['id']}", headers=student).json()['participation']
-        assert sum(item['points'] for item in detail['items']) == (50 if definition['key'] == 'easy' else 200)
+        documents = {entry['key']: entry['document'] for entry in pack['incidents']}
+        maximum = sum(definition['config']['points'][documents[key]['difficulty']] for key in definition['incident_keys'])
+        assert sum(item['points'] for item in detail['items']) == maximum
         for index, key in enumerate(definition['incident_keys']):
             expected = next(entry['document'] for entry in pack['incidents'] if entry['key'] == key)
-            response = client.get(f'/api/v1/competition-sessions/{part}/items/gameplay:{index}', headers=student)
+            item_key = detail['items'][index]['key']
+            response = client.get(f'/api/v1/competition-sessions/{part}/items/{item_key}', headers=student)
             assert response.status_code == 200
             item = response.json()
-            assert item['title'] == expected['title'] and item['difficulty'] == definition['key']
+            assert item['title'] == expected['title'] and item['difficulty'] == expected['difficulty']
+            assert item['report_style'] == expected['report_style']
+            assert len(item['components']) == len(expected['components'])
             assert not item['read_only'] and not item['draft']['submitted']
             assert item['components'][0]['query'] == expected['components'][0]['query']
             assert 'scenarios' not in item and 'reference_query' not in item['components'][0]
+            if definition['config'].get('multi_stage'):
+                assert item['stage']['number'] == index + 1
+                report = next(entry['sample_answers'][0]['report'] for entry in pack['incidents'] if entry['key'] == key)
+                base = f'/api/v1/competition-sessions/{part}/items/{item_key}'
+                saved = client.put(base + '/draft', json={'revision': item['draft']['revision'], 'report': report}, headers=student)
+                assert saved.status_code == 200, saved.text
+                submitted = client.post(base + '/submissions', json={'revision': saved.json()['revision'], 'request_key': f'preview-{key}'}, headers=student)
+                assert submitted.status_code == 200 and submitted.json()['feedback']['restored'], submitted.text
     print(json.dumps({'competitions': len(available), 'approved_incidents': len(incidents)}))
 """
     result = subprocess.run([sys.executable, "-c", script, str(ROOT / "backend/competition_tests"), str(PACK_PATH)],
                             cwd=ROOT, env={**os.environ, "RESCUE_TEST_MOCK_EXPLANATION_GRADING": "1"},
                             capture_output=True, text=True, encoding="utf-8", timeout=90)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert json.loads(result.stdout) == {"competitions": 3, "approved_incidents": 17}
+    assert json.loads(result.stdout) == {"competitions": len(PACK["competitions"]) + 1, "approved_incidents": len(PACK["incidents"]) + 2}
 
 
 NODE_HARNESS = r"""
@@ -156,7 +203,7 @@ def run_importer(client, pack_path=PACK_PATH, *, cancel=False):
             thread.join(timeout=5)
 
 
-def test_browser_importer_creates_two_drafts_reuses_content_and_grades_both_competitions(environment, tmp_path):
+def test_browser_importer_creates_five_drafts_reuses_content_and_grades_all_competitions(environment, tmp_path):
     client, session, identity, _engine = environment
     cancelled = run_importer(client, cancel=True)
     assert cancelled.returncode == 0, cancelled.stdout + cancelled.stderr
@@ -164,29 +211,38 @@ def test_browser_importer_creates_two_drafts_reuses_content_and_grades_both_comp
     assert session.query(Competition).count() == 0
     imported = run_importer(client)
     assert imported.returncode == 0, imported.stdout + imported.stderr
-    assert session.query(CompetitionIncident).count() == 15
-    assert session.query(CompetitionIncidentVersion).count() == 15
+    assert session.query(CompetitionIncident).count() == 22
+    assert session.query(CompetitionIncidentVersion).count() == 22
     assert session.query(CompetitionSubmission).count() == 0
     competitions = client.get("/api/v1/admin/competitions").json()
-    assert len(competitions) == 2 and all(not c["published"] for c in competitions)
-    assert sorted(len(c["config"]["missions"]) for c in competitions) == [5, 10]
+    assert len(competitions) == 5 and all(not c["published"] for c in competitions)
+    assert sorted(len(c["config"]["missions"]) for c in competitions) == [1, 3, 3, 5, 10]
     for comp in competitions:
         definition = next(d for d in PACK["competitions"] if d["title"] == comp["title"])
         documents = [client.get(f"/api/v1/admin/competition-incident-versions/{vid}").json()["document"] for vid in comp["config"]["missions"]]
-        assert all(d["difficulty"] == definition["key"] for d in documents)
-        assert len({digest(d["schema_sql"]) for d in documents}) == len(documents)
+        expected = [next(entry["document"] for entry in PACK["incidents"] if entry["key"] == key) for key in definition["incident_keys"]]
+        assert documents == expected
+        assert len({digest(d["schema_sql"]) for d in documents}) == (1 if comp["config"]["multi_stage"] else len(documents))
         # Repeated imports preserve staff-selected dates/groups and publication.
         edit = {k: comp[k] for k in ("title", "description", "topic", "config", "opens_at", "closes_at")}
-        edit["config"] = {**comp["config"], "class_groups": ["G1"]}
+        edit["config"] = {**comp["config"], "class_groups": [] if comp["config"]["practice"] else ["G1"]}
         assert client.put(f"/api/v1/admin/competitions/{comp['id']}", json=edit).status_code == 200
         published = client.post(f"/api/v1/admin/competitions/{comp['id']}/publish")
         assert published.status_code == 200, published.text
     repeated = run_importer(client)
     assert repeated.returncode == 0, repeated.stdout + repeated.stderr
-    assert session.query(CompetitionIncident).count() == 15
-    assert session.query(CompetitionIncidentVersion).count() == 15
-    assert session.query(Competition).count() == 2
-    assert all(c["published"] and c["config"]["class_groups"] == ["G1"] for c in client.get("/api/v1/admin/competitions").json())
+    assert session.query(CompetitionIncident).count() == 22
+    assert session.query(CompetitionIncidentVersion).count() == 22
+    assert session.query(Competition).count() == 5
+    assert all(c["published"] and c["config"]["class_groups"] == ([] if c["config"]["practice"] else ["G1"])
+               for c in client.get("/api/v1/admin/competitions").json())
+    # A similarly named regular competition must never replace practice mode.
+    altered = json.loads(json.dumps(PACK))
+    next(c for c in altered["competitions"] if c["key"] == "practice")["config"]["practice"] = False
+    changed = tmp_path / "wrong-competition-mode.json"
+    changed.write_text(json.dumps(altered), encoding="utf-8")
+    conflict = run_importer(client, changed)
+    assert conflict.returncode != 0 and "Existing competition differs: Practice competition" in conflict.stderr
     # Deliberate title/content collisions stop before changing stored definitions.
     altered = json.loads(json.dumps(PACK))
     altered["incidents"][0]["document"]["fault_cause"] += " Changed reference."
@@ -194,35 +250,102 @@ def test_browser_importer_creates_two_drafts_reuses_content_and_grades_both_comp
     changed.write_text(json.dumps(altered), encoding="utf-8")
     conflict = run_importer(client, changed)
     assert conflict.returncode != 0 and "Existing incident differs" in conflict.stderr
-    assert session.query(CompetitionIncidentVersion).count() == 15
-    assert session.query(Competition).count() == 2
+    assert session.query(CompetitionIncidentVersion).count() == 22
+    assert session.query(Competition).count() == 5
     identity["id"] = 3
     forbidden = run_importer(client)
     assert forbidden.returncode != 0 and "Staff access required (403)" in forbidden.stderr
-    assert session.query(CompetitionIncident).count() == 15
-    # Mock Azure scores 4+5/10: verify actual student flow/scoring for all 15 items.
+    assert session.query(CompetitionIncident).count() == 22
+    # Mock Azure scores 4+5/10: verify both response formats across all 22 items.
     identity["id"] = 2
     student_list = client.get("/api/v1/competitions").json()
-    assert len(student_list) == 2
+    assert len(student_list) == 5
     for comp in competitions:
         definition = next(d for d in PACK["competitions"] if d["title"] == comp["title"])
         joined = client.post(f"/api/v1/competitions/{comp['id']}/join")
         assert joined.status_code == 200, joined.text
         part = joined.json()["participation_id"]
+        detail = client.get(f"/api/v1/competitions/{comp['id']}").json()
+        assert detail["practice"] == definition["config"].get("practice", False)
         for index, key in enumerate(definition["incident_keys"]):
             entry = next(row for row in PACK["incidents"] if row["key"] == key)
-            base = f"/api/v1/competition-sessions/{part}/items/gameplay:{index}"
+            base = f"/api/v1/competition-sessions/{part}/items/{detail['participation']['items'][index]['key']}"
             public = client.get(base).json()
-            assert public["draft"]["revision"] == 0 and public["report_style"] == "verdict"
+            assert public["draft"]["revision"] == 0 and public["report_style"] == entry["document"]["report_style"]
             assert "reference_query" not in public["components"][0] and "scenarios" not in public
-            saved = client.put(base + "/draft", json={"revision": 0, "report": entry["sample_answers"][0]["report"]})
+            report = dict(entry["sample_answers"][0]["report"])
+            revision = public["draft"]["revision"]
+            if public["report_style"] == "investigation":
+                assert [c["label"] for c in public["components"]] == ["Reader directory", "Reader summary"]
+                assert public["features"][0]["output"]["rows"] == [[2, "Bo", "East"]]
+                assert public["features"][1]["output"]["rows"] == [[2]]
+                assert "culprit_component" not in public and "fault_cause" not in public
+                run = client.post(base + "/runs", json={"query": report["investigation_sql"]})
+                assert run.status_code == 200 and run.json()["rows"] == [[1, "Ari"]]
+                report["run_id"] = run.json()["run_id"]
+                for missing in ("evidence", "diagnosis", "repair_sql", "explanation", "run_id"):
+                    incomplete = {field: value for field, value in report.items() if field != missing}
+                    draft = client.put(base + "/draft", json={"revision": revision, "report": incomplete})
+                    assert draft.status_code == 200, draft.text
+                    revision = draft.json()["revision"]
+                    rejected = client.post(base + "/submissions", json={"revision": revision, "request_key": f"missing-{key}-{missing}"})
+                    assert rejected.status_code == 400, rejected.text
+                    assert not client.get(base).json()["draft"]["submitted"]
+                checked = client.post(base + "/checks", json={"component_id": report["component_id"], "query": report["repair_sql"]})
+                assert checked.json()["restored"] and checked.json()["total_checks"] == 8
+            saved = client.put(base + "/draft", json={"revision": revision, "report": report})
             assert saved.status_code == 200, saved.text
             answer = client.post(base + "/submissions", json={"revision": saved.json()["revision"], "request_key": f"dev-pack-{key}"})
             assert answer.status_code == 200, answer.text
             assert answer.json()["feedback"]["restored"] and answer.json()["explanation_grade"]["total_score"] == 9
+            if public["report_style"] == "investigation":
+                assert answer.json()["answer_score"] == {"submission_id": answer.json()["id"], "max_score": 20,
+                    "sql_points": 15, "explanation_points": 4.5, "total_score": 19.5, "explanation_pending": False}
             assert client.put(base + "/draft", json={"revision": saved.json()["revision"], "report": {"explanation": "Late change"}}).status_code == 409
         completed = client.get(f"/api/v1/competitions/{comp['id']}").json()["participation"]
         assert completed["participation_complete"]
-        assert completed["points"] == (48.75 if definition["key"] == "easy" else 195)
-        assert completed["badges"] == ([] if definition["key"] == "easy" else ["Joins Rescuer"])
-    assert session.query(CompetitionSubmission).count() == 15
+        assert completed["points"] == maximum_points(definition) * 0.975
+        assert completed["badges"] == (["Joins Rescuer"] if definition["key"] in {"medium", "multi-stage"} else [])
+        if definition["config"].get("practice"):
+            assert not detail["leaderboard"]["enabled"]
+            previous_keys = {item["key"] for item in completed["items"]}
+            for retry in range(3):
+                restarted = client.post(f"/api/v1/competitions/{comp['id']}/practice-attempts", json={"request_key": f"pack-retry-{retry}"})
+                assert restarted.status_code == 200, restarted.text
+                fresh = restarted.json()
+                assert "practice_attempt" not in fresh
+                assert fresh["points"] == 0 and not fresh["participation_complete"]
+                assert len(fresh["items"]) == 3 and all(not item["submitted"] for item in fresh["items"])
+                assert previous_keys.isdisjoint(item["key"] for item in fresh["items"])
+                previous_keys.update(item["key"] for item in fresh["items"])
+            identity["id"] = 3  # Student outside G1 still has access to practice.
+            assert client.get(f"/api/v1/competitions/{comp['id']}").status_code == 200
+            assert client.post(f"/api/v1/competitions/{comp['id']}/join").status_code == 200
+            identity["id"] = 2
+    assert session.query(CompetitionSubmission).count() == 22
+
+
+@pytest.mark.parametrize("legacy_defaults", [False, True])
+def test_importer_reuses_published_starter_practice(environment, monkeypatch, legacy_defaults):
+    from app.services import competition_practice
+    client, session, _identity, _engine = environment
+    if legacy_defaults:
+        def legacy_documents():
+            documents = practice_documents()
+            for document in documents:
+                document["components"][0].pop("numeric_tolerance")
+            return documents
+        monkeypatch.setattr(competition_practice, "practice_documents", legacy_documents)
+    starter = client.get("/api/v1/admin/competitions/practice").json()
+    assert starter["published"] and starter["config"]["practice"]
+    for _ in range(2):
+        imported = run_importer(client)
+        assert imported.returncode == 0, imported.stdout + imported.stderr
+        assert session.query(CompetitionIncident).count() == 22
+        assert session.query(CompetitionIncidentVersion).count() == 22
+        competitions = client.get("/api/v1/admin/competitions").json()
+        assert len(competitions) == 5
+        practice = next(c for c in competitions if c["config"]["practice"])
+        assert practice["id"] == starter["id"] and practice["published"]
+        assert practice["config"]["missions"] == starter["config"]["missions"]
+        assert sum(c["published"] for c in competitions) == 1

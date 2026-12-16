@@ -1,5 +1,6 @@
 'use client';
 
+import { StudentPracticeCompetition } from '@/components/competition/PracticeCompetitionCard';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { normalizationService } from '@/services/normalization.service';
 import { useAuth } from '@/contexts/AuthContext';
@@ -387,6 +388,7 @@ export default function StudentDashboard() {
   return (
     <ProtectedRoute requiredRole={UserRole.STUDENT}>
       <DashboardLayout>
+        <StudentPracticeCompetition />
         <div style={{ display: 'flex', gap: '28px', alignItems: 'flex-start', minHeight: '100%' }}>
           {/* Left category sidebar — same anatomy as /admin/problems */}
           <div style={{ width: '180px', flexShrink: 0, display: 'flex', flexDirection: 'column', gap: '8px' }}>

@@ -2801,6 +2801,1320 @@
           }
         }
       ]
+    },
+    {
+      "key": "I01",
+      "document": {
+        "title": "I01 - Reader directory omits readers without locations",
+        "topic": "joins",
+        "difficulty": "medium",
+        "report_style": "investigation",
+        "complaint": "The reader summary shows two registered readers, but the directory displays only Bo. Ari has no saved location.",
+        "business_rules": "The directory must show every reader with their ID, name and city, including NULL city for readers without a location. Show one row per saved location, ordered by reader_id then location_id. The reader summary must count all registered readers once, independently of their locations.",
+        "schema_sql": "CREATE TABLE I01Readers(reader_id INTEGER PRIMARY KEY, reader_name TEXT);\nCREATE TABLE I01Locations(location_id INTEGER PRIMARY KEY, reader_id INTEGER REFERENCES I01Readers(reader_id), city TEXT);",
+        "components": [
+          {
+            "id": "directory",
+            "label": "Reader directory",
+            "purpose": "Lists every reader and their saved locations, preserving readers without locations.",
+            "query": "SELECT r.reader_id, r.reader_name, l.city FROM I01Readers r INNER JOIN I01Locations l ON l.reader_id=r.reader_id ORDER BY r.reader_id, l.location_id;",
+            "reference_query": "SELECT r.reader_id, r.reader_name, l.city FROM I01Readers r LEFT JOIN I01Locations l ON l.reader_id=r.reader_id ORDER BY r.reader_id, l.location_id;",
+            "order_sensitive": true,
+            "numeric_tolerance": 0
+          },
+          {
+            "id": "summary",
+            "label": "Reader summary",
+            "purpose": "Counts all registered readers.",
+            "query": "SELECT COUNT(*) AS readers FROM I01Readers;",
+            "reference_query": "SELECT COUNT(*) AS readers FROM I01Readers;",
+            "order_sensitive": true,
+            "numeric_tolerance": 0
+          }
+        ],
+        "culprit_component": "directory",
+        "fault_template": "left_to_inner:v1",
+        "fault_cause": "The INNER JOIN keeps only readers with a matching location, so Ari disappears from the directory even though the healthy reader summary correctly counts two registered readers. A LEFT JOIN from Readers preserves readers without a location and supplies NULL for their city. The repair must show Ari with NULL and Bo with East, retain one row per saved location, and keep distinct readers with the same name. The summary already counts Readers directly and needs no repair.",
+        "checkpoints": [
+          "Compare the required records and counts with the displayed report.",
+          "Trace the join, grouping or NULL handling for a record that is missing or counted incorrectly.",
+          "The INNER JOIN keeps only readers with a matching location, so Ari disappears from the directory even though the healthy reader summary correctly counts two registered readers. A LEFT JOIN from Readers preserves readers without a location and supplies NULL for their city. The repair must show Ari with NULL and Bo with East, retain one row per saved location, and keep distinct readers with the same name. The summary already counts Readers directly and needs no repair."
+        ],
+        "scenarios": [
+          {
+            "id": "visible",
+            "label": "Visible",
+            "visible": true,
+            "seed_sql": "INSERT INTO I01Readers VALUES (1, 'Ari'), (2, 'Bo');\nINSERT INTO I01Locations VALUES (10, 2, 'East');",
+            "approved_outputs": {
+              "directory": {
+                "columns": [
+                  "reader_id",
+                  "reader_name",
+                  "city"
+                ],
+                "rows": [
+                  [
+                    1,
+                    "Ari",
+                    null
+                  ],
+                  [
+                    2,
+                    "Bo",
+                    "East"
+                  ]
+                ]
+              },
+              "summary": {
+                "columns": [
+                  "readers"
+                ],
+                "rows": [
+                  [
+                    2
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "shared_names_and_locations",
+            "label": "Shared Names And Locations",
+            "visible": false,
+            "seed_sql": "INSERT INTO I01Readers VALUES (9, 'Same'), (4, 'Same'), (12, 'No location');\nINSERT INTO I01Locations VALUES (20, 4, 'North'), (21, 4, 'South'), (22, 9, 'West');",
+            "approved_outputs": {
+              "directory": {
+                "columns": [
+                  "reader_id",
+                  "reader_name",
+                  "city"
+                ],
+                "rows": [
+                  [
+                    4,
+                    "Same",
+                    "North"
+                  ],
+                  [
+                    4,
+                    "Same",
+                    "South"
+                  ],
+                  [
+                    9,
+                    "Same",
+                    "West"
+                  ],
+                  [
+                    12,
+                    "No location",
+                    null
+                  ]
+                ]
+              },
+              "summary": {
+                "columns": [
+                  "readers"
+                ],
+                "rows": [
+                  [
+                    3
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "no_locations",
+            "label": "No Locations",
+            "visible": false,
+            "seed_sql": "INSERT INTO I01Readers VALUES (8, 'Dee'), (7, 'Dee');",
+            "approved_outputs": {
+              "directory": {
+                "columns": [
+                  "reader_id",
+                  "reader_name",
+                  "city"
+                ],
+                "rows": [
+                  [
+                    7,
+                    "Dee",
+                    null
+                  ],
+                  [
+                    8,
+                    "Dee",
+                    null
+                  ]
+                ]
+              },
+              "summary": {
+                "columns": [
+                  "readers"
+                ],
+                "rows": [
+                  [
+                    2
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "empty",
+            "label": "Empty",
+            "visible": false,
+            "seed_sql": "",
+            "approved_outputs": {
+              "directory": {
+                "columns": [
+                  "reader_id",
+                  "reader_name",
+                  "city"
+                ],
+                "rows": []
+              },
+              "summary": {
+                "columns": [
+                  "readers"
+                ],
+                "rows": [
+                  [
+                    0
+                  ]
+                ]
+              }
+            }
+          }
+        ],
+        "oracle_confirmed": true,
+        "alternative_repairs": []
+      },
+      "sample_answers": [
+        {
+          "label": "Correct component, repair and complete investigation report",
+          "report": {
+            "investigation_sql": "SELECT r.reader_id, r.reader_name FROM I01Readers r LEFT JOIN I01Locations l ON l.reader_id=r.reader_id WHERE l.location_id IS NULL ORDER BY r.reader_id;",
+            "component_id": "directory",
+            "evidence": "The summary counts 2 readers, but the original directory shows only Bo. The investigation returns Ari (reader_id 1) with no matching location.",
+            "diagnosis": "The directory uses an INNER JOIN, which removes readers without matching locations. The summary counts Readers directly and is already correct.",
+            "repair_sql": "SELECT r.reader_id, r.reader_name, l.city FROM I01Readers r LEFT JOIN I01Locations l ON l.reader_id=r.reader_id ORDER BY r.reader_id, l.location_id;",
+            "explanation": "The INNER JOIN keeps only readers with a matching location, so Ari disappears from the directory even though the healthy reader summary correctly counts two registered readers. A LEFT JOIN from Readers preserves readers without a location and supplies NULL for their city. The repair must show Ari with NULL and Bo with East, retain one row per saved location, and keep distinct readers with the same name. The summary already counts Readers directly and needs no repair."
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              4,
+              5
+            ],
+            "explanation_score_band": [
+              4,
+              5
+            ]
+          }
+        },
+        {
+          "label": "Correct repair but no understanding",
+          "report": {
+            "investigation_sql": "SELECT r.reader_id, r.reader_name FROM I01Readers r LEFT JOIN I01Locations l ON l.reader_id=r.reader_id WHERE l.location_id IS NULL ORDER BY r.reader_id;",
+            "component_id": "directory",
+            "evidence": "im not too sure",
+            "diagnosis": "im not too sure",
+            "repair_sql": "SELECT r.reader_id, r.reader_name, l.city FROM I01Readers r LEFT JOIN I01Locations l ON l.reader_id=r.reader_id ORDER BY r.reader_id, l.location_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "label": "Unrepaired SQL and no understanding",
+          "report": {
+            "investigation_sql": "SELECT r.reader_id, r.reader_name FROM I01Readers r LEFT JOIN I01Locations l ON l.reader_id=r.reader_id WHERE l.location_id IS NULL ORDER BY r.reader_id;",
+            "component_id": "directory",
+            "evidence": "im not too sure",
+            "diagnosis": "im not too sure",
+            "repair_sql": "SELECT r.reader_id, r.reader_name, l.city FROM I01Readers r INNER JOIN I01Locations l ON l.reader_id=r.reader_id ORDER BY r.reader_id, l.location_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": false,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "P01",
+      "document": {
+        "title": "The wrong pass list",
+        "topic": "sql-basics",
+        "difficulty": "easy",
+        "report_style": "verdict",
+        "complaint": "The pass list is showing students who scored below 50, while students who passed are missing.",
+        "business_rules": "Show the name and score of every student with a score of at least 50. Include a score of exactly 50. Row order does not matter.",
+        "schema_sql": "CREATE TABLE PracticeScores (id INTEGER PRIMARY KEY, name TEXT, score INTEGER);",
+        "components": [
+          {
+            "id": "report",
+            "label": "Application query",
+            "purpose": "Provides the records described in the complaint.",
+            "query": "SELECT name, score FROM PracticeScores WHERE score < 50",
+            "reference_query": "SELECT name, score FROM PracticeScores WHERE score >= 50",
+            "order_sensitive": false,
+            "numeric_tolerance": 0
+          }
+        ],
+        "culprit_component": "report",
+        "fault_template": "manual:v1",
+        "fault_cause": "The WHERE condition selects scores below 50. Using >= 50 includes passing students and the boundary score of exactly 50.",
+        "checkpoints": [
+          "Compare the scores in the table with the pass rule.",
+          "Which comparison includes both 50 and scores above 50?"
+        ],
+        "oracle_confirmed": true,
+        "alternative_repairs": [],
+        "scenarios": [
+          {
+            "id": "visible",
+            "label": "Example records",
+            "visible": true,
+            "seed_sql": "INSERT INTO PracticeScores VALUES (1,'Aisha',80),(2,'Ben',40),(3,'Chen',50);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "name",
+                  "score"
+                ],
+                "rows": [
+                  [
+                    "Aisha",
+                    80
+                  ],
+                  [
+                    "Chen",
+                    50
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "boundary",
+            "label": "Boundary records",
+            "visible": false,
+            "seed_sql": "INSERT INTO PracticeScores VALUES (4,'Devi',49),(5,'Eli',50),(6,'Farah',51);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "name",
+                  "score"
+                ],
+                "rows": [
+                  [
+                    "Eli",
+                    50
+                  ],
+                  [
+                    "Farah",
+                    51
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "empty",
+            "label": "Empty table",
+            "visible": false,
+            "seed_sql": "",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "name",
+                  "score"
+                ],
+                "rows": []
+              }
+            }
+          }
+        ]
+      },
+      "sample_answers": [
+        {
+          "label": "Correct repair and complete explanation",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT name, score FROM PracticeScores WHERE score >= 50",
+            "explanation": "The WHERE condition selects scores below 50. Using >= 50 includes passing students and the boundary score of exactly 50."
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              4,
+              5
+            ],
+            "explanation_score_band": [
+              4,
+              5
+            ]
+          }
+        },
+        {
+          "label": "Correct repair but no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT name, score FROM PracticeScores WHERE score >= 50",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "label": "Unrepaired SQL and no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT name, score FROM PracticeScores WHERE score < 50",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": false,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "P02",
+      "document": {
+        "title": "Repeated workshop names",
+        "topic": "sql-basics",
+        "difficulty": "easy",
+        "report_style": "verdict",
+        "complaint": "The workshop picker repeats SQL Basics because several students registered for the same workshop.",
+        "business_rules": "Show each workshop name exactly once, even when multiple students have registered for it. Row order does not matter.",
+        "schema_sql": "CREATE TABLE PracticeRegistrations (id INTEGER PRIMARY KEY, student TEXT, workshop TEXT NOT NULL);",
+        "components": [
+          {
+            "id": "report",
+            "label": "Application query",
+            "purpose": "Provides the records described in the complaint.",
+            "query": "SELECT workshop FROM PracticeRegistrations",
+            "reference_query": "SELECT DISTINCT workshop FROM PracticeRegistrations",
+            "order_sensitive": false,
+            "numeric_tolerance": 0
+          }
+        ],
+        "culprit_component": "report",
+        "fault_template": "manual:v1",
+        "fault_cause": "SELECT returns one workshop value per registration, causing duplicates. DISTINCT returns each workshop name only once.",
+        "checkpoints": [
+          "Look for repeated workshop values in different registration rows.",
+          "Which SELECT keyword removes duplicate output rows?"
+        ],
+        "oracle_confirmed": true,
+        "alternative_repairs": [],
+        "scenarios": [
+          {
+            "id": "visible",
+            "label": "Example records",
+            "visible": true,
+            "seed_sql": "INSERT INTO PracticeRegistrations VALUES (1,'Aisha','SQL Basics'),(2,'Ben','SQL Basics'),(3,'Chen','Data Design');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "workshop"
+                ],
+                "rows": [
+                  [
+                    "SQL Basics"
+                  ],
+                  [
+                    "Data Design"
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "boundary",
+            "label": "Boundary records",
+            "visible": false,
+            "seed_sql": "INSERT INTO PracticeRegistrations VALUES (4,'Devi','Joins'),(5,'Eli','Joins'),(6,'Farah','Joins');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "workshop"
+                ],
+                "rows": [
+                  [
+                    "Joins"
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "empty",
+            "label": "Empty table",
+            "visible": false,
+            "seed_sql": "",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "workshop"
+                ],
+                "rows": []
+              }
+            }
+          }
+        ]
+      },
+      "sample_answers": [
+        {
+          "label": "Correct repair and complete explanation",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT DISTINCT workshop FROM PracticeRegistrations",
+            "explanation": "SELECT returns one workshop value per registration, causing duplicates. DISTINCT returns each workshop name only once."
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              4,
+              5
+            ],
+            "explanation_score_band": [
+              4,
+              5
+            ]
+          }
+        },
+        {
+          "label": "Correct repair but no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT DISTINCT workshop FROM PracticeRegistrations",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "label": "Unrepaired SQL and no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT workshop FROM PracticeRegistrations",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": false,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "P03",
+      "document": {
+        "title": "The backwards price list",
+        "topic": "sql-basics",
+        "difficulty": "easy",
+        "report_style": "verdict",
+        "complaint": "The shop promises cheapest first, but its catalogue currently displays the most expensive item first.",
+        "business_rules": "Show each product name and price in ascending price order, cheapest first. For equal prices, sort product names alphabetically in ascending order.",
+        "schema_sql": "CREATE TABLE PracticeProducts (id INTEGER PRIMARY KEY, name TEXT NOT NULL, price INTEGER NOT NULL);",
+        "components": [
+          {
+            "id": "report",
+            "label": "Application query",
+            "purpose": "Provides the records described in the complaint.",
+            "query": "SELECT name, price FROM PracticeProducts ORDER BY price DESC, name ASC",
+            "reference_query": "SELECT name, price FROM PracticeProducts ORDER BY price ASC, name ASC",
+            "order_sensitive": true,
+            "numeric_tolerance": 0
+          }
+        ],
+        "culprit_component": "report",
+        "fault_template": "manual:v1",
+        "fault_cause": "ORDER BY price DESC puts the highest price first. ASC puts the cheapest first, while name ASC preserves the required order for price ties.",
+        "checkpoints": [
+          "Compare the first price in the output with the cheapest price in the table.",
+          "ASC sorts upwards; DESC sorts downwards. Keep the name tie rule too."
+        ],
+        "oracle_confirmed": true,
+        "alternative_repairs": [],
+        "scenarios": [
+          {
+            "id": "visible",
+            "label": "Example records",
+            "visible": true,
+            "seed_sql": "INSERT INTO PracticeProducts VALUES (1,'Notebook',5),(2,'Pen',2),(3,'Bag',20);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "name",
+                  "price"
+                ],
+                "rows": [
+                  [
+                    "Pen",
+                    2
+                  ],
+                  [
+                    "Notebook",
+                    5
+                  ],
+                  [
+                    "Bag",
+                    20
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "boundary",
+            "label": "Boundary records",
+            "visible": false,
+            "seed_sql": "INSERT INTO PracticeProducts VALUES (4,'Pencil',1),(5,'Eraser',1),(6,'Ruler',3);",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "name",
+                  "price"
+                ],
+                "rows": [
+                  [
+                    "Eraser",
+                    1
+                  ],
+                  [
+                    "Pencil",
+                    1
+                  ],
+                  [
+                    "Ruler",
+                    3
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "empty",
+            "label": "Empty table",
+            "visible": false,
+            "seed_sql": "",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "name",
+                  "price"
+                ],
+                "rows": []
+              }
+            }
+          }
+        ]
+      },
+      "sample_answers": [
+        {
+          "label": "Correct repair and complete explanation",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT name, price FROM PracticeProducts ORDER BY price ASC, name ASC",
+            "explanation": "ORDER BY price DESC puts the highest price first. ASC puts the cheapest first, while name ASC preserves the required order for price ties."
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              4,
+              5
+            ],
+            "explanation_score_band": [
+              4,
+              5
+            ]
+          }
+        },
+        {
+          "label": "Correct repair but no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT name, price FROM PracticeProducts ORDER BY price ASC, name ASC",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "label": "Unrepaired SQL and no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT name, price FROM PracticeProducts ORDER BY price DESC, name ASC",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": false,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "S01",
+      "document": {
+        "title": "S01 - Food drive: verify confirmed donations",
+        "topic": "joins",
+        "difficulty": "easy",
+        "report_style": "verdict",
+        "complaint": "The campus food-drive coordinator's packing list contains pending pledges, so volunteers are preparing parcels that have not been confirmed.",
+        "business_rules": "Show donation_id, donor and items for CONFIRMED donations only, ordered by donation_id. Pending pledges must not be packed.",
+        "schema_sql": "CREATE TABLE DriveCentres(centre_id INTEGER PRIMARY KEY, centre_name TEXT);\nCREATE TABLE DriveDonations(donation_id INTEGER PRIMARY KEY, centre_id INTEGER REFERENCES DriveCentres(centre_id), donor TEXT, items INTEGER NOT NULL, status TEXT NOT NULL);",
+        "components": [
+          {
+            "id": "report",
+            "label": "Application report",
+            "purpose": "Show donation_id, donor and items for CONFIRMED donations only, ordered by donation_id. Pending pledges must not be packed.",
+            "query": "SELECT donation_id, donor, items FROM DriveDonations WHERE status='PENDING' ORDER BY donation_id;",
+            "reference_query": "SELECT donation_id, donor, items FROM DriveDonations WHERE status='CONFIRMED' ORDER BY donation_id;",
+            "order_sensitive": true,
+            "numeric_tolerance": 0
+          }
+        ],
+        "culprit_component": "report",
+        "fault_template": "manual:v1",
+        "fault_cause": "The WHERE condition selects PENDING pledges instead of CONFIRMED donations. Filter status='CONFIRMED' so the packing list contains only verified donations: Aisha, Ben, Devi, Eli and Farah in the visible records. Chen's pending pledge must be excluded.",
+        "checkpoints": [
+          "Compare the required records and counts with the displayed report.",
+          "Trace the join, grouping or NULL handling for a record that is missing or counted incorrectly.",
+          "The WHERE condition selects PENDING pledges instead of CONFIRMED donations. Filter status='CONFIRMED' so the packing list contains only verified donations: Aisha, Ben, Devi, Eli and Farah in the visible records. Chen's pending pledge must be excluded."
+        ],
+        "scenarios": [
+          {
+            "id": "visible",
+            "label": "Visible",
+            "visible": true,
+            "seed_sql": "INSERT INTO DriveCentres VALUES (1, 'North'), (2, 'East'), (3, 'West'), (4, 'South');\nINSERT INTO DriveDonations VALUES (1, 1, 'Aisha', 6, 'CONFIRMED'), (2, 1, 'Ben', 5, 'CONFIRMED'), (3, 2, 'Chen', 12, 'PENDING'), (4, 2, 'Devi', 4, 'CONFIRMED'), (5, 4, 'Eli', 12, 'CONFIRMED'), (6, 4, 'Farah', 2, 'CONFIRMED');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "donation_id",
+                  "donor",
+                  "items"
+                ],
+                "rows": [
+                  [
+                    1,
+                    "Aisha",
+                    6
+                  ],
+                  [
+                    2,
+                    "Ben",
+                    5
+                  ],
+                  [
+                    4,
+                    "Devi",
+                    4
+                  ],
+                  [
+                    5,
+                    "Eli",
+                    12
+                  ],
+                  [
+                    6,
+                    "Farah",
+                    2
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "threshold_and_names",
+            "label": "Threshold And Names",
+            "visible": false,
+            "seed_sql": "INSERT INTO DriveCentres VALUES (9, 'Same'), (4, 'Same');\nINSERT INTO DriveDonations VALUES (21, 4, 'Gita', 5, 'CONFIRMED'), (22, 4, 'Hari', 5, 'CONFIRMED'), (23, 9, 'Ivy', 9, 'CONFIRMED'), (24, 9, 'Jin', 20, 'PENDING');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "donation_id",
+                  "donor",
+                  "items"
+                ],
+                "rows": [
+                  [
+                    21,
+                    "Gita",
+                    5
+                  ],
+                  [
+                    22,
+                    "Hari",
+                    5
+                  ],
+                  [
+                    23,
+                    "Ivy",
+                    9
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "no_confirmed",
+            "label": "No Confirmed",
+            "visible": false,
+            "seed_sql": "INSERT INTO DriveCentres VALUES (7, 'Quiet');\nINSERT INTO DriveDonations VALUES (31, 7, 'Kai', 100, 'PENDING');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "donation_id",
+                  "donor",
+                  "items"
+                ],
+                "rows": []
+              }
+            }
+          },
+          {
+            "id": "empty",
+            "label": "Empty",
+            "visible": false,
+            "seed_sql": "",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "donation_id",
+                  "donor",
+                  "items"
+                ],
+                "rows": []
+              }
+            }
+          }
+        ],
+        "oracle_confirmed": true,
+        "alternative_repairs": []
+      },
+      "sample_answers": [
+        {
+          "label": "Correct repair and complete explanation",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT donation_id, donor, items FROM DriveDonations WHERE status='CONFIRMED' ORDER BY donation_id;",
+            "explanation": "The WHERE condition selects PENDING pledges instead of CONFIRMED donations. Filter status='CONFIRMED' so the packing list contains only verified donations: Aisha, Ben, Devi, Eli and Farah in the visible records. Chen's pending pledge must be excluded."
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              4,
+              5
+            ],
+            "explanation_score_band": [
+              4,
+              5
+            ]
+          }
+        },
+        {
+          "label": "Correct repair but no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT donation_id, donor, items FROM DriveDonations WHERE status='CONFIRMED' ORDER BY donation_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "label": "Unrepaired SQL and no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT donation_id, donor, items FROM DriveDonations WHERE status='PENDING' ORDER BY donation_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": false,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "S02",
+      "document": {
+        "title": "S02 - Food drive: keep every collection centre",
+        "topic": "joins",
+        "difficulty": "medium",
+        "report_style": "verdict",
+        "complaint": "With the confirmed packing list fixed, the coordinator checks collection-centre coverage. West has disappeared because it has no confirmed donation yet.",
+        "business_rules": "Show every collection centre with the number of CONFIRMED donations, including zero for centres with none. Keep separate centres even when their names match. Order by centre_id.",
+        "schema_sql": "CREATE TABLE DriveCentres(centre_id INTEGER PRIMARY KEY, centre_name TEXT);\nCREATE TABLE DriveDonations(donation_id INTEGER PRIMARY KEY, centre_id INTEGER REFERENCES DriveCentres(centre_id), donor TEXT, items INTEGER NOT NULL, status TEXT NOT NULL);",
+        "components": [
+          {
+            "id": "report",
+            "label": "Application report",
+            "purpose": "Show every collection centre with the number of CONFIRMED donations, including zero for centres with none. Keep separate centres even when their names match. Order by centre_id.",
+            "query": "SELECT c.centre_id, c.centre_name, COUNT(d.donation_id) AS confirmed_donations FROM DriveCentres c INNER JOIN DriveDonations d ON d.centre_id=c.centre_id AND d.status='CONFIRMED' GROUP BY c.centre_id, c.centre_name ORDER BY c.centre_id;",
+            "reference_query": "SELECT c.centre_id, c.centre_name, COUNT(d.donation_id) AS confirmed_donations FROM DriveCentres c LEFT JOIN DriveDonations d ON d.centre_id=c.centre_id AND d.status='CONFIRMED' GROUP BY c.centre_id, c.centre_name ORDER BY c.centre_id;",
+            "order_sensitive": true,
+            "numeric_tolerance": 0
+          }
+        ],
+        "culprit_component": "report",
+        "fault_template": "manual:v1",
+        "fault_cause": "The INNER JOIN removes centres without matching confirmed donations. Use LEFT JOIN and retain the status filter in ON to preserve every centre. COUNT(d.donation_id) counts matched donations without counting the NULL placeholder: West must appear with zero, while East has one confirmed donation and its pending pledge is ignored.",
+        "checkpoints": [
+          "Compare the required records and counts with the displayed report.",
+          "Trace the join, grouping or NULL handling for a record that is missing or counted incorrectly.",
+          "The INNER JOIN removes centres without matching confirmed donations. Use LEFT JOIN and retain the status filter in ON to preserve every centre. COUNT(d.donation_id) counts matched donations without counting the NULL placeholder: West must appear with zero, while East has one confirmed donation and its pending pledge is ignored."
+        ],
+        "scenarios": [
+          {
+            "id": "visible",
+            "label": "Visible",
+            "visible": true,
+            "seed_sql": "INSERT INTO DriveCentres VALUES (1, 'North'), (2, 'East'), (3, 'West'), (4, 'South');\nINSERT INTO DriveDonations VALUES (1, 1, 'Aisha', 6, 'CONFIRMED'), (2, 1, 'Ben', 5, 'CONFIRMED'), (3, 2, 'Chen', 12, 'PENDING'), (4, 2, 'Devi', 4, 'CONFIRMED'), (5, 4, 'Eli', 12, 'CONFIRMED'), (6, 4, 'Farah', 2, 'CONFIRMED');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "centre_id",
+                  "centre_name",
+                  "confirmed_donations"
+                ],
+                "rows": [
+                  [
+                    1,
+                    "North",
+                    2
+                  ],
+                  [
+                    2,
+                    "East",
+                    1
+                  ],
+                  [
+                    3,
+                    "West",
+                    0
+                  ],
+                  [
+                    4,
+                    "South",
+                    2
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "threshold_and_names",
+            "label": "Threshold And Names",
+            "visible": false,
+            "seed_sql": "INSERT INTO DriveCentres VALUES (9, 'Same'), (4, 'Same');\nINSERT INTO DriveDonations VALUES (21, 4, 'Gita', 5, 'CONFIRMED'), (22, 4, 'Hari', 5, 'CONFIRMED'), (23, 9, 'Ivy', 9, 'CONFIRMED'), (24, 9, 'Jin', 20, 'PENDING');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "centre_id",
+                  "centre_name",
+                  "confirmed_donations"
+                ],
+                "rows": [
+                  [
+                    4,
+                    "Same",
+                    2
+                  ],
+                  [
+                    9,
+                    "Same",
+                    1
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "no_confirmed",
+            "label": "No Confirmed",
+            "visible": false,
+            "seed_sql": "INSERT INTO DriveCentres VALUES (7, 'Quiet');\nINSERT INTO DriveDonations VALUES (31, 7, 'Kai', 100, 'PENDING');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "centre_id",
+                  "centre_name",
+                  "confirmed_donations"
+                ],
+                "rows": [
+                  [
+                    7,
+                    "Quiet",
+                    0
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "empty",
+            "label": "Empty",
+            "visible": false,
+            "seed_sql": "",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "centre_id",
+                  "centre_name",
+                  "confirmed_donations"
+                ],
+                "rows": []
+              }
+            }
+          }
+        ],
+        "oracle_confirmed": true,
+        "alternative_repairs": []
+      },
+      "sample_answers": [
+        {
+          "label": "Correct repair and complete explanation",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT c.centre_id, c.centre_name, COUNT(d.donation_id) AS confirmed_donations FROM DriveCentres c LEFT JOIN DriveDonations d ON d.centre_id=c.centre_id AND d.status='CONFIRMED' GROUP BY c.centre_id, c.centre_name ORDER BY c.centre_id;",
+            "explanation": "The INNER JOIN removes centres without matching confirmed donations. Use LEFT JOIN and retain the status filter in ON to preserve every centre. COUNT(d.donation_id) counts matched donations without counting the NULL placeholder: West must appear with zero, while East has one confirmed donation and its pending pledge is ignored."
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              4,
+              5
+            ],
+            "explanation_score_band": [
+              4,
+              5
+            ]
+          }
+        },
+        {
+          "label": "Correct repair but no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT c.centre_id, c.centre_name, COUNT(d.donation_id) AS confirmed_donations FROM DriveCentres c LEFT JOIN DriveDonations d ON d.centre_id=c.centre_id AND d.status='CONFIRMED' GROUP BY c.centre_id, c.centre_name ORDER BY c.centre_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "label": "Unrepaired SQL and no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT c.centre_id, c.centre_name, COUNT(d.donation_id) AS confirmed_donations FROM DriveCentres c INNER JOIN DriveDonations d ON d.centre_id=c.centre_id AND d.status='CONFIRMED' GROUP BY c.centre_id, c.centre_name ORDER BY c.centre_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": false,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "key": "S03",
+      "document": {
+        "title": "S03 - Food drive: schedule bulk pickups",
+        "topic": "joins",
+        "difficulty": "medium",
+        "report_style": "verdict",
+        "complaint": "Now every centre is visible, but the food-drive pickup report misses North even though its confirmed donations together reach the ten-item pickup threshold.",
+        "business_rules": "Show centres whose combined CONFIRMED donation items total at least 10, with their complete total_items. Apply the threshold after adding all confirmed donations per centre; ignore pending pledges. Keep distinct centre IDs and order by centre_id.",
+        "schema_sql": "CREATE TABLE DriveCentres(centre_id INTEGER PRIMARY KEY, centre_name TEXT);\nCREATE TABLE DriveDonations(donation_id INTEGER PRIMARY KEY, centre_id INTEGER REFERENCES DriveCentres(centre_id), donor TEXT, items INTEGER NOT NULL, status TEXT NOT NULL);",
+        "components": [
+          {
+            "id": "report",
+            "label": "Application report",
+            "purpose": "Show centres whose combined CONFIRMED donation items total at least 10, with their complete total_items. Apply the threshold after adding all confirmed donations per centre; ignore pending pledges. Keep distinct centre IDs and order by centre_id.",
+            "query": "SELECT c.centre_id, c.centre_name, SUM(d.items) AS total_items FROM DriveCentres c JOIN DriveDonations d ON d.centre_id=c.centre_id WHERE d.status='CONFIRMED' AND d.items>=10 GROUP BY c.centre_id, c.centre_name ORDER BY c.centre_id;",
+            "reference_query": "SELECT c.centre_id, c.centre_name, SUM(d.items) AS total_items FROM DriveCentres c JOIN DriveDonations d ON d.centre_id=c.centre_id WHERE d.status='CONFIRMED' GROUP BY c.centre_id, c.centre_name HAVING SUM(d.items)>=10 ORDER BY c.centre_id;",
+            "order_sensitive": true,
+            "numeric_tolerance": 0
+          }
+        ],
+        "culprit_component": "report",
+        "fault_template": "manual:v1",
+        "fault_cause": "WHERE d.items>=10 filters individual donations before summing. Group all confirmed donations per centre, then use HAVING SUM(d.items)>=10 to apply the pickup threshold to the combined total. North's 6+5 qualifies with 11; South must total 12+2=14, not 12. A total of exactly 10 qualifies, and pending pledges never contribute.",
+        "checkpoints": [
+          "Compare the required records and counts with the displayed report.",
+          "Trace the join, grouping or NULL handling for a record that is missing or counted incorrectly.",
+          "WHERE d.items>=10 filters individual donations before summing. Group all confirmed donations per centre, then use HAVING SUM(d.items)>=10 to apply the pickup threshold to the combined total. North's 6+5 qualifies with 11; South must total 12+2=14, not 12. A total of exactly 10 qualifies, and pending pledges never contribute."
+        ],
+        "scenarios": [
+          {
+            "id": "visible",
+            "label": "Visible",
+            "visible": true,
+            "seed_sql": "INSERT INTO DriveCentres VALUES (1, 'North'), (2, 'East'), (3, 'West'), (4, 'South');\nINSERT INTO DriveDonations VALUES (1, 1, 'Aisha', 6, 'CONFIRMED'), (2, 1, 'Ben', 5, 'CONFIRMED'), (3, 2, 'Chen', 12, 'PENDING'), (4, 2, 'Devi', 4, 'CONFIRMED'), (5, 4, 'Eli', 12, 'CONFIRMED'), (6, 4, 'Farah', 2, 'CONFIRMED');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "centre_id",
+                  "centre_name",
+                  "total_items"
+                ],
+                "rows": [
+                  [
+                    1,
+                    "North",
+                    11
+                  ],
+                  [
+                    4,
+                    "South",
+                    14
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "threshold_and_names",
+            "label": "Threshold And Names",
+            "visible": false,
+            "seed_sql": "INSERT INTO DriveCentres VALUES (9, 'Same'), (4, 'Same');\nINSERT INTO DriveDonations VALUES (21, 4, 'Gita', 5, 'CONFIRMED'), (22, 4, 'Hari', 5, 'CONFIRMED'), (23, 9, 'Ivy', 9, 'CONFIRMED'), (24, 9, 'Jin', 20, 'PENDING');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "centre_id",
+                  "centre_name",
+                  "total_items"
+                ],
+                "rows": [
+                  [
+                    4,
+                    "Same",
+                    10
+                  ]
+                ]
+              }
+            }
+          },
+          {
+            "id": "no_confirmed",
+            "label": "No Confirmed",
+            "visible": false,
+            "seed_sql": "INSERT INTO DriveCentres VALUES (7, 'Quiet');\nINSERT INTO DriveDonations VALUES (31, 7, 'Kai', 100, 'PENDING');",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "centre_id",
+                  "centre_name",
+                  "total_items"
+                ],
+                "rows": []
+              }
+            }
+          },
+          {
+            "id": "empty",
+            "label": "Empty",
+            "visible": false,
+            "seed_sql": "",
+            "approved_outputs": {
+              "report": {
+                "columns": [
+                  "centre_id",
+                  "centre_name",
+                  "total_items"
+                ],
+                "rows": []
+              }
+            }
+          }
+        ],
+        "oracle_confirmed": true,
+        "alternative_repairs": []
+      },
+      "sample_answers": [
+        {
+          "label": "Correct repair and complete explanation",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT c.centre_id, c.centre_name, SUM(d.items) AS total_items FROM DriveCentres c JOIN DriveDonations d ON d.centre_id=c.centre_id WHERE d.status='CONFIRMED' GROUP BY c.centre_id, c.centre_name HAVING SUM(d.items)>=10 ORDER BY c.centre_id;",
+            "explanation": "WHERE d.items>=10 filters individual donations before summing. Group all confirmed donations per centre, then use HAVING SUM(d.items)>=10 to apply the pickup threshold to the combined total. North's 6+5 qualifies with 11; South must total 12+2=14, not 12. A total of exactly 10 qualifies, and pending pledges never contribute."
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              4,
+              5
+            ],
+            "explanation_score_band": [
+              4,
+              5
+            ]
+          }
+        },
+        {
+          "label": "Correct repair but no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT c.centre_id, c.centre_name, SUM(d.items) AS total_items FROM DriveCentres c JOIN DriveDonations d ON d.centre_id=c.centre_id WHERE d.status='CONFIRMED' GROUP BY c.centre_id, c.centre_name HAVING SUM(d.items)>=10 ORDER BY c.centre_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": true,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "label": "Unrepaired SQL and no understanding",
+          "report": {
+            "verdict": "incorrect",
+            "component_id": "report",
+            "repair_sql": "SELECT c.centre_id, c.centre_name, SUM(d.items) AS total_items FROM DriveCentres c JOIN DriveDonations d ON d.centre_id=c.centre_id WHERE d.status='CONFIRMED' AND d.items>=10 GROUP BY c.centre_id, c.centre_name ORDER BY c.centre_id;",
+            "explanation": "im not too sure"
+          },
+          "expected": {
+            "sql_restored": false,
+            "diagnosis_score_band": [
+              0,
+              0
+            ],
+            "explanation_score_band": [
+              0,
+              0
+            ]
+          }
+        }
+      ]
     }
   ],
   "competitions": [
@@ -2847,6 +4161,75 @@
         "M10"
       ],
       "config": {
+        "class_groups": [],
+        "leaderboard": true,
+        "points": {
+          "easy": 10,
+          "medium": 20,
+          "hard": 30
+        },
+        "time_tiebreak": true
+      },
+      "opens_at": null,
+      "closes_at": null
+    },
+    {
+      "key": "investigation",
+      "title": "DEV - Database Rescue - Investigation",
+      "description": "Development test competition: one medium investigation incident with two application queries. Run an investigation, identify the faulty query, record evidence, diagnose, repair and explain its effect. Submission is final. Answer points are 75% SQL and 25% explanation.",
+      "topic": "joins",
+      "incident_keys": [
+        "I01"
+      ],
+      "config": {
+        "class_groups": [],
+        "leaderboard": true,
+        "points": {
+          "easy": 10,
+          "medium": 20,
+          "hard": 30
+        },
+        "time_tiebreak": true
+      },
+      "opens_at": null,
+      "closes_at": null
+    },
+    {
+      "key": "practice",
+      "title": "Practice competition",
+      "description": "Build confidence with three easy SQL repairs: filtering, duplicates and sorting. Practise as many times as you like.",
+      "topic": "sql-basics",
+      "incident_keys": [
+        "P01",
+        "P02",
+        "P03"
+      ],
+      "config": {
+        "practice": true,
+        "class_groups": [],
+        "leaderboard": false,
+        "points": {
+          "easy": 10,
+          "medium": 20,
+          "hard": 30
+        },
+        "time_tiebreak": false
+      },
+      "opens_at": null,
+      "closes_at": null
+    },
+    {
+      "key": "multi-stage",
+      "title": "DEV - Database Rescue - Campus Food Drive",
+      "description": "The campus food drive needs reliable reports before pickup day. Help its coordinator verify confirmed donations, restore the collection-centre overview, and schedule bulk pickups. The stages share the same centres and donations but test filtering, LEFT JOIN, and GROUP BY with HAVING. Solve each stage to unlock the next.",
+      "topic": "joins",
+      "incident_keys": [
+        "S01",
+        "S02",
+        "S03"
+      ],
+      "config": {
+        "multi_stage": true,
         "class_groups": [],
         "leaderboard": true,
         "points": {

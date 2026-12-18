@@ -6,7 +6,7 @@ DATABASE_URL.
 It creates missing mapped tables/indexes and adds safe missing
 nullable or server-defaulted columns. 
 
-Changes to existing column definitions, constrsints, and data that require 
+Changes to existing column definitions, constraints, and data that require 
 backfilling must be handled through explicit, reviewed migrations.
 
 Run from the backend directory:

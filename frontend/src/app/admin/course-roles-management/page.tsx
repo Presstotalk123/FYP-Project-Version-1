@@ -195,7 +195,7 @@ export default function CourseInstanceRolesManagementPage() {
       await api.patch(API_ENDPOINTS.COURSE_STAFF_ASSIGNMENTS.DETAIL(assignment.id), patch);
       notifications.show({
         color: 'green',
-        message: patch.course_role ? 'Course role changed. A fresh assignment was created.' : 'Assignment updated.',
+        message: patch.is_deleted ? 'Assignment deleted. You can now assign a new role.' : 'Assignment updated.',
       });
       await refreshAssignments();
     } catch (error) {
@@ -348,20 +348,7 @@ export default function CourseInstanceRolesManagementPage() {
                             return (
                               <Table.Tr key={assignment.id}>
                                 <Table.Td>{staff?.email ?? `User #${assignment.user_id}`}</Table.Td>
-                                <Table.Td>
-                                  <Select
-                                    aria-label="Change course role"
-                                    data={COURSE_ROLE_OPTIONS}
-                                    value={assignment.course_role}
-                                    onChange={(value) => {
-                                      if (value) {
-                                        void handlePatch(assignment, {
-                                          course_role: value as CourseInstanceRole,
-                                        });
-                                      }
-                                    }}
-                                  />
-                                </Table.Td>
+                                <Table.Td>{COURSE_ROLE_OPTIONS.find((option) => option.value === assignment.course_role)?.label ?? assignment.course_role}</Table.Td>
                                 <Table.Td>
                                   <Group gap="xs" wrap="nowrap">
                                     <Badge

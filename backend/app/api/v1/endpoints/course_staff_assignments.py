@@ -63,13 +63,12 @@ def create_course_staff_assignment(
         db.query(CourseStaffAssignment).filter(
             CourseStaffAssignment.user_id == payload.user_id,
             CourseStaffAssignment.course_instance_id == payload.course_instance_id,
-            CourseStaffAssignment.course_role == payload.course_role,
             CourseStaffAssignment.is_deleted == 0,
             CourseStaffAssignment.status == StaffAssignmentStatus.ACTIVE,
         ).first()
     )
     if existing is not None:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This STAFF user already has this role in the course instance.",)
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This STAFF user already has an active role in the course instance.",)
     
     assignment = CourseStaffAssignment(
         user_id=payload.user_id,
@@ -85,9 +84,9 @@ def create_course_staff_assignment(
     except IntegrityError as exc:
         db.rollback()
 
-        # A concurrent request may have created the unique assignment after our check.
+        # A concurrent request may have created an active assignment after our check.
 
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An assignment for this user and course instance already exists.",) from exc
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This STAFF user already has an active role in the course instance.",) from exc
     
     db.refresh(assignment)
     
@@ -100,7 +99,7 @@ def update_course_staff_assignment(
     db: Session = Depends(get_db),
     _: User = Depends(require_admin_role),
 ):
-    """Change role by rotating assignment identity; other fields update in place."""
+    """Update assignment status/deletion; a role can only be changed by delete and recreate."""
     assignment = (
        db.query(CourseStaffAssignment).filter(CourseStaffAssignment.id == assignment_id).first() 
     )
@@ -114,38 +113,17 @@ def update_course_staff_assignment(
     if any(value is None for value in updates.values()):
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Update fields cannot be null.",)
 
-    new_role = updates.pop("course_role", None)
-    if new_role is not None and new_role != assignment.course_role:
-        if updates:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Change the role separately from status or deletion updates.")
-        duplicate_role = db.query(CourseStaffAssignment.id).filter(
-            CourseStaffAssignment.user_id == assignment.user_id,
-            CourseStaffAssignment.course_instance_id == assignment.course_instance_id,
-            CourseStaffAssignment.course_role == new_role,
-            CourseStaffAssignment.is_deleted == 0,
-            CourseStaffAssignment.status == StaffAssignmentStatus.ACTIVE,
-            CourseStaffAssignment.id != assignment.id,
-        ).first()
-        if duplicate_role is not None:
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This STAFF user already has this role in the course instance.")
-        try:
-            assignment.status = StaffAssignmentStatus.REVOKED
-            assignment.is_deleted = 1
-            db.flush()
-            replacement = CourseStaffAssignment(
-                user_id=assignment.user_id,
-                course_instance_id=assignment.course_instance_id,
-                course_role=new_role,
-                status=StaffAssignmentStatus.ACTIVE,
-                is_deleted=0,
-            )
-            db.add(replacement)
-            db.commit()
-            db.refresh(replacement)
-            return replacement
-        except IntegrityError as exc:
-            db.rollback()
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="The role change conflicts with an existing active assignment.") from exc
+    if "course_role" in updates:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Course roles cannot be changed on an assignment. Delete the assignment, then create a new assignment with the desired role.",
+        )
+
+    # Deletion retires this assignment identity. Reassignment creates a new row
+    # (and therefore a new ID), keeping all role-scoped records attached only to
+    # the old assignment rather than carrying them into the replacement.
+    if updates.get("is_deleted") == 1 and "status" not in updates:
+        updates["status"] = StaffAssignmentStatus.REVOKED
 
     try:
         for field, value in updates.items():

@@ -23,7 +23,7 @@ class CourseStaffAssignment(Base):
     __table_args__ = (
         Index(
             "uq_staff_user_course_instance_active",
-            "user_id", "course_instance_id", "course_role", unique=True,
+            "user_id", "course_instance_id", unique=True,
             postgresql_where=text("is_deleted = 0 AND status = 'active'"),
             sqlite_where=text("is_deleted = 0 AND status = 'active'"),
         ),

@@ -35,6 +35,8 @@ export interface Assessment {
   time_limit_minutes: number | null;
   // Timing Gateway master toggle — when true, access is driven by per-class-group windows.
   gateway_enabled?: boolean;
+  // Clipboard/drag restrictions in SQL questions and SQL labs (on by default).
+  anti_cheat_enabled?: boolean;
   created_at: string;
   updated_at: string | null;
 }
@@ -79,6 +81,8 @@ export interface AssessmentDetail {
   password: string | null;
   has_password: boolean;
   time_limit_minutes: number | null;
+  // Clipboard/drag restrictions in SQL questions and SQL labs (on by default).
+  anti_cheat_enabled: boolean;
   created_at: string;
   updated_at: string | null;
 }
@@ -89,6 +93,7 @@ export interface AssessmentCreate {
   items: AssessmentItemIn[];
   password?: string;
   time_limit_minutes?: number | null;
+  anti_cheat_enabled?: boolean;
 }
 
 export interface AssessmentUpdate {
@@ -99,6 +104,7 @@ export interface AssessmentUpdate {
   clear_password?: boolean;
   time_limit_minutes?: number | null;
   clear_time_limit?: boolean;
+  anti_cheat_enabled?: boolean;
 }
 
 // Student-side assessment types
@@ -135,6 +141,8 @@ export interface StudentAssessmentDetail {
   has_password: boolean;
   // Optional whole-minute time limit; null = untimed. Shown on the Begin screen.
   time_limit_minutes: number | null;
+  // When true, the SQL question and SQL lab workspaces apply the clipboard/drag restrictions.
+  anti_cheat_enabled: boolean;
   // True once this student has ended & submitted; UI shows a Completed state and
   // hides Join/Continue (assessments are single-attempt).
   attempt_complete: boolean;
@@ -169,6 +177,18 @@ export interface ItemVisitResponse {
   first_visited_at: string;
 }
 
+// A staff flag on one student for one assessment. Set from the assessment
+// student lists; only staff see it.
+export interface AssessmentStudentFlag {
+  user_id: number;
+  // Optional note from staff; null when the flag was set without one.
+  reason: string | null;
+  flagged_by: number;
+  flagged_by_email: string | null;
+  // When staff last set the flag.
+  flagged_at: string | null;
+}
+
 export interface AssessmentStudentRow {
   user_id: number;
   email: string;
@@ -181,6 +201,8 @@ export interface AssessmentStudentRow {
   submitted_at: string | null;
   // Weighted total (0-100) from the student's activity; null if the assessment is unweighted.
   weighted_score?: number | null;
+  // Staff flag on this student for this assessment; null when not flagged.
+  flag?: AssessmentStudentFlag | null;
 }
 
 export interface AssessmentStudentsResponse {
@@ -327,6 +349,11 @@ export interface ItemStudentRow {
   // "3/4 tasks", "Correct", "Incorrect"; null for ER items.
   detail?: string | null;
   attempts: number;
+  // The account id, so staff can flag the student from this list. null when the
+  // student is on the whitelist but has no account yet.
+  user_id?: number | null;
+  // Staff flag on this student for this assessment; null when not flagged.
+  flag?: AssessmentStudentFlag | null;
 }
 
 export interface ItemStudentsResponse {

@@ -68,6 +68,14 @@ with engine.connect() as _conn:
     except Exception:
         pass  # Column already exists
 
+# Add read_only column to labs if it doesn't exist
+with engine.connect() as _conn:
+    try:
+        _conn.execute(text("ALTER TABLE labs ADD COLUMN read_only INTEGER NOT NULL DEFAULT 0"))
+        _conn.commit()
+    except Exception:
+        pass  # Column already exists
+
 # Add password column to assessments if it doesn't exist
 with engine.connect() as _conn:
     try:
@@ -120,6 +128,8 @@ for _stmt in (
     "ALTER TABLE er_submissions ADD COLUMN deductions_json TEXT",
     "ALTER TABLE platform_sessions ADD COLUMN left_at TIMESTAMP",
     "ALTER TABLE quests ADD COLUMN answers_released_at TIMESTAMP",
+    "ALTER TABLE concept_mastery ADD COLUMN scaffolding_level VARCHAR(20)",
+    "ALTER TABLE assessments ADD COLUMN anti_cheat_enabled INTEGER DEFAULT 1 NOT NULL",
 ):
     with engine.connect() as _conn:
         try:

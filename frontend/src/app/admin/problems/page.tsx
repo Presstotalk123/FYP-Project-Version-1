@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo, useEffect } from 'react';
+import { Fragment, useState, useMemo, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 // The other icons on this page are hand-rolled SVGs, the convention across the
 // plain-HTML admin pages. Tabler's stroke and currentColor defaults match them,
@@ -17,8 +17,11 @@ import { useAuth } from '@/contexts/AuthContext';
 import { questionService } from '@/services/question.service';
 import { labService } from '@/services/lab.service';
 import { erDiagramService } from '@/services/er-diagram.service';
+import { ladService } from '@/services/lad.service';
 import { queryKeys } from '@/services/query-keys';
 import { byReadmeOrder } from '@/utils/questionOrder';
+import { QuestionConceptRef } from '@/types/question.types';
+import { ConceptFilterList, ConceptListToggle } from '@/components/common/ConceptFilterList';
 // Relational Algebra (FYP): a category of this list while RA is switched on.
 import {
   RA_BADGE, RA_CATEGORY, RA_CATEGORY_LABEL, RA_CREATE_TYPE, raAnalyticsUrl, raCategoryFromUrl, raStaffRows,
@@ -41,6 +44,8 @@ interface Problem {
   // Only SQL questions carry a LeetCode number; labs/ERD leave it undefined and sort
   // in the non-LeetCode group. Drives the README ordering (see byReadmeOrder).
   leetcode_id?: number | null;
+  // SQL questions only: concept tags, for the concept filter under "SQL".
+  concepts?: QuestionConceptRef[];
   editUrl: string;
 }
 
@@ -132,6 +137,10 @@ export default function ProblemsPage() {
   const [deleteTarget, setDeleteTarget] = useState<Problem | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [category, setCategory] = useState<CategoryFilter>('all');
+  // SQL concept id, only meaningful while category is 'sql'.
+  const [concept, setConcept] = useState<number | null>(null);
+  // Survives category switches, so collapsing once keeps it collapsed.
+  const [conceptsOpen, setConceptsOpen] = useState(true);
   const [search, setSearch] = useState('');
   const [difficulty, setDifficulty] = useState<string | null>(null);
   const [authorFilter, setAuthorFilter] = useState<string | null>(null);
@@ -141,6 +150,9 @@ export default function ProblemsPage() {
   const questionsQuery = useQuery({ queryKey: queryKeys.questions, queryFn: () => questionService.getQuestions() });
   const labsQuery = useQuery({ queryKey: queryKeys.labs, queryFn: () => labService.getLabs() });
   const erdQuery = useQuery({ queryKey: queryKeys.erdQuestions, queryFn: () => erDiagramService.getQuestions() });
+  // Names and groups for the concept filter. Kept out of the loading/error gates
+  // below: if it fails, only the concept sub-list is missing.
+  const conceptsQuery = useQuery({ queryKey: queryKeys.ladConcepts, queryFn: () => ladService.listConcepts() });
   const ra = useRaQuestions();
   // The old /ra page sends staff here with ?category=ra.
   useEffect(() => {
@@ -177,6 +189,7 @@ export default function ProblemsPage() {
           isPublished: q.is_published,
           created_at: q.created_at,
           leetcode_id: q.leetcode_id,
+          concepts: q.concepts ?? [],
           editUrl: `/admin/questions/${q.id}`,
         })),
         ...labs
@@ -312,14 +325,30 @@ export default function ProblemsPage() {
     return { all: problems.length, sql, erd, graph, ra: raCount, normalization: problems.filter(p => p.problemType === 'normalization-question').length };
   }, [problems]);
 
+  // Questions per concept, over the unfiltered list like the category counts.
+  const conceptCounts = useMemo(() => {
+    const counts = new Map<number, number>();
+    for (const p of problems) {
+      for (const t of p.concepts ?? []) counts.set(t.concept_id, (counts.get(t.concept_id) ?? 0) + 1);
+    }
+    return counts;
+  }, [problems]);
+
+  // Gated on the category too, so a concept can never narrow the ERD or All lists.
+  const activeConcept = category === 'sql' ? concept : null;
+
   const filtered = useMemo(() => {
-    return problems.filter((p) => {
+    const weightOf = (p: Problem) =>
+      p.concepts?.find((t) => t.concept_id === activeConcept)?.weight;
+
+    const rows = problems.filter((p) => {
       if (category === 'normalization' && p.problemType !== 'normalization-question') return false;
       if (category === 'sql' && p.problemType !== 'sql-question' && p.problemType !== 'sql-lab')
         return false;
       if (category === 'erd' && p.problemType !== 'erd-question') return false;
       if (category === 'graph' && p.problemType !== 'graph-lab') return false;
       if (category === RA_CATEGORY && p.problemType !== 'ra-question') return false;
+      if (activeConcept !== null && weightOf(p) === undefined) return false;
 
       if (search && !p.title.toLowerCase().includes(search.toLowerCase())) return false;
 
@@ -334,7 +363,12 @@ export default function ProblemsPage() {
 
       return true;
     });
-  }, [problems, category, search, difficulty, authorFilter, user]);
+
+    // Most relevant first: questions where the concept is central (high weight)
+    // before ones that only touch it, README order within the same weight.
+    if (activeConcept === null) return rows;
+    return rows.sort((a, b) => (weightOf(b) ?? 0) - (weightOf(a) ?? 0) || byReadmeOrder(a, b));
+  }, [problems, category, activeConcept, search, difficulty, authorFilter, user]);
 
   const categories: { key: CategoryFilter; label: string; count: number }[] = [
     { key: 'all', label: 'All problems', count: categoryCounts.all },
@@ -350,7 +384,8 @@ export default function ProblemsPage() {
       <DashboardLayout>
         <div style={{ display: 'flex', gap: '28px', alignItems: 'flex-start', minHeight: '100%' }}>
           {/* Left Category Sidebar */}
-          <div style={{ width: '180px', flexShrink: 0, display: 'flex', flexDirection: 'column', gap: '8px', position: 'sticky', top: '84px', alignSelf: 'flex-start' }}>
+          {/* Scrolls on its own once the SQL concept list makes it taller than the viewport. */}
+          <div style={{ width: '180px', flexShrink: 0, display: 'flex', flexDirection: 'column', gap: '8px', position: 'sticky', top: '84px', alignSelf: 'flex-start', maxHeight: 'calc(100vh - 100px)', overflowY: 'auto' }}>
             <span style={{ fontSize: '12px', fontWeight: 650, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '4px', padding: '0 12px', letterSpacing: '0.05em' }}>
               Categories
             </span>
@@ -358,10 +393,18 @@ export default function ProblemsPage() {
               {categories.map((cat) => {
                 const active = category === cat.key;
                 return (
+                  <Fragment key={cat.key}>
+                  {/* A wrapper rather than nesting: the SQL row's collapse toggle is
+                      a button too, and buttons can't contain buttons. */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }}>
                   <button
-                    key={cat.key}
-                    onClick={() => setCategory(cat.key)}
+                    onClick={() => {
+                      setCategory(cat.key);
+                      setConcept(null);
+                    }}
                     style={{
+                      flex: 1,
+                      minWidth: 0,
                       display: 'flex',
                       justifyContent: 'space-between',
                       alignItems: 'center',
@@ -381,6 +424,20 @@ export default function ProblemsPage() {
                     <span>{cat.label}</span>
                     <span style={{ fontSize: '12px', opacity: 0.8 }}>{cat.count}</span>
                   </button>
+                  {cat.key === 'sql' && active && conceptCounts.size > 0 && (conceptsQuery.data?.length ?? 0) > 0 && (
+                    <ConceptListToggle open={conceptsOpen} onToggle={() => setConceptsOpen((o) => !o)} />
+                  )}
+                  </div>
+                  {cat.key === 'sql' && active && (
+                    <ConceptFilterList
+                      concepts={conceptsQuery.data ?? []}
+                      counts={conceptCounts}
+                      selected={concept}
+                      onSelect={setConcept}
+                      collapsed={!conceptsOpen}
+                    />
+                  )}
+                  </Fragment>
                 );
               })}
             </div>

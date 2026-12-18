@@ -34,7 +34,9 @@ with SessionLocal() as db:
             relation_name="R", attributes=attrs, statements=[{"id": "S1", "text": "Each A identifies one B."},
                 *([{"id": "S2", "text": "Each C identifies one A."}] if identifier == 2 else [])], sample_rows=[],
             target_normal_form="BCNF", approved_fds=fds, created_by=1, approved_by=1, is_published=1))
-    db.add(Assessment(id=1, title="Hidden normalization assessment", is_published=1, is_running=1, created_by=1))
+    # anti_cheat_enabled defaults on (main); its fullscreen gate would swallow this test's keyboard input.
+    db.add(Assessment(id=1, title="Hidden normalization assessment", is_published=1, is_running=1, created_by=1,
+                      anti_cheat_enabled=0))
     db.flush()
     clone_id = clone_for_assessment(db, 1, 1, hide_correctness=1)
     db.add(AssessmentItem(id=1, assessment_id=1, item_type="normalization_question", item_id=clone_id, weight=100, hide_correctness=1))

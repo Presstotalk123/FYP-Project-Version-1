@@ -1,24 +1,26 @@
 """Bring the course, staff, user, and FTT tables up to the current ORM schema.
 
-This is a model-driven migration for the SQLite or PostgreSQL database configured by
-DATABASE_URL. 
+Called automatically during backend startup, or run manually from backend:
+    python run_ftt_models_migration.py
 
-It creates missing mapped tables/indexes and adds safe missing
+Supports SQLite and PostgreSQL, including concurrent PostgreSQL workers. 
+
+It creates missing mapped tables and indexes, and adds safe missing
 nullable or server-defaulted columns. 
 
 Changes to existing column definitions, constraints, and data that require 
 backfilling must be handled through explicit, reviewed migrations.
 
-Run from the backend directory:
-    python run_ftt_model_migration.py
+Existing Akela data and legacy-only columns are retained. 
 """
-from sqlalchemy import create_engine, inspect
+from sqlalchemy import inspect, text
 from sqlalchemy.schema import CreateColumn
 
 from app.config import settings
-from app.database import Base
+from app.database import Base, engine
 import app.models  # noqa: F401 -- register every mapped model in Base.metadata
 
+_LOCK_KEY = 727_003 # Separate lock from other Akela feature migrations.
 
 ROOT_TABLES = {
     "users",
@@ -26,6 +28,7 @@ ROOT_TABLES = {
     "course_instances",
     "course_staff_assignments",
 }
+
 FTT_TABLES = {
     "classes",
     "course_student_enrolments",
@@ -42,9 +45,11 @@ FTT_TABLES = {
     "timesheet_entries",
     "timesheet_logs",
 }
+
 TARGET_TABLES = ROOT_TABLES | FTT_TABLES
 
 def _validate_models() -> None:
+    """Ensure all tareget tables have registered ORM models."""
     missing_models = TARGET_TABLES - set(Base.metadata.tables)
 
     if missing_models:
@@ -53,6 +58,7 @@ def _validate_models() -> None:
         )
 
 def _ensure_safe_missing_columns(connection, table_names: set[str]) -> None:
+    """Add missing coumns that can safely be introduced."""
     inspector = inspect(connection)
     preparer = connection.dialect.identifier_preparer
 
@@ -104,55 +110,69 @@ def _ensure_safe_missing_columns(connection, table_names: set[str]) -> None:
                 f"ALTER TABLE {preparer.quote(table_name)} ADD COLUMN {ddl}"
             )
 
-            print(f"Added {table_name}.{column.name}")
+            print(f"[FTT Migration] Added {table_name}.{column.name}")
 
 
 def _ensure_indexes(connection, table_names: set[str]) -> None:
+    """Create missing indexes defined by the ORM models."""
     for table_name in sorted(table_names):
         table = Base.metadata.tables[table_name]
 
         for index in table.indexes:
             index.create(connection, checkfirst=True)
 
+def migrate(bind=engine) -> list[str]:
+    """Migrate the Akela RBAC and FTT database schema."""
+    if bind.dialect.name not in {"sqlite", "postgresql"}:
+        raise RuntimeError(
+            f"Unsupported database dialect: {bind.dialect.name}"
+        )
+    
+    print(f"[FTT Migration] Database dialect: {bind.dialect.name}")
 
-def main() -> None:
-    engine = create_engine(settings.DATABASE_URL)
+    _validate_models()
 
-    try:
-        if engine.dialect.name not in {"sqlite", "postgresql"}:
-            raise RuntimeError(f"Unsupported database dialect: {engine.dialect.name}")
+    # Only target RBAC and FTT tables, in foreign key dependency order
+    tables = [
+        table 
+        for table in Base.metadata.sorted_tables 
+        if table.name in TARGET_TABLES
+    ]
 
-        print(f"Database dialect: {engine.dialect.name}")
+    with bind.begin() as connection:
+        # Prevent concurrent PostgreSQL workers from running the FTT migration simultaneously
+        if connection.dialect.name == "postgresql":
+            connection.execute(
+                text("SELECT pg_advisory_xact_lock(:key)"),
+                {"key": _LOCK_KEY},
+            )
+        # Ensure that the existing Akela database is initialised
+        if not inspect(connection).has_tables("users"):
+            raise RuntimeError("Initialise the Akela users table before running the FTT migration.")
+        
+        existing_tables = set(inspect(connection.get_table_names()))
+
+        missing_tables = TARGET_TABLES - existing_tables
+
         print(
-            f"Target database: "
-            f"{engine.url.render_as_string(hide_password=True)}"
+            f"[FTT Migration] Missing tables: "
+            f"{sorted(missing_tables)}"
         )
 
-        _validate_models()
+        # Create missing tables in foreign key dependency order. Avoid metadata-wide creation hooks for unrelated tables.
+        for table in tables:
+            table.create(bind=connection, checkfirst=True,)
 
-        tables = [
-            Base.metadata.tables[name]
-            for name in sorted(TARGET_TABLES)
-        ]
+        # Safely introduce missing columns
+        _ensure_safe_missing_columns(connection, TARGET_TABLES,)
 
-        with engine.begin() as connection:
-            existing_tables= set(inspect(connection).get_table_names())
+        # Create missing tables
+        _ensure_indexes(connection, TARGET_TABLES,)
 
-            missing_tables = TARGET_TABLES - existing_tables
-            
-            print(f"Missing tables: {sorted(missing_tables)}")
+        print("[FTT Migration] Migration completed successfully.")
+        print("[FTT Migration] Existing legacy-only columns were retained.")
 
-            # Creates any newly introduced tables in FK dependency order.
-            Base.metadata.create_all(connection, tables=tables, checkfirst=True)
-            _ensure_safe_missing_columns(connection, TARGET_TABLES)
-            _ensure_indexes(connection, TARGET_TABLES)
-
-        print("Migration completed successfully.")
-        print("Existing legacy-only columns were retained.")
-        
-    finally:
-        engine.dispose()
-
+        return [table.name for table in tables]
 
 if __name__ == "__main__":
-    main()
+    print("FTT tables ready: " + ", ".join(migrate()))

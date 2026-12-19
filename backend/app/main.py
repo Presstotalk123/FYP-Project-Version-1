@@ -67,6 +67,11 @@ if "sqlite" in settings.DATABASE_URL:
 from run_competition_migration import migrate as _migrate_competition_tables
 _migrate_competition_tables(engine)
 
+# Create missing FTT tables and apply safe schema changes.
+# The migration serializes concurrent PostgreSQL workers and preserves existing application records
+from run_ftt_models_migration import migrate as _migrate_ftt_tables
+_migrate_ftt_tables(engine)
+
 # Add lab_type column if it doesn't exist (handles existing local SQLite databases)
 with engine.connect() as _conn:
     try:

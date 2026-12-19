@@ -147,10 +147,10 @@ def migrate(bind=engine) -> list[str]:
                 {"key": _LOCK_KEY},
             )
         # Ensure that the existing Akela database is initialised
-        if not inspect(connection).has_tables("users"):
+        if not inspect(connection).has_table("users"):
             raise RuntimeError("Initialise the Akela users table before running the FTT migration.")
         
-        existing_tables = set(inspect(connection.get_table_names()))
+        existing_tables = set(inspect(connection).get_table_names())
 
         missing_tables = TARGET_TABLES - existing_tables
 

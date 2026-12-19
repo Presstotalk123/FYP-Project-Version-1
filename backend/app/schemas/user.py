@@ -1,7 +1,9 @@
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 from datetime import datetime
 from typing import Optional
 from app.models.user import UserRole
+
+from app.models.course_staff_assignment import CourseInstanceRole
 
 
 class UserBase(BaseModel):
@@ -16,6 +18,16 @@ class UserCreate(UserBase):
     password: str
     role: UserRole = UserRole.STUDENT
 
+class StaffCourseAssignmentResponse(BaseModel):
+    """Active course role and course context exposed for the signed-in user."""
+    id: int
+    course_id: int
+    course_instance_id: int
+    course_code: str
+    course_name: str
+    academic_year: str
+    semester: str
+    course_role: CourseInstanceRole
 
 class UserResponse(UserBase):
     """Schema for user response"""
@@ -23,6 +35,7 @@ class UserResponse(UserBase):
     role: UserRole
     created_at: datetime
     is_active: bool
+    course_assignments: list[StaffCourseAssignmentResponse] = Field(default_factory=list)
 
     class Config:
         from_attributes = True

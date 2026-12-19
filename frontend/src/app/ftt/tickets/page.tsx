@@ -221,7 +221,10 @@ export default function FttTicketsPage() {
           label="Due date (optional)"
           type="date"
           value={form.due_date}
-          onChange={(event) => setForm((current) => ({ ...current, due_date: event.currentTarget.value }))}
+          onChange={(event) => {
+            const dueDate = event.currentTarget.value;
+            setForm((current) => ({ ...current, due_date: dueDate }));
+          }}
         />
         <Group grow>
           <Select label="Priority" required data={priorities.map((value) => ({ value, label: value[0].toUpperCase() + value.slice(1) }))} value={form.priority} onChange={(value) => { if (value) setForm((current) => ({ ...current, priority: value as FttTicketPayload['priority'] })); }} allowDeselect={false} />

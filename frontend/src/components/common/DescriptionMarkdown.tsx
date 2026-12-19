@@ -31,7 +31,8 @@ export function DescriptionMarkdown({
 }) {
   return (
     <TypographyStylesProvider
-      style={{ fontSize, color: 'var(--text-muted)', overflowX: 'auto' }}
+      className="description-markdown"
+      style={{ fontSize, color: 'var(--text-muted)', overflowX: 'auto', overflowWrap: 'anywhere' }}
     >
       <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]}>{content}</ReactMarkdown>
     </TypographyStylesProvider>

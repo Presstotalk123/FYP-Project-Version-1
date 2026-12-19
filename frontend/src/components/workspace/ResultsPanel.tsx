@@ -7,6 +7,10 @@ import { ChatTab } from './ChatTab';
 import { QueryGraph } from './QueryGraph';
 import { QueryReviewCard } from './QueryReviewCard';
 import { chatbotService, QueryReviewResponse } from '@/services/chatbot.service';
+import { questionService } from '@/services/question.service';
+import { DatabaseState } from '@/types/lab.types';
+import { DatabaseStateView } from './DatabaseStateView';
+import { resultKey } from '@/utils/resultKey';
 
 /* ── SVG icons ── */
 const IconCheck = () => (
@@ -64,6 +68,28 @@ export function ResultsPanel({
   // card's state persists.
   const [reviewKey, setReviewKey] = useState(0);
 
+  // The question's database never changes (student runs are read-only; Advanced SQL
+  // Testing grades on a temp copy), so fetch it once per question — and only once the
+  // Database tab is first opened, so students who never use it cost no request.
+  const [databaseState, setDatabaseState] = useState<DatabaseState | null>(null);
+  const [isLoadingDatabase, setIsLoadingDatabase] = useState(true);
+  const databaseTabOpened = visitedTabs.has('database');
+
+  useEffect(() => {
+    if (!databaseTabOpened) return;
+    const controller = new AbortController();
+    setDatabaseState(null);
+    setIsLoadingDatabase(true);
+    questionService
+      .getDatabaseState(questionId, controller.signal)
+      .then(setDatabaseState)
+      .catch(() => {}) // leave null — the tab shows "No database state available"
+      .finally(() => {
+        if (!controller.signal.aborted) setIsLoadingDatabase(false);
+      });
+    return () => controller.abort();
+  }, [questionId, databaseTabOpened]);
+
   // When on, students never see correct/incorrect — just a neutral "Submitted" state.
   const hideCorrectness = question.hide_correctness;
 
@@ -98,6 +124,7 @@ export function ResultsPanel({
     { id: 'results', label: 'Results' },
     { id: 'diagram', label: 'Diagram' },
     { id: 'history', label: `History${attempts.length > 0 ? ` (${attempts.length})` : ''}` },
+    { id: 'database', label: `Database${databaseState && databaseState.tables.length > 0 ? ` (${databaseState.tables.length})` : ''}` },
     { id: 'chat', label: 'Ask Bagheera' },
   ];
 
@@ -165,24 +192,28 @@ export function ResultsPanel({
                 <div style={{ display: 'grid', gap: 6 }}>
                   <span style={{ fontSize: 13, fontWeight: 700 }}>Query Results</span>
                   <div className="table-wrap">
-                    <table className="da-table">
+                    <table key={resultKey(result)} className="da-table da-table--data">
                       <thead>
                         <tr>
-                          {result.columns.map((col) => <th key={col}>{col}</th>)}
+                          {result.columns.map((col, i) => <th key={i}>{col}</th>)}
                         </tr>
                       </thead>
                       <tbody>
                         {result.results.map((row, idx) => (
                           <tr key={idx}>
-                            {result.columns.map((col) => (
-                              <td key={col}>
-                                {row[col] === null || row[col] === undefined
-                                  ? 'NULL'
-                                  : typeof row[col] === 'object'
-                                    ? JSON.stringify(row[col])
-                                    : String(row[col])}
-                              </td>
-                            ))}
+                            {result.columns.map((col, i) => {
+                              // By position: `row` is keyed by name, so repeated names collide.
+                              const value = result.rows?.[idx] ? result.rows[idx][i] : row[col];
+                              return (
+                                <td key={i}>
+                                  {value === null || value === undefined
+                                    ? 'NULL'
+                                    : typeof value === 'object'
+                                      ? JSON.stringify(value)
+                                      : String(value)}
+                                </td>
+                              );
+                            })}
                           </tr>
                         ))}
                       </tbody>
@@ -262,6 +293,11 @@ export function ResultsPanel({
               ))
             )}
           </div>
+        )}
+
+        {/* ── Database Tab ── */}
+        {activeTab === 'database' && (
+          <DatabaseStateView databaseState={databaseState} isLoading={isLoadingDatabase} />
         )}
 
         {/* ── AI Tutor Tab (mounted once, kept alive across tab switches so the

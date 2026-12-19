@@ -15,6 +15,7 @@ export interface ExplanationGrade {
   rubric?: { title: string; criteria: { id: string; label: string; max_score: number; levels: Record<string, string> }[] };
 }
 export interface PublicIncident {
+  stage?: { number: number; total: number; story: string };
   title: string; topic: string; difficulty: string; complaint: string; business_rules: string; schema_sql: string;
   report_style: 'investigation' | 'verdict'; points: number;
   components: IncidentComponent[]; features: { component_id: string; label: string; output: QueryOutput }[];
@@ -24,13 +25,13 @@ export interface PublicIncident {
   explanation_grade: ExplanationGrade | null;
   answer_score: AnswerScore;
 }
-export interface CompetitionItem { key: string; title: string; difficulty: string; points: number; submitted: boolean; restored?: boolean; answer_score: AnswerScore; explanation_grade: ExplanationGrade | null; }
+export interface CompetitionItem { key: string; title: string; difficulty: string; points: number; submitted: boolean; restored?: boolean; locked?: boolean; stage?: number | null; can_retry?: boolean; answer_score: AnswerScore; explanation_grade: ExplanationGrade | null; }
 export interface Participation {
   id: number; competition_id: number; phase: CompetitionPhase;
   participation_complete: boolean; points: number; badges: string[]; items: CompetitionItem[];
 }
 export interface Leaderboard { enabled: boolean; updated_at: string; rows: { alias: string; points: number; elapsed_seconds: number | null; rank: number; is_you: boolean }[]; }
-export interface CompetitionSummary { id: number; title: string; description: string; topic: string; opens_at: string | null; closes_at: string | null; open: boolean; mission_count: number; participation_id?: number | null; phase?: CompetitionPhase | null; time_tiebreak: boolean; }
+export interface CompetitionSummary { id: number; title: string; description: string; topic: string; opens_at: string | null; closes_at: string | null; open: boolean; mission_count: number; participation_id?: number | null; phase?: CompetitionPhase | null; time_tiebreak: boolean; practice: boolean; multi_stage: boolean; }
 export interface CompetitionDetail extends CompetitionSummary { participation: Participation | null; leaderboard: Leaderboard; }
 export interface RepairFeedback { restored: boolean; passed_checks: number; total_checks: number; verdict_correct?: boolean; }
 export interface SubmissionResult { id: number; status: string; submitted: boolean; feedback: RepairFeedback | null; explanation_grade: ExplanationGrade | null; answer_score: AnswerScore; }
@@ -46,8 +47,8 @@ export interface ValidationReport { valid: boolean; errors: string[]; cases: { s
 export interface AdminIncident { id: number; title: string; source_id: number | null; status: string; revision: number; document: IncidentDocument; validation: ValidationReport | null; }
 export interface IncidentListItem { id: number; title: string; status: string; difficulty: string; topic: string; }
 export interface IncidentVersion { id: number; incident_id: number; title: string; topic: string; difficulty: string; content_hash: string; }
-export interface CompetitionConfig { missions: number[]; class_groups: string[]; leaderboard: boolean; points: Record<string, number>; time_tiebreak: boolean; }
-export interface AdminCompetition { id: number; title: string; description: string; topic: string; config: CompetitionConfig; published: boolean; opens_at: string | null; closes_at: string | null; content_hash: string | null; }
+export interface CompetitionConfig { practice?: boolean; multi_stage?: boolean; missions: number[]; class_groups: string[]; leaderboard: boolean; points: Record<string, number>; time_tiebreak: boolean; }
+export interface AdminCompetition { id: number; title: string; description: string; topic: string; config: CompetitionConfig; published: boolean; opens_at: string | null; closes_at: string | null; content_hash: string | null; content_editable?: boolean; }
 export interface CompetitionSource { id: number; provider: string; external_id: string; title: string; eligible: boolean; authorised: boolean; diagnostics: string[]; content_hash: string; snapshot?: Record<string, unknown>; }
 export interface RubricReview { diagnosis_score: number; explanation_score: number; rationale: string; reviewer_id: number; created_at: string; }
 export interface StaffSubmission { id: number; item: string; name: string; cohort: string; payload: IncidentReport; status: string; result: (RepairFeedback & { diagnosis_location_correct?: boolean }) | null; explanation_grade: ExplanationGrade | null; help_level: number; fault_cause: string; reference_query: string; reviews: RubricReview[]; }

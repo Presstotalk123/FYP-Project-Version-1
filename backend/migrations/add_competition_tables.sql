@@ -1,5 +1,6 @@
 -- Reference PostgreSQL DDL for Database Rescue.
 -- Upgrade with python run_competition_migration.py; never reset existing tables.
+-- The runner also upgrades existing competitions with the nullable origin_key.
 CREATE TABLE IF NOT EXISTS competition_execution_leases (
 	user_id INTEGER NOT NULL, 
 	token VARCHAR(40) NOT NULL, 
@@ -25,6 +26,7 @@ CREATE TABLE IF NOT EXISTS competition_sources (
 
 CREATE TABLE IF NOT EXISTS competitions (
 	id SERIAL NOT NULL, 
+	origin_key VARCHAR(100),
 	title VARCHAR(255) NOT NULL, 
 	description TEXT NOT NULL, 
 	topic VARCHAR(100) NOT NULL, 
@@ -202,3 +204,17 @@ CREATE TABLE IF NOT EXISTS competition_rewards (
 );
 
 CREATE INDEX IF NOT EXISTS ix_competition_rewards_participation_id ON competition_rewards (participation_id);
+
+CREATE UNIQUE INDEX IF NOT EXISTS ix_competitions_origin_key ON competitions (origin_key);
+
+CREATE TABLE IF NOT EXISTS competition_practice_attempts (
+    id SERIAL PRIMARY KEY,
+    participation_id INTEGER NOT NULL REFERENCES competition_participations (id),
+    request_key VARCHAR(80) NOT NULL,
+    config JSON NOT NULL,
+    content_hash VARCHAR(64) NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    UNIQUE (participation_id, request_key)
+);
+
+CREATE INDEX IF NOT EXISTS ix_competition_practice_attempts_participation_id ON competition_practice_attempts (participation_id);

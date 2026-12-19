@@ -31,6 +31,7 @@ from app.models.solo_classification import SoloClassification
 from app.models.sql_tutor_conversation import SqlTutorConversation
 from app.models.sql_tutor_message import SqlTutorMessage
 from app.models.user_preference import UserPreference
+from app.models.assessment_student_flag import AssessmentStudentFlag
 
 # Relational Algebra (FYP). Imported here so create_all makes the tables; kept out of
 # __all__ below so the long line there never needs editing.
@@ -99,6 +100,7 @@ __all__ = [
     "SqlTutorConversation",
     "SqlTutorMessage",
     "UserPreference",
+    "AssessmentStudentFlag",
 ]
 
 from app.models.normalization import (

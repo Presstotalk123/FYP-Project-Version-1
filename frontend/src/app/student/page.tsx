@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { StudentPracticeCompetition } from '@/components/competition/PracticeCompetitionCard';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { normalizationService } from '@/services/normalization.service';
 import { useAuth } from '@/contexts/AuthContext';
 import { useRouter } from 'next/navigation';
@@ -19,8 +20,11 @@ import { attemptService } from '@/services/attempt.service';
 import { erDiagramService } from '@/services/er-diagram.service';
 import { settingsService } from '@/services/settings.service';
 import { loginActivityService } from '@/services/loginActivity.service';
+import { ladService } from '@/services/lad.service';
 import { queryKeys } from '@/services/query-keys';
 import { byReadmeOrder } from '@/utils/questionOrder';
+import { QuestionConceptRef } from '@/types/question.types';
+import { ConceptFilterList, ConceptListToggle } from '@/components/common/ConceptFilterList';
 // Relational Algebra (FYP): a category of this list while RA is switched on.
 import {
   RA_CATEGORY, RA_CATEGORY_LABEL, RaCardBadges, raCategoryFromUrl, raQuestionUrl, raStudentItems, useRaQuestions,
@@ -50,6 +54,8 @@ interface PooledQuestion {
   // SQL questions imported from LeetCode carry a problem number; ERD questions leave it
   // undefined and sort in the non-LeetCode group (see byReadmeOrder).
   leetcode_id?: number | null;
+  // SQL only: concept tags, for the concept filter under "SQL".
+  concepts?: QuestionConceptRef[];
   completed?: boolean;
   attempts_count?: number;
   /** ERD only. SQL counts its attempts; ERD records no per-attempt tally, so all
@@ -124,6 +130,10 @@ export default function StudentDashboard() {
   const ability = useERAbility();
   const [category, setCategory] = useState<CategoryFilter>('all');
   const { starsFor } = useStarBadges();
+  // SQL concept id, only meaningful while category is 'sql'.
+  const [concept, setConcept] = useState<number | null>(null);
+  // Survives category switches, so collapsing once keeps it collapsed.
+  const [conceptsOpen, setConceptsOpen] = useState(true);
   const [difficulty, setDifficulty] = useState<string>('all');
   const [search, setSearch] = useState('');
   const [debouncedSearch] = useDebouncedValue(search, 500);
@@ -160,6 +170,12 @@ export default function StudentDashboard() {
     queryFn: () => settingsService.getErdSettings(),
   });
   const showAuthorBadge = erdSettingsQuery.data?.student_authoring_enabled ?? false;
+  // Names and groups for the concept filter. Like the settings query, kept out of
+  // the loading gate: if it fails, only the concept sub-list is missing.
+  const conceptsQuery = useQuery({
+    queryKey: queryKeys.ladConcepts,
+    queryFn: () => ladService.listConcepts(),
+  });
 
   // Login-activity streak + calendar. `calMonth` is the month the calendar is
   // showing (1-12); paging the calendar refetches only that month's active days,
@@ -211,6 +227,7 @@ export default function StudentDashboard() {
           difficulty: q.difficulty.toLowerCase(),
           created_at: q.created_at,
           leetcode_id: q.leetcode_id,
+          concepts: q.concepts ?? [],
           completed: prog?.completed || false,
           attempts_count: prog?.attempts_count || 0,
         };
@@ -248,18 +265,39 @@ export default function StudentDashboard() {
     return { all: pool.length, sql, erd, ra: raCount, normalization: pool.filter(p => p.problemType === 'normalization-question').length };
   }, [pool]);
 
+  // Questions per concept, over the unfiltered pool like the category counts.
+  const conceptCounts = useMemo(() => {
+    const counts = new Map<number, number>();
+    for (const p of pool) {
+      for (const t of p.concepts ?? []) counts.set(t.concept_id, (counts.get(t.concept_id) ?? 0) + 1);
+    }
+    return counts;
+  }, [pool]);
+
+  // Gated on the category too, so a concept can never narrow the ERD or All lists.
+  const activeConcept = category === 'sql' ? concept : null;
+
   const filtered = useMemo(() => {
     const term = debouncedSearch.trim().toLowerCase();
-    return pool.filter((p) => {
+    const weightOf = (p: PooledQuestion) =>
+      p.concepts?.find((t) => t.concept_id === activeConcept)?.weight;
+
+    const rows = pool.filter((p) => {
       if (category === 'normalization' && p.problemType !== 'normalization-question') return false;
       if (category === 'sql' && p.problemType !== 'sql-question') return false;
       if (category === 'erd' && p.problemType !== 'erd-question') return false;
       if (category === RA_CATEGORY && p.problemType !== 'ra-question') return false;
+      if (activeConcept !== null && weightOf(p) === undefined) return false;
       if (term && !p.title.toLowerCase().includes(term)) return false;
       if (difficulty !== 'all' && p.difficulty !== difficulty) return false;
       return true;
     });
-  }, [pool, category, debouncedSearch, difficulty]);
+
+    // Most relevant first: questions where the concept is central (high weight)
+    // before ones that only touch it, README order within the same weight.
+    if (activeConcept === null) return rows;
+    return rows.sort((a, b) => (weightOf(b) ?? 0) - (weightOf(a) ?? 0) || byReadmeOrder(a, b));
+  }, [pool, category, activeConcept, debouncedSearch, difficulty]);
 
   const loading = (category === 'normalization' && (normalization.isLoading || normalizationProgress.isLoading)) || questionsQuery.isLoading || progressQuery.isLoading || erdQuery.isLoading || ra.isLoading;
   const loadError = questionsQuery.error || progressQuery.error || erdQuery.error || ra.error;
@@ -315,8 +353,15 @@ export default function StudentDashboard() {
           || saved.category === 'normalization' || saved.category === RA_CATEGORY) {
           setCategory(saved.category);
         }
+        // A concept only applies under SQL, so one saved beside another category is dropped.
+        if (saved.category === 'sql' && typeof saved.concept === 'number') {
+          setConcept(saved.concept);
+        }
         if (['all', 'easy', 'medium', 'hard'].includes(saved.difficulty)) {
           setDifficulty(saved.difficulty);
+        }
+        if (typeof saved.conceptsOpen === 'boolean') {
+          setConceptsOpen(saved.conceptsOpen);
         }
       }
     } catch {
@@ -338,12 +383,12 @@ export default function StudentDashboard() {
     try {
       window.sessionStorage.setItem(
         FILTER_STORAGE_KEY,
-        JSON.stringify({ category, difficulty }),
+        JSON.stringify({ category, concept, conceptsOpen, difficulty }),
       );
     } catch {
       // best-effort only
     }
-  }, [category, difficulty]);
+  }, [category, concept, conceptsOpen, difficulty]);
 
   const handleQuestionClick = (item: PooledQuestion) => {
     try {
@@ -387,9 +432,11 @@ export default function StudentDashboard() {
   return (
     <ProtectedRoute requiredRole={UserRole.STUDENT}>
       <DashboardLayout>
+        <StudentPracticeCompetition />
         <div style={{ display: 'flex', gap: '28px', alignItems: 'flex-start', minHeight: '100%' }}>
           {/* Left category sidebar — same anatomy as /admin/problems */}
-          <div style={{ width: '180px', flexShrink: 0, display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          {/* Scrolls on its own once the SQL concept list makes it taller than the viewport. */}
+          <div style={{ width: '180px', flexShrink: 0, display: 'flex', flexDirection: 'column', gap: '8px', position: 'sticky', top: '84px', alignSelf: 'flex-start', maxHeight: 'calc(100vh - 100px)', overflowY: 'auto' }}>
             <span style={{ fontSize: '12px', fontWeight: 650, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '4px', padding: '0 12px', letterSpacing: '0.05em' }}>
               Categories
             </span>
@@ -397,10 +444,18 @@ export default function StudentDashboard() {
               {categories.map((cat) => {
                 const active = category === cat.key;
                 return (
+                  <Fragment key={cat.key}>
+                  {/* A wrapper rather than nesting: the SQL row's collapse toggle is
+                      a button too, and buttons can't contain buttons. */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }}>
                   <button
-                    key={cat.key}
-                    onClick={() => setCategory(cat.key)}
+                    onClick={() => {
+                      setCategory(cat.key);
+                      setConcept(null);
+                    }}
                     style={{
+                      flex: 1,
+                      minWidth: 0,
                       display: 'flex',
                       justifyContent: 'space-between',
                       alignItems: 'center',
@@ -420,6 +475,20 @@ export default function StudentDashboard() {
                     <span>{cat.label}</span>
                     <span style={{ fontSize: '12px', opacity: 0.8 }}>{cat.count}</span>
                   </button>
+                  {cat.key === 'sql' && active && conceptCounts.size > 0 && (conceptsQuery.data?.length ?? 0) > 0 && (
+                    <ConceptListToggle open={conceptsOpen} onToggle={() => setConceptsOpen((o) => !o)} />
+                  )}
+                  </div>
+                  {cat.key === 'sql' && active && (
+                    <ConceptFilterList
+                      concepts={conceptsQuery.data ?? []}
+                      counts={conceptCounts}
+                      selected={concept}
+                      onSelect={setConcept}
+                      collapsed={!conceptsOpen}
+                    />
+                  )}
+                  </Fragment>
                 );
               })}
             </div>

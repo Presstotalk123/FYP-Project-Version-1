@@ -17,13 +17,14 @@ os.environ["COMPETITIONS_ENABLED"] = "True"
 os.environ["COMPETITION_DB_PATH"] = str(Path(scratch.name) / "fixtures")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 from app.api.v1.endpoints.competitions import router
 from app.core.security import create_access_token
 from app.database import Base, engine, SessionLocal
 from app.dependencies import get_current_user
 from app.models.user import User, UserRole
+from app.schemas.points import PointsSummary
 from app.models.competition import Competition, CompetitionIncident, CompetitionIncidentVersion
 from app.core.competition_executor import digest
 from app.services.incident_authoring import validate_document, PARSER_VERSION
@@ -114,6 +115,21 @@ def token(role: str):
 @app.get("/api/v1/auth/me")
 def me(user: User = Depends(get_current_user)):
     return {"id": user.id, "email": user.email, "role": user.role.value, "is_active": True, "created_at": user.created_at}
+
+
+@app.post("/api/v1/login-activity/heartbeat", status_code=204)
+@app.post("/api/v1/login-activity/leave", status_code=204)
+def preview_presence(_user: User = Depends(get_current_user)):
+    # The shared layout sends these even in the competition-only preview.
+    # This disposable server does not track platform sessions or attendance.
+    return Response(status_code=204)
+
+
+@app.get("/api/v1/points/me", response_model=PointsSummary)
+def preview_points(_user: User = Depends(get_current_user)):
+    # Global stars are separate from competition answer points. No star ledger
+    # is simulated here; the header gets an empty balance for the demo account.
+    return PointsSummary(balance=0, lifetime=0)
 
 
 @app.post("/api/v1/chatbot/course-chat")

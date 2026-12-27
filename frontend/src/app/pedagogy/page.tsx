@@ -21,9 +21,9 @@ import home from "../page.module.css";
 import s from "./page.module.css";
 
 const PRINCIPLES = [
-  { id: "iterate", n: "01", name: "Iterative practice", theory: "Feedback as part of learning" },
-  { id: "constrain", n: "02", name: "Constrained assistance", theory: "Help, never the answer" },
-  { id: "scaffold", n: "03", name: "Adaptive scaffolding", theory: "Contingent support" },
+  { id: "iterate", n: "01", name: "Iterative practice", theory: "Try, get feedback, try again" },
+  { id: "constrain", n: "02", name: "Constrained assistance", theory: "Guidance without answers" },
+  { id: "scaffold", n: "03", name: "Adaptive scaffolding", theory: "Help that adjusts" },
   { id: "inquiry", n: "04", name: "Structured inquiry", theory: "Inquiry cycle · SOLO" },
   { id: "externalise", n: "05", name: "Externalised structure", theory: "Cognitive load theory" },
 ];
@@ -106,14 +106,14 @@ export default function Pedagogy() {
             Pedagogy
           </span>
           <h1 className={home.rise} style={{ animationDelay: "80ms" }}>
-            Built for learning,
+            How Akela is designed
             <br />
-            <span>not for answers.</span>
+            <span>to support learning</span>
           </h1>
           <p className={home.rise} style={{ animationDelay: "160ms" }}>
-            Students learn databases by building and refining their own solutions. Every part of
-            Akela, from the grading to the two AI tutors, is designed to keep the student doing that
-            work, with help that adapts to how they are doing.
+            Students learn databases best by working through problems themselves. Akela&apos;s
+            grading and AI tutors are built around that: they give feedback and guidance, adjust how
+            much help they give, and leave the student to do the work.
           </p>
         </div>
         <nav className={`${s.index} ${home.rise}`} style={{ animationDelay: "240ms" }} aria-label="Principles">
@@ -133,8 +133,8 @@ export default function Pedagogy() {
         n="01"
         tint
         eyebrow="Iterative practice and feedback"
-        title="Feedback is where the next attempt starts."
-        body="Feedback isn't the end of an exercise. Students attempt a problem, learn something about their current solution, and use it to try again, as many times as they need."
+        title="Practise, get feedback, try again"
+        body="Students can attempt each question as many times as they need. Every attempt gives them feedback they can use on the next one."
       >
         <IterationLoop />
       </Principle>
@@ -144,8 +144,8 @@ export default function Pedagogy() {
         id="constrain"
         n="02"
         eyebrow="Constrained assistance and student ownership"
-        title="The tutors help. They never do the work."
-        body="A model that can diagnose a mistake can also write the fix, and that can skip the learning the exercise is for. In Akela, not giving away the solution is a system rule, not just a line in a prompt."
+        title="The tutors guide students without giving away answers"
+        body="An AI that can spot a mistake can usually fix it too, which would defeat the point of the exercise. In Akela, the system itself stops the tutors from giving out full solutions, rather than relying on their instructions alone."
       >
         <div className={s.split}>
           <div className={home.panel}>
@@ -186,13 +186,13 @@ export default function Pedagogy() {
         n="03"
         tint
         eyebrow="Adaptive scaffolding"
-        title="Support that steps back as you get stronger."
-        body="Akela keeps an explicit learner state, outside the chat. For SQL, every concept has its own support level. Help is withdrawn as students show consistent success and comes back when they struggle, so one slip never undoes progress."
+        title="Help that adjusts to each student"
+        body="Akela keeps track of how each student is doing on every SQL concept, separately from the chat. The tutor gives less help as a student keeps getting questions right, and more again if they start to struggle. Mastery goes up faster than it goes down, so one mistake doesn't wipe out their progress."
       >
         <div className={home.panel}>
           <div className={home.panelHead}>
             <h3>Bagheera&apos;s four support levels, for one concept</h3>
-            <p>Watch the level change as a student works through GROUP BY questions.</p>
+            <p>This example follows one student through a series of GROUP BY questions.</p>
           </div>
           <ScaffoldLadder />
         </div>
@@ -203,8 +203,8 @@ export default function Pedagogy() {
         id="inquiry"
         n="04"
         eyebrow="Structured inquiry and reasoning"
-        title="Questions that make students think it through."
-        body="The tutors guide with questions, diagnosis and reflection, so students explain and refine their own understanding. Each tutor keeps an explicit record of where the student is, outside the chat itself."
+        title="Guiding students with questions"
+        body="Rather than explaining everything straight away, the tutors ask questions that help students work out what's wrong and reflect on their changes. Each tutor keeps track of where the student is, separately from the chat itself."
       >
         <div className={home.panels}>
           <div className={home.panel}>
@@ -222,8 +222,8 @@ export default function Pedagogy() {
             <div className={home.panelHead}>
               <h3>Bagheera reads the structure of your reasoning</h3>
               <p>
-                A background classifier places each message on the SOLO taxonomy. The tutor
-                doesn&apos;t describe your level; it aims one level higher.
+                A background classifier places each message on the SOLO taxonomy. The tutor then
+                pitches its reply one level above that.
               </p>
             </div>
             <SoloLadder />
@@ -237,8 +237,8 @@ export default function Pedagogy() {
         n="05"
         tint
         eyebrow="Externalisation of problem structure"
-        title="Keep the structure on screen, not in your head."
-        body="Holding a schema, the data and the shape of a query in working memory leaves less room for the problem itself. Akela puts them where students can see them."
+        title="Showing the information students need"
+        body="Keeping a schema, the data and the shape of a query in your head all at once is hard work. Akela keeps them on screen so students can concentrate on the problem."
       >
         <div className={s.shots}>
           {[
@@ -265,10 +265,11 @@ export default function Pedagogy() {
         <div className={home.inner}>
           <Reveal className={home.sectionHead}>
             <span className={home.eyebrow}>Putting it together</span>
-            <h2>How every tutor reply is built.</h2>
+            <h2>How a tutor reply is put together</h2>
             <p>
-              The level of help and the way it&apos;s phrased are decided outside the language
-              model, from the learner state, and the prompt is rebuilt from scratch for each reply.
+              How much help to give, and how to phrase it, is decided from the student&apos;s
+              learner record rather than left to the language model. The prompt is rebuilt from
+              scratch for every reply.
             </p>
           </Reveal>
           <Reveal delay={120} className={home.panel}>
@@ -282,10 +283,10 @@ export default function Pedagogy() {
         <div className={home.inner}>
           <Reveal className={home.sectionHead}>
             <span className={home.eyebrow}>One design, two tutors</span>
-            <h2>The same principles, for design and for queries.</h2>
+            <h2>How the two tutors compare</h2>
             <p>
-              ER modelling and SQL need different reasoning and have different kinds of right
-              answer, so each tutor applies the principles in its own way.
+              ER modelling and SQL call for different kinds of thinking, so each tutor applies these
+              ideas in its own way.
             </p>
           </Reveal>
           <Reveal delay={120}>
@@ -323,8 +324,8 @@ export default function Pedagogy() {
       <section className={home.final}>
         <Reveal className={`${home.finalInner} ${s.cta}`}>
           <div className={home.finalCopy}>
-            <h2>See the principles at work.</h2>
-            <p>Every tour on the home page shows one of them in the real product.</p>
+            <h2>See it in action</h2>
+            <p>The home page walks through each feature using screenshots from the live platform.</p>
             <div className={s.ctaRow}>
               {ctas && (
                 <Link href={ctas.primary.href} className={home.btnLight}>

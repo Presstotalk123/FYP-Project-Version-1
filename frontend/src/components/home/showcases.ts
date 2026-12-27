@@ -60,7 +60,7 @@ export const workspaceScenes: Scene[] = [
 export const workspaceSteps: Step[] = [
   { at: 0, title: "Write your query in a real SQL editor" },
   { at: 4700, title: "Run it against the question's database" },
-  { at: 5600, title: "Get a verdict and the result rows in milliseconds" },
+  { at: 5600, title: "See whether it's correct, along with the result rows" },
 ];
 
 // ── Question bank ────────────────────────────────────────────────────────────
@@ -100,7 +100,7 @@ export const questionScenes: Scene[] = [
 export const questionSteps: Step[] = [
   { at: 0, title: "SQL and ER diagram questions in one bank", body: "Sorted into categories, each SQL question tagged with the concepts it tests." },
   { at: 2700, title: "Filter by difficulty or search", body: "Find the next question at the right level in a couple of clicks." },
-  { at: 5000, title: "Watch your progress fill in", body: "Every question you solve is ticked off." },
+  { at: 5000, title: "See which questions you've completed", body: "Solved questions are marked as completed." },
 ];
 
 // ── Bagheera, the SQL tutor ──────────────────────────────────────────────────
@@ -136,9 +136,9 @@ export const tutorScenes: Scene[] = [
   },
 ];
 export const tutorSteps: Step[] = [
-  { at: 0, title: "Bagheera sees the query you're working on", body: "No copying and pasting into a chatbot: the tutor already has your query and the question." },
-  { at: 3000, title: "Ask in plain English", body: "Why is a row missing? What does this clause do?" },
-  { at: 6900, title: "Get the reasoning, not the answer", body: "It explains what went wrong and points to the next step, and can show you a similar problem you've already solved." },
+  { at: 0, title: "Bagheera sees the query you're working on", body: "There's no need to copy and paste anything: the tutor already has your query and the question." },
+  { at: 3000, title: "Ask a question about your query", body: "For example, why a row is missing or what a clause does." },
+  { at: 6900, title: "Get an explanation and a hint", body: "It explains what went wrong and suggests a next step, and can point you to a similar question you've already solved." },
 ];
 
 // ── Query diagram ────────────────────────────────────────────────────────────

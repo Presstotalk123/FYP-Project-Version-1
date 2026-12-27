@@ -266,7 +266,7 @@ export function ReplyFlow() {
         <span className={styles.arrow} aria-hidden="true" />
         <div className={`${styles.box} ${styles.boxPrompt}`}>
           <b>System prompt</b>
-          <span>Rebuilt for every reply, so nothing hides in a long chat</span>
+          <span>Rebuilt from scratch for every reply</span>
         </div>
         <span className={styles.arrow} aria-hidden="true" />
         <div className={styles.box}>
@@ -276,7 +276,7 @@ export function ReplyFlow() {
         <span className={styles.arrow} aria-hidden="true" />
         <div className={`${styles.box} ${styles.boxReply}`}>
           <b>Tutor reply</b>
-          <span>Help at the right level</span>
+          <span>Pitched at the student&apos;s level</span>
         </div>
       </div>
       <div className={styles.flowLoop}>

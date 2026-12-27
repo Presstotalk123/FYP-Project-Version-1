@@ -315,6 +315,16 @@ def group_table(db: Session, class_group: str) -> dict:
     return {"class_group": class_group, "sessions": [_session_out(s) for s in sessions], "rows": out_rows}
 
 
+def all_group_tables(db: Session) -> list[dict]:
+    groups = (
+        db.query(User.class_group)
+        .filter(User.role == UserRole.STUDENT, User.is_active == 1, User.class_group.isnot(None))
+        .distinct()
+        .all()
+    )
+    return [group_table(db, g) for g in sorted(g for (g,) in groups if g)]
+
+
 def my_attendance(db: Session, student: User) -> dict:
     if not student.class_group:
         return {"class_group": None, "sessions": [], "attended": 0, "total": 0, "percent": 0}

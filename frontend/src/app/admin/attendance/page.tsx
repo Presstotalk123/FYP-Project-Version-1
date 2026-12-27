@@ -6,6 +6,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { notifications } from '@mantine/notifications';
 import { ProtectedRoute } from '@/components/common/ProtectedRoute';
 import { DashboardLayout } from '@/components/common/DashboardLayout';
+import { IconSearch } from '@tabler/icons-react';
+import { Pager, usePagedRows } from '@/components/common/Pager';
 import { UploadSessionModal } from '@/components/attendance/UploadSessionModal';
 import { AttendanceTableView } from '@/components/attendance/AttendanceTableView';
 import { formatSessionDate } from '@/components/attendance/attendance-format';
@@ -14,6 +16,7 @@ import { UserRole } from '@/types/user.types';
 import { attendanceService } from '@/services/attendance.service';
 import { assessmentService } from '@/services/assessment.service';
 import { queryKeys } from '@/services/query-keys';
+import type { TutorialSessionSummary } from '@/types/attendance.types';
 
 /* ── SVG icons (as on the Quests page) ── */
 const IconUpload = () => (
@@ -44,6 +47,31 @@ const IconTrash = () => (
 
 type Tab = 'sessions' | 'table';
 
+type SessionSortKey = 'week' | 'group' | 'title' | 'date' | 'status' | 'in_file' | 'present';
+
+const SESSION_COLUMNS: { key: SessionSortKey; label: string }[] = [
+  { key: 'week', label: 'Week' },
+  { key: 'group', label: 'Group' },
+  { key: 'title', label: 'Title' },
+  { key: 'date', label: 'Date' },
+  { key: 'status', label: 'Status' },
+  { key: 'in_file', label: 'In file' },
+  { key: 'present', label: 'Present' },
+];
+
+// The value a column sorts by. null means "empty" and always sorts last.
+const sessionSortValue = (s: TutorialSessionSummary, key: SessionSortKey): string | number | null => {
+  switch (key) {
+    case 'week': return s.week;
+    case 'group': return s.class_group.toLowerCase();
+    case 'title': return s.title ? s.title.toLowerCase() : null;
+    case 'date': return s.session_date; // "YYYY-MM-DD" compares fine as a string
+    case 'status': return s.status;
+    case 'in_file': return s.in_file_count;
+    case 'present': return s.present_count;
+  }
+};
+
 export default function AdminAttendancePage() {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -57,9 +85,43 @@ export default function AdminAttendancePage() {
   const groups = groupsQuery.data ?? [];
   const sessionsQuery = useQuery({ queryKey: queryKeys.attendanceSessions, queryFn: () => attendanceService.listSessions() });
   const sessions = sessionsQuery.data ?? [];
-  const shown = group ? sessions.filter((s) => s.class_group === group) : sessions;
-  // The table is per group: fall back to the first group when "All groups" is picked.
-  const tableGroup = group || groups[0] || '';
+  const inGroup = group ? sessions.filter((s) => s.class_group === group) : sessions;
+
+  // Sessions search (title, group or week, e.g. "W3") and column sort, as on an
+  // assessment's student list. sort: null = the server's order.
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState<{ key: SessionSortKey; dir: 'asc' | 'desc' } | null>(null);
+  // Click cycle: ascending → descending → back to the default order.
+  const toggleSort = (key: SessionSortKey) =>
+    setSort((s) => {
+      if (!s || s.key !== key) return { key, dir: 'asc' };
+      if (s.dir === 'asc') return { key, dir: 'desc' };
+      return null;
+    });
+  const q = search.trim().toLowerCase();
+  const filtered = q
+    ? inGroup.filter((s) =>
+        `w${s.week}` === q ||
+        s.class_group.toLowerCase().includes(q) ||
+        (s.title ?? '').toLowerCase().includes(q))
+    : inGroup;
+  // Empty values always sort last, regardless of direction.
+  const shown =
+    sort === null
+      ? filtered
+      : [...filtered].sort((a, b) => {
+          const va = sessionSortValue(a, sort.key);
+          const vb = sessionSortValue(b, sort.key);
+          if (va == null && vb == null) return 0;
+          if (va == null) return 1;
+          if (vb == null) return -1;
+          const cmp =
+            typeof va === 'number' && typeof vb === 'number'
+              ? va - vb
+              : String(va).localeCompare(String(vb), undefined, { numeric: true });
+          return sort.dir === 'desc' ? -cmp : cmp;
+        });
+  const paged = usePagedRows(shown, `${group}|${q}|${sort?.key ?? ''}|${sort?.dir ?? ''}`);
 
   const [refreshing, setRefreshing] = useState(false);
   const refresh = async () => {
@@ -117,9 +179,9 @@ export default function AdminAttendancePage() {
             <button className={`tab${tab === 'sessions' ? ' active' : ''}`} onClick={() => setTab('sessions')}>Sessions</button>
             <button className={`tab${tab === 'table' ? ' active' : ''}`} onClick={() => setTab('table')}>Attendance table</button>
           </div>
-          <select className="da-select" aria-label="Tutorial group" value={tab === 'table' ? tableGroup : group}
+          <select className="da-select" aria-label="Tutorial group" value={group}
             onChange={(e) => setGroup(e.target.value)} style={{ width: 200 }}>
-            {tab === 'sessions' && <option value="">All groups</option>}
+            <option value="">All groups</option>
             {groups.map((g) => <option key={g} value={g}>{g}</option>)}
           </select>
         </div>
@@ -140,30 +202,53 @@ export default function AdminAttendancePage() {
               </div>
             )}
 
-            {!sessionsQuery.isLoading && !sessionsQuery.error && shown.length === 0 && (
+            {!sessionsQuery.isLoading && !sessionsQuery.error && inGroup.length === 0 && (
               <div className="da-alert alert-info">
                 <strong>No Sessions</strong>
                 <span>No Wooclap results uploaded{group ? ` for ${group}` : ''} yet. Click Upload Results to add a week.</span>
               </div>
             )}
 
-            {!sessionsQuery.isLoading && !sessionsQuery.error && shown.length > 0 && (
+            {!sessionsQuery.isLoading && !sessionsQuery.error && inGroup.length > 0 && (
+              <>
+              <div className="filters" style={{ marginBottom: 12 }}>
+                <div style={{ position: 'relative', flex: 1, maxWidth: 320, minWidth: 160 }}>
+                  <span style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none', display: 'flex' }}>
+                    <IconSearch size={15} aria-hidden="true" />
+                  </span>
+                  <input className="da-input" type="search" aria-label="Search sessions" placeholder="Search title, group or week (e.g. W3)…"
+                    value={search} onChange={(e) => setSearch(e.target.value)} style={{ paddingLeft: 36, width: '100%' }} />
+                </div>
+              </div>
               <div className="table-wrap">
                 <table className="da-table">
                   <thead>
                     <tr>
-                      <th>Week</th>
-                      <th>Group</th>
-                      <th>Title</th>
-                      <th>Date</th>
-                      <th>Status</th>
-                      <th>In file</th>
-                      <th>Present</th>
+                      {SESSION_COLUMNS.map((c) => (
+                        <th
+                          key={c.key}
+                          onClick={() => toggleSort(c.key)}
+                          aria-sort={sort?.key === c.key ? (sort.dir === 'asc' ? 'ascending' : 'descending') : undefined}
+                          style={{ cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}
+                        >
+                          {c.label}
+                          <span aria-hidden="true" style={{ marginLeft: 4, fontSize: 10, opacity: sort?.key === c.key ? 1 : 0.35 }}>
+                            {sort?.key === c.key ? (sort.dir === 'asc' ? '▲' : '▼') : '▲▼'}
+                          </span>
+                        </th>
+                      ))}
                       <th>Actions</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {shown.map((s) => (
+                    {shown.length === 0 && (
+                      <tr>
+                        <td colSpan={SESSION_COLUMNS.length + 1} style={{ textAlign: 'center', color: 'var(--text-muted)' }}>
+                          No sessions match &ldquo;{search.trim()}&rdquo;.
+                        </td>
+                      </tr>
+                    )}
+                    {paged.visible.map((s) => (
                       <tr key={s.id}>
                         <td style={{ fontWeight: 600 }}>W{s.week}</td>
                         <td>{s.class_group}</td>
@@ -191,18 +276,13 @@ export default function AdminAttendancePage() {
                   </tbody>
                 </table>
               </div>
+              <div style={{ marginTop: 12 }}><Pager paged={paged} /></div>
+              </>
             )}
           </>
         )}
 
-        {tab === 'table' && (
-          tableGroup ? <AttendanceTableView classGroup={tableGroup} /> : (
-            <div className="da-alert alert-info">
-              <strong>No Groups</strong>
-              <span>No tutorial groups yet.</span>
-            </div>
-          )
-        )}
+        {tab === 'table' && <AttendanceTableView classGroup={group} />}
 
         {uploading && (
           <UploadSessionModal

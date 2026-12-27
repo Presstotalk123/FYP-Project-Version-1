@@ -88,3 +88,8 @@ def delete_session(session_id: int, db: Session = Depends(get_db), current_user:
 @router.get("/table", response_model=AttendanceTable)
 def group_table(class_group: str, db: Session = Depends(get_db), current_user: User = Depends(require_staff_role)):
     return attendance_service.group_table(db, class_group)
+
+
+@router.get("/tables", response_model=List[AttendanceTable])
+def all_group_tables(db: Session = Depends(get_db), current_user: User = Depends(require_staff_role)):
+    return attendance_service.all_group_tables(db)

@@ -228,6 +228,7 @@ export const API_ENDPOINTS = {
     STUDENT: (id: number, userId: number) => `/attendance/sessions/${id}/students/${userId}`,
     PUBLISH: (id: number) => `/attendance/sessions/${id}/publish`,
     TABLE: '/attendance/table',
+    TABLES: '/attendance/tables',
   },
   COURSE_INSTANCES: {
     BASE: '/course-instances',

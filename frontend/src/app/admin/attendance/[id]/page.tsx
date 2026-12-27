@@ -43,6 +43,7 @@ export default function AttendanceSessionPage() {
     queryClient.setQueryData(queryKeys.attendanceSession(id), detail);
     queryClient.invalidateQueries({ queryKey: queryKeys.attendanceSessions });
     queryClient.invalidateQueries({ queryKey: queryKeys.attendanceTable(detail.class_group) });
+    queryClient.invalidateQueries({ queryKey: queryKeys.attendanceAllTables });
   };
 
   const setPresent = async (row: AttendanceRow, present: boolean) => {

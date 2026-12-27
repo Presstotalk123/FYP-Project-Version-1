@@ -143,5 +143,7 @@ export const queryKeys = {
   attendanceSessions: ['attendanceSessions'] as const,
   attendanceSession: (id: number) => ['attendanceSession', id] as const,
   attendanceTable: (classGroup: string) => ['attendanceTable', classGroup] as const,
+  // Under the same 'attendanceTable' prefix, so invalidating that prefix refreshes it too.
+  attendanceAllTables: ['attendanceTable', { allGroups: true }] as const,
   myAttendance: ['myAttendance'] as const,
 };

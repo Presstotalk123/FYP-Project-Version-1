@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { raQueryKeys, raService } from '@/services/ra.service';
-import { ClassGroupSelect, downloadCsv, percent, TopErrors, VerdictBar } from './RaAnalyticsParts';
+import { ClassGroupSelect, percent, TopErrors, VerdictBar } from './RaAnalyticsParts';
+import { downloadCsv } from '@/components/common/csv';
 
 const METRIC_LABEL: React.CSSProperties = {
   fontSize: 13, color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em',

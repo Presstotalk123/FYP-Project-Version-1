@@ -3,7 +3,8 @@
 The layout:
 
 * "Main results" sheet: a header row ``#, Username, First name, Last name, Email,
-  Q1 (5 pts), Q2 (10 pts), ..., Total``, one row per participant, then an
+  Q1 - <question text> (5 pts), Q2 - ... (10 pts), ..., Total`` (older samples omit
+  the question text: ``Q1 (5 pts)``), one row per participant, then an
   "Average" row. Each answer cell is ``V - <options>`` (right), ``X - <options>``
   (wrong), ``/`` (not answered), or just ``<options>`` for a question with no right
   answer (a poll).
@@ -22,7 +23,10 @@ from typing import Optional
 from openpyxl import load_workbook
 
 MAIN_SHEET = "Main results"
-_QUESTION_HEADER = re.compile(r"^\s*(Q\d+)\b(?:\s*\(\s*([\d.]+)\s*pts?\s*\))?", re.IGNORECASE)
+# Question columns: "Q1 (1 pts)", or as real exports write them, with the question
+# text in between: "Q1 - What does DISTINCT do? (1 pts)". A poll has no "(x pts)".
+_QUESTION_HEADER = re.compile(r"^\s*(Q\d+)\b", re.IGNORECASE)
+_POINTS = re.compile(r"\(\s*([\d.]+)\s*pts?\s*\)\s*$", re.IGNORECASE)
 _TOTAL = re.compile(r"^\s*([\d.]+)\s*/\s*([\d.]+)\s*$")
 
 
@@ -127,9 +131,11 @@ def parse_wooclap_results(file_bytes: bytes) -> WooclapResults:
         # Question columns, in file order.
         columns: list[tuple[int, str, Optional[float]]] = []
         for j, value in enumerate(rows[header_index]):
-            m = _QUESTION_HEADER.match(_cell_text(value))
+            text = _cell_text(value)
+            m = _QUESTION_HEADER.match(text)
             if m:
-                columns.append((j, m.group(1).upper(), _number(m.group(2))))
+                pts = _POINTS.search(text)
+                columns.append((j, m.group(1).upper(), _number(pts.group(1)) if pts else None))
 
         sheet_by_label = {name.strip().upper(): name for name in wb.sheetnames}
         questions = []

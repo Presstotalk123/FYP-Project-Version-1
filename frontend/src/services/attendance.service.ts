@@ -58,4 +58,8 @@ export const attendanceService = {
   async getTable(classGroup: string): Promise<AttendanceTable> {
     return (await api.get<AttendanceTable>(A.TABLE, { params: { class_group: classGroup } })).data;
   },
+  /** Every group's table in one request, for "All groups". */
+  async getAllTables(): Promise<AttendanceTable[]> {
+    return (await api.get<AttendanceTable[]>(A.TABLES)).data;
+  },
 };

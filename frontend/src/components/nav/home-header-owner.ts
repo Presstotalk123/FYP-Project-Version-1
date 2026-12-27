@@ -1,7 +1,10 @@
+/** Public pages that carry their own marketing header (MarketingChrome). */
+export const MARKETING_PATHS = ["/", "/pedagogy"];
+
 /**
- * Which component renders the header on `/`.
+ * Which component renders the header on a public page (MARKETING_PATHS).
  *
- * Two components can put a header on the home route: the marketing one inside
+ * Two components can put a header on those routes: the marketing one inside
  * the page, and the global HeaderNav. They must never both render, and must
  * never both stand down, so the decision lives here and both read it rather
  * than each carrying its own copy of the condition.

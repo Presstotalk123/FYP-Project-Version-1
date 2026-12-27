@@ -107,10 +107,10 @@ function TreeList({ cluster, band, now }: { cluster: Cluster; band: (n: Node) =>
   );
 }
 
-export function MasteryTree() {
+export function MasteryTree({ paused = false, speed = 1 }: { paused?: boolean; speed?: number }) {
   const reduced = usePrefersReducedMotion();
   const [ref, inView] = useInView<HTMLDivElement>(0.35);
-  const t = useLoopClock(inView && !reduced, LOOP_MS);
+  const t = useLoopClock(inView && !reduced && !paused, LOOP_MS, 100, speed);
 
   // Week 0 is the start of the semester; reduced motion shows the end.
   const week = reduced ? WEEKS : Math.min(WEEKS, Math.floor(t / WEEK_MS));

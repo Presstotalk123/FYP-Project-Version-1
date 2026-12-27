@@ -103,7 +103,18 @@ function useNarrow() {
   return narrow;
 }
 
-export function ErdStudio() {
+type ErdStudioProps = {
+  /** Hold the animation still. */
+  paused?: boolean;
+  /** Stretch to the parent's height, the diagram centred (hero). */
+  fill?: boolean;
+  /** The step captions under the window. */
+  captions?: boolean;
+  /** Playback speed; 2 plays it twice as fast. */
+  speed?: number;
+};
+
+export function ErdStudio({ paused = false, fill = false, captions = true, speed = 1 }: ErdStudioProps = {}) {
   const reduced = usePrefersReducedMotion();
   const narrow = useNarrow();
   const layout = narrow ? "tall" : "wide";
@@ -117,14 +128,14 @@ export function ErdStudio() {
   const stageRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!inView || reduced) return;
+    if (!inView || reduced || paused) return;
     let raf = 0;
     let last = performance.now();
     let lastTick = 0;
     const find = (key: string) =>
       stageRef.current?.querySelector<Element>(`[data-key="${key}"]`) ?? null;
     const frame = (now: number) => {
-      clock.current = (clock.current + Math.min(now - last, 64)) % LOOP;
+      clock.current = (clock.current + Math.min(now - last, 64) * speed) % LOOP;
       last = now;
       const c = clock.current;
       if (Math.floor(c / 100) !== lastTick) {
@@ -167,7 +178,7 @@ export function ErdStudio() {
     };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
-  }, [inView, reduced]);
+  }, [inView, reduced, paused, speed]);
 
   // Reduced motion: the finished, graded diagram.
   const now = reduced ? FADE_OUT - 1 : t;
@@ -188,7 +199,7 @@ export function ErdStudio() {
   const [cx, cy] = pos.contains;
 
   return (
-    <div ref={ref} className={styles.wrap}>
+    <div ref={ref} className={`${styles.wrap} ${fill ? styles.fill : ""}`}>
       <div className={styles.window}>
         <div className={styles.chrome} aria-hidden="true">
           <span className={styles.dots}>
@@ -368,14 +379,16 @@ export function ErdStudio() {
         </div>
       </div>
 
-      <ol className={styles.captions}>
-        {STEPS.map((s, i) => (
-          <li key={s.text} className={i === step ? styles.captionOn : ""}>
-            <span>{i + 1}</span>
-            {s.text}
-          </li>
-        ))}
-      </ol>
+      {captions && (
+        <ol className={styles.captions}>
+          {STEPS.map((s, i) => (
+            <li key={s.text} className={i === step ? styles.captionOn : ""}>
+              <span>{i + 1}</span>
+              {s.text}
+            </li>
+          ))}
+        </ol>
+      )}
     </div>
   );
 }

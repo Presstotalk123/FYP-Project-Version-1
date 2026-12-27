@@ -1,0 +1,188 @@
+/* Hero demos: tabs + one stage the three slides share. */
+.rotator {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.tabs {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 16px 11px 10px;
+  border: 1px solid #e3dcef;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.8);
+  color: #4d4659;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
+  overflow: hidden;
+  transition:
+    background 200ms ease,
+    color 200ms ease,
+    border-color 200ms ease;
+}
+
+.tab:hover {
+  border-color: #cdb9e6;
+}
+
+.tab:focus-visible {
+  outline: 2px solid #8458b3;
+  outline-offset: 2px;
+}
+
+.tabOn {
+  background: #fff;
+  border-color: #cdb9e6;
+  color: #1d1426;
+  box-shadow: 0 8px 22px -14px rgba(91, 46, 137, 0.55);
+}
+
+.tabNum {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #ece6f4;
+  color: #5b2e89;
+  font-size: 12px;
+}
+
+.tabOn .tabNum {
+  background: #8458b3;
+  color: #fff;
+}
+
+/* How long until the next demo */
+.tabBar {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 4px;
+  height: 2px;
+  border-radius: 2px;
+  background: #8458b3;
+  transform-origin: 0 50%;
+  animation: progress linear both;
+}
+
+@keyframes progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* All slides share one cell: the stage is as tall as the tallest. */
+.stage {
+  display: grid;
+}
+
+.slide {
+  grid-area: 1 / 1;
+  min-width: 0;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 450ms ease,
+    visibility 0s linear 450ms;
+}
+
+.slideOn {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 450ms ease;
+}
+
+/* The mastery map, framed like the other two */
+.window {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  border: 1px solid #e3dcef;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #fff;
+  box-shadow:
+    0 1px 2px rgba(29, 20, 38, 0.06),
+    0 24px 60px -24px rgba(91, 46, 137, 0.35);
+}
+
+.chrome {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 38px;
+  padding: 0 14px;
+  border-bottom: 1px solid #ece6f4;
+  background: #f8f5fc;
+}
+
+.dots {
+  display: flex;
+  gap: 6px;
+  flex: 0 0 52px;
+}
+
+.dots i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #ddd3ea;
+}
+
+.spacer {
+  flex: 0 0 52px;
+}
+
+.address {
+  margin: 0 auto;
+  padding: 3px 14px;
+  border-radius: 999px;
+  border: 1px solid #ece6f4;
+  background: #fff;
+  color: #6a6476;
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 12px;
+}
+
+.treeBody {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 24px 28px;
+}
+
+@media (max-width: 640px) {
+  .tab {
+    font-size: 13px;
+    padding: 8px 12px 10px 8px;
+  }
+
+  .treeBody {
+    padding: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .slide,
+  .slideOn,
+  .tab {
+    transition: none;
+  }
+}

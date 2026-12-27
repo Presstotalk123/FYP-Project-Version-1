@@ -72,14 +72,11 @@ export const questionScenes: Scene[] = [
     height: 1350,
     space: WIDE,
     path: "/student",
-    duration: 8800,
+    duration: 5600,
     cam: [full(0, 2000, 1125)],
     highlights: [
       { x: 30, y: 106, w: 238, h: 210, from: 500, to: 2500 },
-      { x: 288, y: 228, w: 804, h: 64, from: 2700, to: 4900 },
-      { x: 1006, y: 512, w: 128, h: 34, from: 5100, to: 6500, radius: 17, dim: false },
-      { x: 1565, y: 681, w: 128, h: 34, from: 5600, to: 7000, radius: 17, dim: false },
-      { x: 465, y: 821, w: 126, h: 34, from: 6100, to: 7500, radius: 17, dim: false },
+      { x: 288, y: 228, w: 804, h: 64, from: 2700, to: 5000 },
     ],
     cursor: {
       show: 3000,
@@ -96,11 +93,14 @@ export const questionScenes: Scene[] = [
       { at: 4450, x: 750, y: 259 },
     ],
   },
+  // Then open a question: type the query, run it, see the result.
+  workspaceScenes[0],
 ];
 export const questionSteps: Step[] = [
   { at: 0, title: "SQL and ER diagram questions in one bank", body: "Sorted into categories, each SQL question tagged with the concepts it tests." },
   { at: 2700, title: "Filter by difficulty or search", body: "Find the next question at the right level in a couple of clicks." },
-  { at: 5000, title: "See which questions you've completed", body: "Solved questions are marked as completed." },
+  { scene: 1, at: 0, title: "Open a question and write your query", body: "The question and its tables sit beside the editor." },
+  { scene: 1, at: 4700, title: "Run it and see the result", body: "Find out straight away whether it's correct, with the rows it returned." },
 ];
 
 // ── Bagheera, the SQL tutor ──────────────────────────────────────────────────

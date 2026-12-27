@@ -14,6 +14,7 @@ import { MasteryTree } from "@/components/home/MasteryTree";
 import { CohortChart } from "@/components/home/CohortChart";
 import { Sandboxes } from "@/components/home/Sandboxes";
 import { ErdStudio } from "@/components/home/ErdStudio";
+import { HeroRotator } from "@/components/home/HeroRotator";
 import {
   analyticsScenes,
   analyticsSteps,
@@ -27,8 +28,6 @@ import {
   questionSteps,
   tutorScenes,
   tutorSteps,
-  workspaceScenes,
-  workspaceSteps,
 } from "@/components/home/showcases";
 import s from "./page.module.css";
 
@@ -112,12 +111,7 @@ export default function Home() {
           </div>
         </div>
         <div className={`${s.heroShot} ${s.rise}`} style={{ animationDelay: "320ms" }}>
-          <Showcase
-            scenes={workspaceScenes}
-            steps={workspaceSteps}
-            layout="caption"
-            label="The SQL workspace"
-          />
+          <HeroRotator />
         </div>
       </section>
 

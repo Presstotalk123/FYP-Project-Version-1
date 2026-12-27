@@ -69,6 +69,8 @@ export default function StudentStarsPage() {
   const historyQuery = useQuery({
     queryKey: queryKeys.myStarsHistory,
     queryFn: () => pointsService.getMyHistory(),
+    // Reloads on open only once marked out of date (refreshStars, or a balance change).
+    refetchOnMount: true,
   });
   const data = historyQuery.data;
   const paged = usePagedRows(data?.events ?? [], '');

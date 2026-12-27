@@ -10,6 +10,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useAssessmentTimer } from '@/contexts/AssessmentTimerContext';
 import { useNormalizationDraft, type NormalizationDraft } from '@/hooks/use-normalization-draft';
 import { useWarnBeforeUnload } from '@/hooks/use-warn-before-unload';
+import { refreshStars } from '@/hooks/use-my-stars';
 import { DescriptionMarkdown } from '@/components/common/DescriptionMarkdown';
 import { normalizationService, normalizationError } from '@/services/normalization.service';
 import { queryKeys } from '@/services/query-keys';
@@ -178,7 +179,16 @@ function Workspace({ question, preview, assessmentId }: { question: Normalizatio
   const history = useQuery({ queryKey: queryKeys.normalizationHistory(question.id, user?.id ?? 0), queryFn: () => normalizationService.history(question.id), enabled: !preview, refetchOnMount: true });
   const pending = useQuery({ queryKey: ['normalizationPending', attempt?.id, user?.id], queryFn: () => normalizationService.attempt(attempt!.id),
     enabled: !!attempt && attempt.status === 'processing', refetchInterval: 2000 });
-  useEffect(() => { if (pending.data && pending.data.status !== 'processing') { setAttempt(pending.data); void cache.invalidateQueries({ queryKey: ['normalization'] }); } }, [pending.data, cache]);
+  // Stars are for practice only, and the server decides whether a graded attempt earned
+  // any, so refresh them whenever grading finishes outside an assessment or a preview.
+  const earnsStars = !preview && !timer.isAssessment;
+  const graded = (a: NormalizationAttempt) => { if (a.status === 'completed' && earnsStars) refreshStars(cache); };
+  useEffect(() => {
+    if (pending.data && pending.data.status !== 'processing') {
+      setAttempt(pending.data); void cache.invalidateQueries({ queryKey: ['normalization'] });
+      if (pending.data.status === 'completed' && earnsStars) refreshStars(cache);
+    }
+  }, [pending.data, cache, earnsStars]);
   const parents = new Set(draft.steps.map(s => s.parent_node_id));
   const relations = [draft.root, ...draft.steps.flatMap(s => s.children)];
   const leaves = relations.filter(r => !parents.has(r.node_id));
@@ -280,7 +290,7 @@ function Workspace({ question, preview, assessmentId }: { question: Normalizatio
     if (request.current?.signature !== signature) request.current = { signature, key: crypto.randomUUID() };
     try {
       const result = await normalizationService.submit(question.id, { ...body, request_key: request.current.key }, preview);
-      setAttempt(result); setConfirmSubmit(false); request.current = null;
+      setAttempt(result); setConfirmSubmit(false); request.current = null; graded(result);
       await cache.invalidateQueries({ queryKey: ['normalization'] });
       await cache.invalidateQueries({ queryKey: queryKeys.assessmentAnalyticsSummary });
     } catch (e) { setError(normalizationError(e)); } finally { setSubmitting(false); timer.resume(); }

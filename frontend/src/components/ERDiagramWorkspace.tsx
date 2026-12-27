@@ -49,6 +49,9 @@ import { useErdGuideDismissed } from "@/hooks/use-erd-guide";
 import { useBlockBrowserBack } from "@/hooks/use-block-browser-back";
 import { useWarnBeforeUnload } from "@/hooks/use-warn-before-unload";
 import { useStarBadges } from "@/hooks/use-star-badges";
+import { refreshStars } from "@/hooks/use-my-stars";
+import { useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "@/services/query-keys";
 import { StarBadge } from "@/components/common/StarBadge";
 import type {
   ERRubricJson,
@@ -198,6 +201,7 @@ export function ERDiagramWorkspace({ question, weight, backUrl }: WorkspaceProps
   useBlockBrowserBack(!!backUrl);
   useWarnBeforeUnload(!!backUrl);
   const { starsFor } = useStarBadges();
+  const queryClient = useQueryClient();
   const [submissionMode, setSubmissionMode] = useState<"drawio" | "image" | null>(null);
   const [submissionImageFiles, setSubmissionImageFiles] = useState<File[]>([]);
   // Object URL for previewing the staged image (fresh drop or restored draft).
@@ -483,6 +487,12 @@ export function ERDiagramWorkspace({ question, weight, backUrl }: WorkspaceProps
       }
       setHasSubmittedAttempt(true);
       progress.markAttempted();
+      if (!timer.isAssessment) {
+        // The Problems list's "✓ Completed" comes from this; it reloads when next opened.
+        void queryClient.invalidateQueries({ queryKey: queryKeys.studentErdProgress });
+        // A pass may have earned stars (same rule as the server: the grade's label).
+        if (finalResult.structured_output?.score?.label === "pass") refreshStars(queryClient);
+      }
       // Count this successful submission toward the per-question cooldown (assessment
       // only). Registered on the success path — not in `finally` — so an errored or
       // interrupted submit never consumes one of the free attempts.

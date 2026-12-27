@@ -146,13 +146,17 @@ export default function StudentDashboard() {
   // invalidation still hits it). Progress is invalidated when a question is
   // solved in the workspace; `erdQuestions` is shared with the staff Problems
   // page and force-refetched by ERQuestionForm after a save.
+  // refetchOnMount: true reloads a list on return only if a workspace marked it out
+  // of date (data stays "fresh" until then), so "✓ Completed" shows without a reload.
   const questionsQuery = useQuery({
     queryKey: queryKeys.studentQuestions({ difficulty: 'all', search: '' }),
     queryFn: () => questionService.getQuestions({}),
+    refetchOnMount: true,
   });
   const progressQuery = useQuery({
     queryKey: queryKeys.studentProgress,
     queryFn: () => attemptService.getProgress(),
+    refetchOnMount: true,
   });
   const erdQuery = useQuery({
     queryKey: queryKeys.erdQuestions,
@@ -161,6 +165,7 @@ export default function StudentDashboard() {
   const erdProgressQuery = useQuery({
     queryKey: queryKeys.studentErdProgress,
     queryFn: () => erDiagramService.getProgress(),
+    refetchOnMount: true,
   });
   // Decides whether the author badge is worth showing (see the badge row below).
   // Deliberately not in the loading gate: the list must not wait on it, and until

@@ -117,7 +117,7 @@ export function MarketingFooter() {
           <Link href="/#questions">Features</Link>
           <Link href="/pedagogy">Pedagogy</Link>
         </span>
-        <span>SQL and database design practice for SC2207 at NTU.</span>
+        <span>Practice for SQL, ER diagrams and graph databases.</span>
       </div>
     </footer>
   );

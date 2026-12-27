@@ -93,7 +93,7 @@
 
 .heroCopy {
   position: relative;
-  max-width: 860px;
+  max-width: 1000px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
@@ -126,7 +126,7 @@
 }
 
 .hero h1 {
-  font-size: clamp(40px, 7vw, 76px);
+  font-size: clamp(36px, 5.6vw, 64px);
   font-weight: 750;
   line-height: 1.02;
   letter-spacing: -0.035em;
@@ -141,7 +141,7 @@
 }
 
 .heroCopy > p {
-  max-width: 640px;
+  max-width: 680px;
   font-size: clamp(16px, 1.6vw, 19px);
   line-height: 1.6;
   color: var(--soft);

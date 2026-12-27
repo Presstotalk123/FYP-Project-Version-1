@@ -84,9 +84,9 @@ const ITEM_AT = (i: number) => RUBRIC_AT + 200 + i * 350;
 const RING_AT = ITEM_AT(3);
 
 const STEPS = [
-  { at: 0, text: "Draw in a full draw.io editor, with ER shapes ready to drag" },
-  { at: 9300, text: "Your diagram saves as you go" },
-  { at: 10600, text: "Submit for a rubric grade, and Baloo points to what to fix" },
+  { at: 0, text: "Draw your diagram using the built-in ER shapes" },
+  { at: 9300, text: "Your work saves automatically" },
+  { at: 10600, text: "Submit it to get a rubric grade and feedback from Baloo" },
 ];
 
 const ease = (p: number) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
@@ -205,7 +205,7 @@ export function ErdStudio() {
           className={styles.app}
           style={{ opacity: now >= FADE_OUT ? 0 : 1 }}
           role="img"
-          aria-label="The ER diagram workspace: entities, relationships and attributes are dragged in from draw.io's Entity Relation shapes to draw a Customer–Order–Product diagram. It autosaves; on Submit, Baloo grades it against the rubric at 8 of 10 points and points to the Contains relationship's cardinality."
+          aria-label="The ER diagram workspace: entities, relationships and attributes are dragged in from the Entity Relation shapes to draw a Customer–Order–Product diagram. It autosaves; on Submit, Baloo grades it against the rubric at 8 of 10 points and points to the Contains relationship's cardinality."
         >
           <div className={styles.toolbar}>
             <span className={styles.menu}>

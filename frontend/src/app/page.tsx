@@ -84,14 +84,14 @@ export default function Home() {
             SQL, ER diagrams and graph databases
           </span>
           <h1 className={s.rise} style={{ animationDelay: "80ms" }}>
-            Write the query.
+            The platform for
             <br />
-            <span>Understand the reason.</span>
+            <span>learning databases</span>
           </h1>
           <p className={s.rise} style={{ animationDelay: "160ms" }}>
-            Akela is where you practise SQL and database design with an AI tutor
-            that explains your mistakes and points to the next step — without
-            handing you the answer.
+            Work through SQL, ER diagram and graph database questions, run your
+            queries on real data, and ask an AI tutor for help when you need it.
+            It explains what went wrong without giving you the answer.
           </p>
           <div className={`${s.heroActions} ${s.rise}`} style={{ animationDelay: "240ms" }}>
             {ctas ? (
@@ -138,8 +138,8 @@ export default function Home() {
         tone="tint"
         id="questions"
         eyebrow="Practice"
-        title="A question for every concept."
-        body="Work from the basics of SELECT to window functions and correlated subqueries, at your own pace and in any order."
+        title="Practise from a wide collection of questions"
+        body="There are over 240 SQL questions, plus ER diagram questions, ranging from simple SELECTs to window functions and correlated subqueries. Filter by difficulty or search by name, and work through them in any order."
       >
         <Showcase scenes={questionScenes} steps={questionSteps} layout="below" label="The question bank" />
       </Section>
@@ -148,14 +148,8 @@ export default function Home() {
       <Section
         id="tutor"
         eyebrow="Bagheera, the SQL tutor"
-        title={
-          <>
-            Help when you&apos;re stuck.
-            <br />
-            Never the answer.
-          </>
-        }
-        body="Bagheera adapts how much it says to how you're doing, from a gentle nudge to a full explanation. The tools it uses are built to move you forward without doing the work for you."
+        title="Get help from Bagheera when you're stuck"
+        body="Bagheera can see your query and the question, so you can ask about your own work directly. It explains what's wrong and suggests what to try next, giving more or less help depending on how you're getting on, but it won't write the query for you."
       >
         <Showcase scenes={tutorScenes} steps={tutorSteps} layout="below" maxWidth={960} label="Asking Bagheera" />
         <div className={s.assist}>
@@ -166,7 +160,7 @@ export default function Home() {
               </span>
               <h3>Query Review</h3>
             </div>
-            <p>Every wrong answer gets a review that points to the exact part of your query.</p>
+            <p>Runs automatically when a query gives the wrong result, and highlights the part to look at.</p>
             <div className={s.mini}>
               <pre className={s.code}>
                 {"SELECT product_id, price\nFROM Products\nORDER BY price ASC, "}
@@ -185,7 +179,7 @@ export default function Home() {
               </span>
               <h3>Counterexample</h3>
             </div>
-            <p>Shows you a row of data where your query goes wrong, tested on the real database.</p>
+            <p>Adds a row of test data that your query handles wrongly, so you can see the problem for yourself.</p>
             <div className={s.mini}>
               <span className={s.miniLabel}>What if we add this row?</span>
               <pre className={s.code}>{"INSERT INTO Person (id, email)\nVALUES (4, NULL);"}</pre>
@@ -209,7 +203,7 @@ export default function Home() {
               </span>
               <h3>Worked example</h3>
             </div>
-            <p>Builds on a question you&apos;ve already solved, in your own SQL.</p>
+            <p>Shows how you solved a similar question before, using your own SQL.</p>
             <div className={s.mini}>
               <span className={s.miniText}>
                 <b>Bagheera:</b> you already solved a similar one. Your solution was:
@@ -225,9 +219,9 @@ export default function Home() {
       {/* ── Query diagram ── */}
       <Section
         tone="tint"
-        eyebrow="Visualise"
-        title="See what your query is really doing."
-        body="Every query can be drawn as a diagram of its tables, joins and subqueries, so you can see which rows meet which."
+        eyebrow="Query diagrams"
+        title="See your query as a diagram"
+        body="Akela draws the tables, joins and subqueries in your query, which makes it easier to check that the joins match what you meant."
       >
         <Showcase scenes={diagramScenes} steps={diagramSteps} layout="below" label="The query diagram" />
       </Section>
@@ -236,8 +230,8 @@ export default function Home() {
       <Section
         id="erd"
         eyebrow="Baloo, the ER diagram tutor"
-        title="Design the database in draw.io. Baloo checks the design."
-        body="ER questions open a full draw.io editor with the Entity Relation shapes already loaded. Your diagram saves as you go, and when you submit, Baloo grades it against the question's rubric and points to what to fix."
+        title="Draw ER diagrams and get them graded"
+        body="ER questions open a diagram editor with the ER shapes already loaded, and your work saves automatically. When you submit, Baloo marks the diagram against the question's rubric and tells you which parts need another look."
       >
         <ErdStudio />
       </Section>
@@ -247,21 +241,21 @@ export default function Home() {
         tone="tint"
         id="progress"
         eyebrow="My Learning"
-        title="Watch your mastery grow, concept by concept."
-        body="Every question is tagged with the SQL concepts it tests, so each attempt updates your mastery map. Follow the prerequisites from the basics outward, and see how you compare with your class, anonymously."
+        title="Track your progress across SQL topics"
+        body="Each question is tagged with the concepts it covers, so your attempts build up a picture of which topics you're comfortable with and which to work on next. You can also see how you're doing compared with the class average."
       >
         <div className={s.panels}>
           <div className={s.panel}>
             <div className={s.panelHead}>
               <h3>Your mastery map</h3>
-              <p>Each concept changes colour as you practise it, from not started to mastered.</p>
+              <p>Concepts change colour as you practise them, from not started through to mastered.</p>
             </div>
             <MasteryTree />
           </div>
           <div className={s.panel}>
             <div className={s.panelHead}>
               <h3>You vs your class</h3>
-              <p>Your mastery of each concept against the anonymised class average.</p>
+              <p>Your mastery of each concept next to the class average. Individual classmates&apos; results are never shown.</p>
             </div>
             <CohortChart />
           </div>
@@ -272,13 +266,13 @@ export default function Home() {
       <Section
         id="labs"
         eyebrow="SQL & Graph Labs"
-        title="A private database for every student, every lab."
-        body="Labs give each student their own SQLite or Cypher database to create, change and break, then reset in a click. Staff can step through exactly what happened."
+        title="Your own database for every lab"
+        body="Each lab gives you a private SQLite or Cypher database that you can change however you like and reset whenever you need to. Staff can replay a session to see how a student worked through it."
       >
         <div className={s.panel} style={{ marginBottom: 48 }}>
           <div className={s.panelHead}>
-            <h3>One template, a private copy for everyone</h3>
-            <p>Staff build a lab&apos;s database once. Every student gets their own copy to change, break and reset.</p>
+            <h3>How lab databases are set up</h3>
+            <p>Staff set up a lab&apos;s database once, and every student gets their own copy of it.</p>
           </div>
           <Sandboxes />
         </div>
@@ -290,8 +284,8 @@ export default function Home() {
         tone="tint"
         id="assessments"
         eyebrow="Assessments"
-        title="Assess in the same place students practise."
-        body="Timed, scheduled per tutorial group, with passcodes and an anti-cheat mode. Students meet the same editor they practised in."
+        title="Run assessments in the same workspace"
+        body="Assessments can be timed, scheduled for each tutorial group, protected with a passcode and run in anti-cheat mode. Students use the same editor they practised in."
       >
         <Showcase scenes={assessmentScenes} steps={assessmentSteps} layout="below" aspect={16 / 9} label="Creating an assessment" />
       </Section>
@@ -300,8 +294,8 @@ export default function Home() {
       <Section
         id="staff"
         eyebrow="For teaching staff"
-        title="Know where the class is struggling, this week."
-        body="Analytics by concept, question, lab and student, so tutorials can go where they're needed most."
+        title="See which topics your class finds hardest"
+        body="Analytics by concept, question, lab and student help you decide what to cover in tutorials."
       >
         <Showcase scenes={analyticsScenes} steps={analyticsSteps} layout="below" label="Staff analytics" />
       </Section>
@@ -311,9 +305,9 @@ export default function Home() {
         <div className={s.inner}>
           <Reveal className={s.sectionHead}>
             <span className={s.eyebrow}>How it works</span>
-            <h2>From attempt to understanding.</h2>
+            <h2>How practice works</h2>
             <p>
-              Every feature applies a principle from learning science.{" "}
+              The design draws on research into how students learn.{" "}
               <Link href="/pedagogy" className={s.inlineLink}>
                 Read about our pedagogy →
               </Link>
@@ -321,10 +315,10 @@ export default function Home() {
           </Reveal>
           <div className={s.cycle}>
             {[
-              ["Attempt", "Solve a focused SQL or ER diagram exercise."],
-              ["Review", "See what worked and what needs attention."],
-              ["Understand", "Learn why the result occurred."],
-              ["Apply", "Try a related exercise to lock the concept in."],
+              ["Attempt", "Try a SQL or ER diagram question."],
+              ["Review", "See what worked and what didn't."],
+              ["Understand", "Find out why, with help from the tutor if you need it."],
+              ["Apply", "Try a related question to practise the idea again."],
             ].map(([title, body], i) => (
               <Reveal key={title} delay={i * 90} className={s.cycleItem}>
                 <span className={s.cycleNum}>{i + 1}</span>
@@ -345,9 +339,9 @@ export default function Home() {
             <span className={s.kw}>WHERE</span> mistakes = <span className={s.str}>&apos;explained&apos;</span>;
           </pre>
           <div className={s.finalCopy}>
-            <h2>Your next correct answer starts with understanding the last mistake.</h2>
+            <h2>Ready to start practising?</h2>
             <p>
-              <IconClockHour4 size={18} /> Any hour, at your own pace. No setup required.
+              <IconClockHour4 size={18} /> Akela runs in your browser, so there&apos;s nothing to install.
             </p>
             {ctas && (
               <Link href={ctas.primary.href} className={s.btnLight}>

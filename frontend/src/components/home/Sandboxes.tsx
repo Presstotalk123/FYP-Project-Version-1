@@ -44,9 +44,9 @@ const NARROW: Layout = {
 };
 
 const STEPS = [
-  { at: 0, text: "The lab's template database is built once" },
-  { at: LAUNCH, text: "Every student gets a private copy" },
-  { at: EDIT_AT, text: "Break it, then reset to a fresh copy. No one else is affected" },
+  { at: 0, text: "Staff set up the lab's database once" },
+  { at: LAUNCH, text: "Each student gets their own copy" },
+  { at: EDIT_AT, text: "Students can reset their copy at any time without affecting anyone else" },
 ];
 
 function useNarrow() {

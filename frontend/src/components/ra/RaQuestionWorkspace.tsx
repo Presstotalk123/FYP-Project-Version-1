@@ -10,6 +10,7 @@ import { RaEditor } from './RaEditor';
 import { RA_DIFFICULTY_LABEL } from './RaOff';
 import { StarBadge, starsSuffix } from '@/components/common/StarBadge';
 import { useStarBadges } from '@/hooks/use-star-badges';
+import { refreshStars } from '@/hooks/use-my-stars';
 import { RaRelations } from './RaRelations';
 import { RaStepStructure } from './RaStepStructure';
 import { RaSteps } from './RaSteps';
@@ -69,6 +70,15 @@ export function RaQuestionWorkspace({ questionId }: { questionId: number }) {
   const question = questionQuery.data;
   // Practice only: an assessment's copy has its own id, so no badge there.
   const { starsFor } = useStarBadges();
+  // RA stars need every part solved: refresh them when this question turns solved
+  // (the question reloads after each submit), not on a load that was already solved.
+  const solved = question?.solved;
+  const wasSolved = useRef(solved);
+  useEffect(() => {
+    if (solved === undefined) return;
+    if (wasSolved.current === false && solved) refreshStars(queryClient);
+    wasSolved.current = solved;
+  }, [solved, queryClient]);
   const parts = useMemo(() => question?.parts ?? [], [question]);
 
   const [selectedId, setSelectedId] = useState<number | null>(null);

@@ -40,7 +40,9 @@ export function useRaQuestions() {
     queryKey: raQueryKeys.questions,
     queryFn: () => raService.listQuestions(),
     enabled,
-    staleTime: 0, // progress changes after every submission
+    // Progress changes after a submission: the workspace marks the list out of date
+    // then, and it reloads when next opened (not on every visit).
+    refetchOnMount: true,
   });
   return {
     enabled,

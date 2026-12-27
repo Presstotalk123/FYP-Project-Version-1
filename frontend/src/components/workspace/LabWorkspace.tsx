@@ -42,6 +42,7 @@ import { AssessmentTimer } from '@/components/assessment/AssessmentTimer';
 import { QuestionWeightBadge } from '@/components/assessment/QuestionWeightBadge';
 import { QuestionNavigator } from '@/components/assessment/QuestionNavigator';
 import { useAssessmentTimer } from '@/contexts/AssessmentTimerContext';
+import { refreshStars } from '@/hooks/use-my-stars';
 import { useAssessmentProgress } from '@/contexts/AssessmentProgressContext';
 import { useRunCooldown } from '@/hooks/use-run-cooldown';
 import { useBlockBrowserBack } from '@/hooks/use-block-browser-back';
@@ -806,6 +807,8 @@ export function LabWorkspace({
           message: response.message,
           color: response.is_correct ? 'green' : 'red',
         });
+        // Stars are for practice only; a solved task may have earned some.
+        if (response.is_correct && !inAssessment) refreshStars(queryClient);
       }
 
       // Trigger AI review in background for wrong submissions

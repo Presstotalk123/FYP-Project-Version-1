@@ -87,6 +87,10 @@ type Props = {
   /** Cap the tour's width, centred: keeps a tall screenshot from outgrowing the screen. */
   maxWidth?: number;
   label: string;
+  /** Hold the tour still, e.g. a hero slide that isn't showing. */
+  paused?: boolean;
+  /** Playback speed; 2 plays the tour twice as fast. */
+  speed?: number;
 };
 
 const FADE = 320; // cover fade-out
@@ -136,7 +140,7 @@ export function usePrefersReducedMotion() {
   return reduced;
 }
 
-export function Showcase({ scenes, steps, aspect, layout = "side", flip = false, maxWidth, label }: Props) {
+export function Showcase({ scenes, steps, aspect, layout = "side", flip = false, maxWidth, label, paused = false, speed = 1 }: Props) {
   const frameAspect = aspect ?? scenes[0].width / scenes[0].height;
   const reduced = usePrefersReducedMotion();
 
@@ -298,19 +302,19 @@ export function Showcase({ scenes, steps, aspect, layout = "side", flip = false,
       return;
     }
     paint(clock.current);
-    if (!visible) return;
+    if (!visible || paused) return;
     let raf = 0;
     let last = performance.now();
     const tick = (now: number) => {
       // Cap the step so a backgrounded tab does not jump the tour forward.
-      clock.current = (clock.current + Math.min(now - last, 64)) % total;
+      clock.current = (clock.current + Math.min(now - last, 64) * speed) % total;
       last = now;
       paint(clock.current);
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [visible, reduced, paint, total, scenes]);
+  }, [visible, paused, reduced, paint, total, scenes, speed]);
 
   const seek = (i: number) => {
     if (reduced) {

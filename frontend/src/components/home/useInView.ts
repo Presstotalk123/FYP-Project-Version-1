@@ -18,14 +18,15 @@ export function useInView<T extends Element>(threshold = 0.4) {
 
 /**
  * Milliseconds into a loop of `length`, ticking every `step` ms while `running`.
- * Holds its place while paused, so a tour resumes where it left off.
+ * Holds its place while paused, so a tour resumes where it left off. `speed`
+ * scales how far each tick moves the clock.
  */
-export function useLoopClock(running: boolean, length: number, step = 100) {
+export function useLoopClock(running: boolean, length: number, step = 100, speed = 1) {
   const [t, setT] = useState(0);
   useEffect(() => {
     if (!running) return;
-    const id = setInterval(() => setT((v) => (v + step) % length), step);
+    const id = setInterval(() => setT((v) => (v + step * speed) % length), step);
     return () => clearInterval(id);
-  }, [running, length, step]);
+  }, [running, length, step, speed]);
   return t;
 }

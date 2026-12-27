@@ -28,7 +28,9 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    // data-scroll-behavior: globals.css makes <html> scroll smoothly; this tells
+    // Next.js so it can turn smoothing off during route changes (otherwise it warns).
+    <html lang="en" suppressHydrationWarning data-scroll-behavior="smooth">
       <head>
         <ColorSchemeScript defaultColorScheme="light" />
         {/* Re-apply the admin "Hide names and emails" demo toggle before first

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
-import { homeHeaderOwner } from "@/components/nav/home-header-owner";
+import { homeHeaderOwner, MARKETING_PATHS } from "@/components/nav/home-header-owner";
 import { useEffect, useRef, useState } from "react";
 
 export function HeaderNav() {
@@ -76,7 +76,7 @@ export function HeaderNav() {
   // page's own marketing header stands down. A visitor gets the marketing one
   // instead, so this returns null for them. See home-header-owner.
   if (pathname === "/login") return null;
-  if (pathname === "/" && homeHeaderOwner(loading, isAuthenticated) !== "app") {
+  if (MARKETING_PATHS.includes(pathname) && homeHeaderOwner(loading, isAuthenticated) !== "app") {
     return null;
   }
   // Hidden while a student is inside an assessment (overview + item workspaces)

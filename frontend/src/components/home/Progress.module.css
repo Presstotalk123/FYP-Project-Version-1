@@ -1,0 +1,459 @@
+/* Mastery map + cohort comparison on the home page. */
+
+/* ── Mastery map ── */
+.tree {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.treeHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+}
+
+.weekBox {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: 1 1 280px;
+  max-width: 460px;
+}
+
+.weekLabel {
+  flex: 0 0 auto;
+  min-width: 9.5em;
+  white-space: nowrap;
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #5b2e89;
+}
+
+.weekTrack {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: #ece6f4;
+  overflow: hidden;
+}
+
+.weekFill {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: #8458b3;
+  transition: width 500ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.mastered {
+  font-size: 14px;
+  color: #4d4659;
+}
+
+.mastered b {
+  font-size: 18px;
+  color: #1d1426;
+}
+
+.clusters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.cluster {
+  margin: 0;
+  padding: 16px 18px 12px;
+  border: 1px solid #ece6f4;
+  border-radius: 14px;
+  background: #fbfafd;
+}
+
+.cluster figcaption {
+  margin-bottom: 8px;
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #8458b3;
+}
+
+.cluster svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.node {
+  stroke: rgba(15, 23, 42, 0.12);
+  stroke-width: 1;
+  transition: fill 600ms ease;
+}
+
+.nodeText {
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  fill: #1d1426;
+  text-anchor: middle;
+}
+
+.edge {
+  fill: none;
+  stroke: #c9c1d6;
+  stroke-width: 1.5;
+  transition: stroke 400ms ease;
+}
+
+.edgeNow {
+  stroke: #2563eb;
+  stroke-width: 2;
+}
+
+.nowRing {
+  fill: none;
+  stroke-width: 2.5;
+  animation: now-pulse 1300ms ease-in-out infinite;
+}
+
+@keyframes now-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.legend {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  font-size: 13px;
+  color: #4d4659;
+}
+
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+}
+
+.swatchRing {
+  width: 14px;
+  height: 14px;
+  border-radius: 5px;
+  border: 2.5px solid;
+  box-sizing: border-box;
+}
+
+/* ── Cohort comparison (bullet chart) ── */
+.chart {
+  --label: 170px;
+  --val: 44px;
+  --gap: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.chartHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.chartLegend {
+  list-style: none;
+  display: flex;
+  gap: 18px;
+  font-size: 13px;
+  color: #4d4659;
+}
+
+.chartLegend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.keyBar {
+  width: 16px;
+  height: 10px;
+  border-radius: 0 3px 3px 0;
+}
+
+.keyTick {
+  width: 3px;
+  height: 16px;
+  border-radius: 2px;
+}
+
+.example {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #f3eefa;
+  color: #6a6476;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.plot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 28px;
+}
+
+.grid,
+.axis {
+  position: absolute;
+  left: calc(var(--label) + var(--gap));
+  right: calc(var(--val) + var(--gap));
+}
+
+.grid {
+  top: 0;
+  bottom: 28px;
+}
+
+.grid span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: #efebf4;
+}
+
+.axis {
+  bottom: 0;
+  height: 20px;
+}
+
+.axis span {
+  position: absolute;
+  transform: translateX(-50%);
+  font-size: 12px;
+  color: #6a6476;
+  font-variant-numeric: tabular-nums;
+}
+
+.row {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--label) 1fr var(--val);
+  align-items: center;
+  gap: var(--gap);
+  height: 44px;
+  border-radius: 8px;
+}
+
+.rowHover {
+  background: rgba(132, 88, 179, 0.05);
+}
+
+.rowLabel {
+  padding-left: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #1d1426;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.track {
+  position: relative;
+  height: 14px;
+  border-radius: 0 4px 4px 0;
+  background: #f3f0f7;
+}
+
+.bar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 100%;
+  border-radius: 0 4px 4px 0;
+  transition: width 900ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.tick {
+  position: absolute;
+  top: -5px;
+  width: 3px;
+  height: 24px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  /* 2px surface ring so the tick reads where it crosses the bar */
+  box-shadow: 0 0 0 2px #fff;
+  transition:
+    left 900ms cubic-bezier(0.2, 0.7, 0.2, 1),
+    opacity 300ms ease;
+}
+
+.rowValue {
+  font-size: 14px;
+  font-weight: 650;
+  color: #1d1426;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  transition: opacity 400ms ease;
+}
+
+.tooltip {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 150px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #1d1426;
+  color: #f4effa;
+  font-size: 12.5px;
+  transform: translateX(-50%);
+  pointer-events: none;
+  box-shadow: 0 10px 24px rgba(29, 20, 38, 0.25);
+}
+
+.tooltip b {
+  font-size: 13px;
+}
+
+.tooltip span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tooltip i {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Phone tree list (hidden on wider screens, where the diagram shows) */
+.treeList {
+  display: none;
+}
+
+.treeList,
+.treeList ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.treeList ul {
+  position: relative;
+  margin: 6px 0 0 18px;
+  padding-left: 16px;
+  border-left: 1.5px solid #d8cde8;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.treeList ul > li {
+  position: relative;
+}
+
+.treeList ul > li::before {
+  content: "";
+  position: absolute;
+  left: -16px;
+  top: 15px;
+  width: 12px;
+  border-top: 1.5px solid #d8cde8;
+}
+
+.chip {
+  display: inline-block;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  font-size: 13px;
+  font-weight: 600;
+  color: #1d1426;
+  transition: background 600ms ease;
+}
+
+.chipNow {
+  outline: 2.5px solid;
+  outline-offset: 3px;
+  animation: now-pulse 1300ms ease-in-out infinite;
+}
+
+@media (max-width: 760px) {
+  .clusters {
+    grid-template-columns: 1fr;
+  }
+
+  .cluster svg {
+    display: none;
+  }
+
+  .treeList {
+    display: block;
+  }
+
+  .chart {
+    --label: 136px;
+    --val: 38px;
+    --gap: 10px;
+  }
+
+  .rowLabel {
+    font-size: 13px;
+    padding-left: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .node,
+  .edge,
+  .weekFill,
+  .bar,
+  .tick,
+  .rowValue {
+    transition: none;
+  }
+
+  .nowRing,
+  .chipNow {
+    animation: none;
+  }
+
+  .chip {
+    transition: none;
+  }
+}

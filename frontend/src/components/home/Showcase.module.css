@@ -1,0 +1,405 @@
+/* Browser-window frame around each animated screenshot tour. */
+.window {
+  position: relative;
+  min-width: 0;
+  border: 1px solid #e3dcef;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #fff;
+  box-shadow:
+    0 1px 2px rgba(29, 20, 38, 0.06),
+    0 24px 60px -24px rgba(91, 46, 137, 0.35);
+}
+
+.chrome {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 38px;
+  padding: 0 14px;
+  border-bottom: 1px solid #ece6f4;
+  background: #f8f5fc;
+}
+
+.dots {
+  display: flex;
+  gap: 6px;
+  flex: 0 0 52px;
+}
+
+.dots i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #ddd3ea;
+}
+
+.address {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 auto;
+  max-width: 60%;
+  overflow: hidden;
+  padding: 3px 14px;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px solid #ece6f4;
+  color: #6a6476;
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.lock {
+  width: 8px;
+  height: 9px;
+  border-radius: 2px;
+  background: #b9a7d3;
+  flex: 0 0 auto;
+}
+
+.chromeEnd {
+  flex: 0 0 52px;
+}
+
+.frame {
+  position: relative;
+  overflow: hidden;
+  background: #fff;
+  user-select: none;
+}
+
+.scene {
+  position: absolute;
+  inset: 0;
+  transition: opacity 420ms ease;
+}
+
+.cam {
+  position: absolute;
+  inset: 0;
+  /* No will-change: a promoted layer is rastered once at scale 1 and then
+     stretched, which blurs every zoom. Repainting keeps text sharp. */
+  transform-origin: 0 0;
+}
+
+.cam img {
+  position: absolute;
+  display: block;
+  max-width: none;
+}
+
+.cover {
+  position: absolute;
+}
+
+/* Spotlight on the feature being described. Lives in the camera layer, so it
+   stays on its target through any pan. */
+.ring {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2.5px solid #8458b3;
+  box-shadow:
+    0 0 0 4px rgba(132, 88, 179, 0.22),
+    0 0 28px rgba(132, 88, 179, 0.45);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.ringDim {
+  box-shadow:
+    0 0 0 4px rgba(132, 88, 179, 0.22),
+    0 0 28px rgba(132, 88, 179, 0.45),
+    0 0 0 200vmax rgba(29, 20, 38, 0.22);
+}
+
+.cursor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 22px;
+  height: auto;
+  opacity: 0;
+  transform-origin: 0 0;
+  transition: transform 90ms ease;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.25));
+  z-index: 3;
+}
+
+.ripple {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid #8458b3;
+  background: rgba(132, 88, 179, 0.18);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* Floating caption (hero) */
+.hero {
+  position: relative;
+}
+
+.caption {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 32px);
+  padding: 8px 16px 8px 8px;
+  border-radius: 999px;
+  background: rgba(29, 20, 38, 0.88);
+  color: #f4effa;
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: 0 8px 24px rgba(29, 20, 38, 0.25);
+  backdrop-filter: blur(6px);
+  animation: caption-in 380ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.captionNum {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #8458b3;
+  font-size: 12px;
+  flex: 0 0 auto;
+}
+
+@keyframes caption-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* Tour: steps list + frame */
+.tour {
+  display: grid;
+  gap: 32px;
+  align-items: center;
+}
+
+.side {
+  grid-template-columns: minmax(260px, 0.8fr) minmax(0, 2fr);
+}
+
+.side.flip .steps {
+  order: 2;
+}
+
+.side.flip {
+  grid-template-columns: minmax(0, 2fr) minmax(260px, 0.8fr);
+}
+
+.below {
+  grid-template-columns: 1fr;
+}
+
+.below .steps {
+  order: 2;
+  display: grid;
+  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+  gap: 12px;
+}
+
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.step {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 14px;
+  width: 100%;
+  padding: 16px 18px 20px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  transition:
+    background 200ms ease,
+    border-color 200ms ease;
+}
+
+.step:hover {
+  background: rgba(132, 88, 179, 0.06);
+}
+
+.step:focus-visible {
+  outline: 2px solid #8458b3;
+  outline-offset: 2px;
+}
+
+.stepActive {
+  background: #fff;
+  border-color: #e3dcef;
+  box-shadow: 0 8px 24px -16px rgba(91, 46, 137, 0.4);
+}
+
+.stepNum {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 22px;
+  color: #a39cae;
+}
+
+.stepActive .stepNum {
+  color: #8458b3;
+}
+
+.stepText {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.stepTitle {
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.35;
+  color: #4d4659;
+}
+
+.stepActive .stepTitle {
+  color: #1d1426;
+}
+
+.stepBody {
+  font-size: 14px;
+  line-height: 1.5;
+  color: #6a6476;
+}
+
+.stepTrack {
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  bottom: 8px;
+  height: 2px;
+  border-radius: 2px;
+  background: transparent;
+  overflow: hidden;
+}
+
+.stepActive .stepTrack {
+  background: #ece6f4;
+}
+
+.stepBar {
+  display: block;
+  height: 100%;
+  background: #8458b3;
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+}
+
+/* Wide row of steps under the frame: number above a short title, no body,
+   so every column is the same height and nothing shifts as steps change. */
+@media (min-width: 1001px) {
+  .below .step {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+
+  .below .stepBody {
+    display: none;
+  }
+}
+
+/* Narrow: steps become a compact list under the frame, and only the active
+   step keeps its description, so the list stays short. */
+@media (max-width: 1000px) {
+  .tour {
+    gap: 20px;
+  }
+
+  .side,
+  .side.flip {
+    grid-template-columns: 1fr;
+  }
+
+  .side .steps,
+  .side.flip .steps {
+    order: 2;
+  }
+
+  .below .steps {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+
+  .step {
+    padding: 12px 16px 16px;
+  }
+
+  .step:not(.stepActive) .stepBody {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .chrome {
+    height: 30px;
+  }
+
+  .dots,
+  .chromeEnd {
+    flex-basis: 40px;
+  }
+
+  .address {
+    font-size: 11px;
+    max-width: 70%;
+  }
+
+  /* Too little frame to cover on a phone: the caption sits under it instead. */
+  .caption {
+    position: static;
+    display: flex;
+    max-width: none;
+    border-radius: 0;
+    box-shadow: none;
+    backdrop-filter: none;
+    font-size: 13px;
+  }
+
+  .cursor {
+    width: 16px;
+  }
+
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scene,
+  .step,
+  .caption {
+    transition: none;
+    animation: none;
+  }
+}

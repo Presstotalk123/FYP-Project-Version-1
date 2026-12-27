@@ -1,164 +1,365 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo } from "react";
-import { useAuth } from "@/contexts/AuthContext";
-import { homeHeaderOwner } from "@/components/nav/home-header-owner";
+import type { ReactNode } from "react";
+import {
+  IconArrowRight,
+  IconBulb,
+  IconClockHour4,
+} from "@tabler/icons-react";
+import { MarketingFooter, MarketingHeader, useHomeCtas } from "@/components/home/MarketingChrome";
+import { Showcase } from "@/components/home/Showcase";
+import { Reveal } from "@/components/home/Reveal";
+import { MasteryTree } from "@/components/home/MasteryTree";
+import { CohortChart } from "@/components/home/CohortChart";
+import { Sandboxes } from "@/components/home/Sandboxes";
+import { ErdStudio } from "@/components/home/ErdStudio";
+import {
+  analyticsScenes,
+  analyticsSteps,
+  assessmentScenes,
+  assessmentSteps,
+  diagramScenes,
+  diagramSteps,
+  labScenes,
+  labSteps,
+  questionScenes,
+  questionSteps,
+  tutorScenes,
+  tutorSteps,
+  workspaceScenes,
+  workspaceSteps,
+} from "@/components/home/showcases";
+import s from "./page.module.css";
 
-type HomepageCTA = {
-  primary: { label: string; href: string };
-  secondary: { label: string; href: string };
-};
+const STATS = [
+  { value: "600+", label: "users" },
+  { value: "NTU", label: "Used by the College of Computing and Data Science" },
+  { value: "240+", label: "practice questions" },
+  { value: "1,000s", label: "of staff hours saved by automated assessment and tutoring" },
+];
+
+function Section({
+  id,
+  eyebrow,
+  title,
+  body,
+  children,
+  tone = "plain",
+}: {
+  id?: string;
+  eyebrow: string;
+  title: ReactNode;
+  body: ReactNode;
+  children: ReactNode;
+  tone?: "plain" | "tint";
+}) {
+  return (
+    <section id={id} className={`${s.section} ${tone === "tint" ? s.tint : ""}`}>
+      <div className={s.inner}>
+        <Reveal className={s.sectionHead}>
+          <span className={s.eyebrow}>{eyebrow}</span>
+          <h2>{title}</h2>
+          <p>{body}</p>
+        </Reveal>
+        <Reveal delay={120}>{children}</Reveal>
+      </div>
+    </section>
+  );
+}
 
 export default function Home() {
-  const { loading, isAuthenticated, isStaff } = useAuth();
-  const headerOwner = homeHeaderOwner(loading, isAuthenticated);
-
-  const ctas = useMemo<HomepageCTA | null>(() => {
-    if (loading) return null;
-    if (!isAuthenticated) {
-      return {
-        primary: { label: "Start Practising", href: "/login" },
-        secondary: { label: "Log In", href: "/login" },
-      };
-    }
-    if (isStaff) {
-      return {
-        primary: { label: "Open Dashboard", href: "/admin" },
-        secondary: { label: "Manage Problems", href: "/admin/problems" },
-      };
-    }
-    return {
-      primary: { label: "Continue SQL Practice", href: "/student/course" },
-      secondary: { label: "Practice ER Diagram", href: "/student" },
-    };
-  }, [loading, isAuthenticated, isStaff]);
+  const ctas = useHomeCtas();
 
   return (
-    <div className="home-screen">
-      {/* ── Home-specific header ──
-          Only for visitors. A known user gets HeaderNav instead — the same
-          header as every other page — so this stands down for them. While auth
-          resolves, the wordmark alone holds the bar's height so nothing wrong
-          is shown and nothing shifts once the answer arrives. */}
-      {headerOwner !== "app" && (
-        <header className="home-header">
-          <div className="brand">
-            <span className="brand-mark" aria-hidden="true" />
-            <span>Akela</span>
-          </div>
-          {headerOwner === "marketing" && ctas && (
-            <div className="home-actions">
-              <Link href={ctas.primary.href} className="home-cta">
-                {ctas.primary.label}
-              </Link>
-            </div>
-          )}
-        </header>
-      )}
+    <div className={s.page}>
+      <MarketingHeader />
 
       {/* ── Hero ── */}
-      <div className="home-hero">
-        <div className="home-copy">
-          <h1>Write the query. Understand the reason.</h1>
-          <p>
-            Practise SQL and ER modelling with feedback that explains mistakes,
-            guides your next step and builds lasting database confidence.
+      <section className={s.hero}>
+        <div className={s.heroGlow} aria-hidden="true" />
+        <div className={s.heroCopy}>
+          <span className={`${s.badge} ${s.rise}`}>
+            <span className={s.badgeDot} />
+            SQL, ER diagrams and graph databases
+          </span>
+          <h1 className={s.rise} style={{ animationDelay: "80ms" }}>
+            Write the query.
+            <br />
+            <span>Understand the reason.</span>
+          </h1>
+          <p className={s.rise} style={{ animationDelay: "160ms" }}>
+            Akela is where you practise SQL and database design with an AI tutor
+            that explains your mistakes and points to the next step — without
+            handing you the answer.
           </p>
-          <div className="button-row">
+          <div className={`${s.heroActions} ${s.rise}`} style={{ animationDelay: "240ms" }}>
             {ctas ? (
-              <Link href={ctas.primary.href} className="btn btn-brand">
-                {ctas.primary.label}
-              </Link>
+              <>
+                <Link href={ctas.primary.href} className={s.btnPrimary}>
+                  {ctas.primary.label}
+                  <IconArrowRight size={18} stroke={2.2} />
+                </Link>
+                <Link href={ctas.secondary.href} className={s.btnGhost}>
+                  {ctas.secondary.label}
+                </Link>
+              </>
             ) : (
-              <span className="btn btn-brand" style={{ opacity: 0.6 }}>Loading…</span>
+              <span className={s.btnPrimary} style={{ opacity: 0.6 }}>
+                Loading…
+              </span>
             )}
           </div>
-          <p className="home-proof">
-            No setup required · Instant feedback · Learn at your own pace
-          </p>
         </div>
+        <div className={`${s.heroShot} ${s.rise}`} style={{ animationDelay: "320ms" }}>
+          <Showcase
+            scenes={workspaceScenes}
+            steps={workspaceSteps}
+            layout="caption"
+            label="The SQL workspace"
+          />
+        </div>
+      </section>
 
-        {/* SQL feedback demo */}
-        <div
-          className="learning-demo compact-workspace"
-          aria-label="SQL feedback demonstration"
-        >
-          <p className="demo-question-text">
-            <span>Practice example</span>
-            Find the latest payment made by each customer.
-          </p>
-          <pre className="demo-code">
-            <code>{`SELECT customer_id, `}<mark>payment_date</mark>{`, MAX(amount)
-FROM payments
-GROUP BY customer_id;`}</code>
-          </pre>
-          <div className="sql-note">
-            <h3>Review this part of your query</h3>
+      {/* ── Proof ── */}
+      <section className={s.stats} aria-label="Akela in numbers">
+        <div className={s.statsGrid}>
+          {STATS.map((st, i) => (
+            <Reveal key={st.value} delay={i * 80} className={s.stat}>
+              <span className={s.statValue}>{st.value}</span>
+              <span className={s.statLabel}>{st.label}</span>
+            </Reveal>
+          ))}
+        </div>
+      </section>
+
+      {/* ── Question bank ── */}
+      <Section
+        tone="tint"
+        id="questions"
+        eyebrow="Practice"
+        title="A question for every concept."
+        body="Work from the basics of SELECT to window functions and correlated subqueries, at your own pace and in any order."
+      >
+        <Showcase scenes={questionScenes} steps={questionSteps} layout="below" label="The question bank" />
+      </Section>
+
+      {/* ── Bagheera ── */}
+      <Section
+        id="tutor"
+        eyebrow="Bagheera, the SQL tutor"
+        title={
+          <>
+            Help when you&apos;re stuck.
+            <br />
+            Never the answer.
+          </>
+        }
+        body="Bagheera adapts how much it says to how you're doing, from a gentle nudge to a full explanation. The tools it uses are built to move you forward without doing the work for you."
+      >
+        <Showcase scenes={tutorScenes} steps={tutorSteps} layout="below" maxWidth={960} label="Asking Bagheera" />
+        <div className={s.assist}>
+          <Reveal className={s.assistCard}>
+            <div className={s.assistHead}>
+              <span className={s.assistIcon}>
+                <IconBulb size={18} />
+              </span>
+              <h3>Query Review</h3>
+            </div>
+            <p>Every wrong answer gets a review that points to the exact part of your query.</p>
+            <div className={s.mini}>
+              <pre className={s.code}>
+                {"SELECT product_id, price\nFROM Products\nORDER BY price ASC, "}
+                <mark>product_name DESC</mark>;
+              </pre>
+              <div className={s.review}>
+                <b>Review this part of your query</b>
+                <span>DESC reverses the A–Z tie-breaker on name.</span>
+              </div>
+            </div>
+          </Reveal>
+          <Reveal className={s.assistCard} delay={100}>
+            <div className={s.assistHead}>
+              <span className={s.assistIcon}>
+                <IconBulb size={18} />
+              </span>
+              <h3>Counterexample</h3>
+            </div>
+            <p>Shows you a row of data where your query goes wrong, tested on the real database.</p>
+            <div className={s.mini}>
+              <span className={s.miniLabel}>What if we add this row?</span>
+              <pre className={s.code}>{"INSERT INTO Person (id, email)\nVALUES (4, NULL);"}</pre>
+              <div className={s.compare}>
+                <div>
+                  <span className={s.bad}>Your query</span>
+                  <code>NULL</code>
+                  <code>a@b.com</code>
+                </div>
+                <div>
+                  <span className={s.good}>Expected</span>
+                  <code>a@b.com</code>
+                </div>
+              </div>
+            </div>
+          </Reveal>
+          <Reveal className={s.assistCard} delay={200}>
+            <div className={s.assistHead}>
+              <span className={s.assistIcon}>
+                <IconBulb size={18} />
+              </span>
+              <h3>Worked example</h3>
+            </div>
+            <p>Builds on a question you&apos;ve already solved, in your own SQL.</p>
+            <div className={s.mini}>
+              <span className={s.miniText}>
+                <b>Bagheera:</b> you already solved a similar one. Your solution was:
+              </span>
+              <pre className={s.code}>
+                {"SELECT actor_id, director_id\nFROM ActorDirector\nGROUP BY actor_id, director_id\nHAVING COUNT(*) >= 3;"}
+              </pre>
+            </div>
+          </Reveal>
+        </div>
+      </Section>
+
+      {/* ── Query diagram ── */}
+      <Section
+        tone="tint"
+        eyebrow="Visualise"
+        title="See what your query is really doing."
+        body="Every query can be drawn as a diagram of its tables, joins and subqueries, so you can see which rows meet which."
+      >
+        <Showcase scenes={diagramScenes} steps={diagramSteps} layout="below" label="The query diagram" />
+      </Section>
+
+      {/* ── ER diagrams ── */}
+      <Section
+        id="erd"
+        eyebrow="Baloo, the ER diagram tutor"
+        title="Design the database in draw.io. Baloo checks the design."
+        body="ER questions open a full draw.io editor with the Entity Relation shapes already loaded. Your diagram saves as you go, and when you submit, Baloo grades it against the question's rubric and points to what to fix."
+      >
+        <ErdStudio />
+      </Section>
+
+      {/* ── Progress ── */}
+      <Section
+        tone="tint"
+        id="progress"
+        eyebrow="My Learning"
+        title="Watch your mastery grow, concept by concept."
+        body="Every question is tagged with the SQL concepts it tests, so each attempt updates your mastery map. Follow the prerequisites from the basics outward, and see how you compare with your class, anonymously."
+      >
+        <div className={s.panels}>
+          <div className={s.panel}>
+            <div className={s.panelHead}>
+              <h3>Your mastery map</h3>
+              <p>Each concept changes colour as you practise it, from not started to mastered.</p>
+            </div>
+            <MasteryTree />
+          </div>
+          <div className={s.panel}>
+            <div className={s.panelHead}>
+              <h3>You vs your class</h3>
+              <p>Your mastery of each concept against the anonymised class average.</p>
+            </div>
+            <CohortChart />
+          </div>
+        </div>
+      </Section>
+
+      {/* ── Labs ── */}
+      <Section
+        id="labs"
+        eyebrow="SQL & Graph Labs"
+        title="A private database for every student, every lab."
+        body="Labs give each student their own SQLite or Cypher database to create, change and break, then reset in a click. Staff can step through exactly what happened."
+      >
+        <div className={s.panel} style={{ marginBottom: 48 }}>
+          <div className={s.panelHead}>
+            <h3>One template, a private copy for everyone</h3>
+            <p>Staff build a lab&apos;s database once. Every student gets their own copy to change, break and reset.</p>
+          </div>
+          <Sandboxes />
+        </div>
+        <Showcase scenes={labScenes} steps={labSteps} layout="below" label="SQL Labs" />
+      </Section>
+
+      {/* ── Assessments ── */}
+      <Section
+        tone="tint"
+        id="assessments"
+        eyebrow="Assessments"
+        title="Assess in the same place students practise."
+        body="Timed, scheduled per tutorial group, with passcodes and an anti-cheat mode. Students meet the same editor they practised in."
+      >
+        <Showcase scenes={assessmentScenes} steps={assessmentSteps} layout="below" aspect={16 / 9} label="Creating an assessment" />
+      </Section>
+
+      {/* ── Staff ── */}
+      <Section
+        id="staff"
+        eyebrow="For teaching staff"
+        title="Know where the class is struggling, this week."
+        body="Analytics by concept, question, lab and student, so tutorials can go where they're needed most."
+      >
+        <Showcase scenes={analyticsScenes} steps={analyticsSteps} layout="below" label="Staff analytics" />
+      </Section>
+
+      {/* ── How it works ── */}
+      <section className={`${s.section} ${s.tint}`}>
+        <div className={s.inner}>
+          <Reveal className={s.sectionHead}>
+            <span className={s.eyebrow}>How it works</span>
+            <h2>From attempt to understanding.</h2>
             <p>
-              <strong>payment_date</strong> is not tied to the maximum payment.
-              Grouping returns one maximum amount for each customer, but it does
-              not identify which payment row supplied that amount.
+              Every feature applies a principle from learning science.{" "}
+              <Link href="/pedagogy" className={s.inlineLink}>
+                Read about our pedagogy →
+              </Link>
             </p>
-            <p className="hint">
-              Hint: Find the row containing each customer&apos;s latest payment
-              before selecting its other values.
-            </p>
+          </Reveal>
+          <div className={s.cycle}>
+            {[
+              ["Attempt", "Solve a focused SQL or ER diagram exercise."],
+              ["Review", "See what worked and what needs attention."],
+              ["Understand", "Learn why the result occurred."],
+              ["Apply", "Try a related exercise to lock the concept in."],
+            ].map(([title, body], i) => (
+              <Reveal key={title} delay={i * 90} className={s.cycleItem}>
+                <span className={s.cycleNum}>{i + 1}</span>
+                <h3>{title}</h3>
+                <p>{body}</p>
+              </Reveal>
+            ))}
           </div>
-          <div className="result-summary">
-            <span>Result preview</span>
-            <strong>Returned row: Customer 104 · 3 Feb 2024 · $48.00</strong>
-          </div>
         </div>
-      </div>
-
-      {/* ── How It Works ── */}
-      <div className="cycle-section" id="home-process">
-        <div className="section-copy">
-          <span className="eyebrow">How It Works</span>
-          <h2>From attempt to understanding.</h2>
-        </div>
-        <div className="cycle-row">
-          <article>
-            <span>1</span>
-            <h3>Attempt</h3>
-            <p>Solve a focused SQL or ER Diagram exercise.</p>
-          </article>
-          <article>
-            <span>2</span>
-            <h3>Review</h3>
-            <p>See what worked and what needs attention.</p>
-          </article>
-          <article>
-            <span>3</span>
-            <h3>Understand</h3>
-            <p>Learn why the result occurred.</p>
-          </article>
-          <article>
-            <span>4</span>
-            <h3>Apply</h3>
-            <p>Try a related exercise and reinforce the concept.</p>
-          </article>
-        </div>
-      </div>
+      </section>
 
       {/* ── Final CTA ── */}
-      <div className="home-final">
-        <pre>
-          <code>{`SELECT confidence
-FROM practice
-WHERE mistakes = 'explained';`}</code>
-        </pre>
-        <div>
-          <h2>Your next correct answer starts with understanding the last mistake.</h2>
-          <p>Practise with feedback that turns errors into the next useful step.</p>
-          {ctas && (
-            <Link href={ctas.primary.href} className="btn btn-secondary">
-              {ctas.primary.label}
-            </Link>
-          )}
-        </div>
-      </div>
+      <section className={s.final}>
+        <Reveal className={s.finalInner}>
+          <pre className={s.finalCode} aria-hidden="true">
+            <span className={s.kw}>SELECT</span> confidence{"\n"}
+            <span className={s.kw}>FROM</span> practice{"\n"}
+            <span className={s.kw}>WHERE</span> mistakes = <span className={s.str}>&apos;explained&apos;</span>;
+          </pre>
+          <div className={s.finalCopy}>
+            <h2>Your next correct answer starts with understanding the last mistake.</h2>
+            <p>
+              <IconClockHour4 size={18} /> Any hour, at your own pace. No setup required.
+            </p>
+            {ctas && (
+              <Link href={ctas.primary.href} className={s.btnLight}>
+                {ctas.primary.label}
+                <IconArrowRight size={18} stroke={2.2} />
+              </Link>
+            )}
+          </div>
+        </Reveal>
+      </section>
+
+      <MarketingFooter />
     </div>
   );
 }

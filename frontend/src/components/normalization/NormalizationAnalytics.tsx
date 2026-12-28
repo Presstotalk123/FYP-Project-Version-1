@@ -9,9 +9,11 @@ import { NormalizationFeedback } from './NormalizationWorkspace';
 import type { NormalizationAttempt } from '@/types/normalization.types';
 import styles from './NormalizationStaff.module.css';
 
-export function NormalizationAnalytics({ questionId, studentId, onReviewed }: { questionId: number; studentId?: number; onReviewed?: () => void }) {
+export function NormalizationAnalytics({ questionId, studentId, initialClassGroup = '', onReviewed }: {
+  questionId: number; studentId?: number; initialClassGroup?: string; onReviewed?: () => void;
+}) {
   const cache = useQueryClient();
-  const [group, setGroup] = useState('');
+  const [group, setGroup] = useState(initialClassGroup);
   const [filter, setFilter] = useState('');
   const [selected, setSelected] = useState<NormalizationAttempt | null>(null);
   const [decision, setDecision] = useState<'accepted' | 'rejected'>('accepted');
@@ -57,8 +59,10 @@ export function NormalizationAnalytics({ questionId, studentId, onReviewed }: { 
         <Card withBorder><Text fw={700}>Submitted functional dependencies</Text>{selected.payload.functional_dependencies.map((fd, i) => <Text key={i}>{fd.lhs.join(', ')} → {fd.rhs.join(', ')}</Text>)}
           <Text mt="sm">Assumption: {selected.payload.assumption || 'None'}</Text></Card>
         <Card withBorder><Text fw={700}>Submitted decomposition</Text><Text>Root: {selected.payload.process.root.name} ({selected.payload.process.root.attributes.join(', ')})</Text>
-          {selected.payload.process.steps.map(step => <Text size="sm" key={step.step_id}>{step.parent_node_id} — {step.selected_fd.lhs.join(', ')} → {step.selected_fd.rhs.join(', ')} — {step.children.map(c => `${c.name}(${c.attributes.join(', ')}), key(${c.primary_key.join(', ')})`).join(' / ')}</Text>)}
-          {!selected.payload.process.steps.length && <Text size="sm">No splits submitted.</Text>}</Card>
+          {selected.payload.process.steps.map((step, index) => <Text size="sm" key={step.step_id}>
+            Step {index + 1}{step.selected_fd && ` (${step.selected_fd.lhs.join(', ')} → ${step.selected_fd.rhs.join(', ')})`} — {step.children.map(c => `${c.name}(${c.attributes.join(', ')}), key(${c.primary_key.join(', ')})`).join(' / ')}
+          </Text>)}
+          {!selected.payload.process.steps.length && <Text size="sm">{selected.payload.process.keep_original ? 'Original table kept.' : 'No decomposition steps submitted.'}</Text>}</Card>
         <NormalizationFeedback attempt={selected} />
         {selected.snapshot && <Card withBorder><Text fw={700}>Approved reference at submission</Text>{selected.snapshot.approved_fds.map((fd, i) => <Text size="sm" key={i}>{fd.lhs.join(', ')} → {fd.rhs.join(', ')}</Text>)}</Card>}
         {error && <Alert color="red">{error}</Alert>}

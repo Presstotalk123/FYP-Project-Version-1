@@ -8,6 +8,7 @@ from app.core.normalization.engine import (
     evaluate_recursive_decomposition_process,
     evaluate_submission,
     minimal_cover,
+    projected_dependencies,
     relation_evaluation,
 )
 from app.core.normalization.schemas import (
@@ -34,6 +35,29 @@ def test_closure_and_candidate_key() -> None:
     result = closure(frozenset({"StudentID", "CourseID"}), FDS)
     assert result == ATTRIBUTES
     assert candidate_keys(ATTRIBUTES, FDS) == [frozenset({"CourseID", "StudentID"})]
+
+
+def test_projected_dependencies_compose_rules_through_removed_attributes() -> None:
+    dependencies = [
+        FD(frozenset(lhs), frozenset(rhs))
+        for lhs, rhs in [("A", "X"), ("C", "X"), ("DX", "Y"), ("Y", "B")]
+    ]
+    projected = projected_dependencies(set("ABCD"), dependencies)
+    assert projected == [FD(frozenset("AD"), frozenset("B")), FD(frozenset("CD"), frozenset("B"))]
+    relation = RelationInput(name="ACD", attributes=list("ACD"), primary_key=list("ACD"))
+    assert relation_evaluation(relation, dependencies, "BCNF").satisfies_target
+    relation = RelationInput(name="ABCD", attributes=list("ABCD"), primary_key=list("ACD"))
+    result = relation_evaluation(relation, dependencies, "BCNF")
+    assert result.proposed_key_is_candidate
+    assert result.violations == ["A, D → B", "C, D → B"]
+
+
+def test_candidate_keys_include_all_alternatives_in_the_projected_table() -> None:
+    dependencies = [
+        FD(frozenset(lhs), frozenset(rhs))
+        for lhs, rhs in [("A", "X"), ("X", "B"), ("B", "A"), ("C", "Y"), ("Y", "D"), ("D", "C")]
+    ]
+    assert candidate_keys(set("ABCD"), dependencies) == [frozenset(key) for key in ("AC", "AD", "BC", "BD")]
 
 
 def test_known_bcnf_decomposition() -> None:

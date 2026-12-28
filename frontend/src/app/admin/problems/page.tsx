@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 // The other icons on this page are hand-rolled SVGs, the convention across the
 // plain-HTML admin pages. Tabler's stroke and currentColor defaults match them,
 // so only the size needs stating — the siblings are 15px to suit .icon-btn.
-import { IconTrash, IconDatabase, IconHierarchy, IconChartDots3, IconChevronDown } from '@tabler/icons-react';
+import { IconTrash, IconDatabase, IconHierarchy, IconArrowsSplit2, IconChartDots3, IconChevronDown } from '@tabler/icons-react';
 import { NormalizationAnalytics } from '@/components/normalization/NormalizationAnalytics';
 import { normalizationService } from '@/services/normalization.service';
 import { Menu, Modal } from '@mantine/core';
@@ -116,7 +116,7 @@ const IconUnpublish = () => (
 // Question types offered from the "Create Question" dropdown, same 4 choices
 // (and destinations) the old /admin/problems/new chooser page offered as cards.
 const createQuestionTypes: { label: string; icon: React.ReactNode; destination: string }[] = [
-  { label: 'Normalization question', icon: <IconDatabase size={16} />, destination: '/normalization/add' },
+  { label: 'Normalization question', icon: <IconArrowsSplit2 size={16} />, destination: '/normalization/add' },
   { label: 'SQL question', icon: <IconDatabase size={16} />, destination: '/admin/questions/new' },
   { label: 'ERD question', icon: <IconHierarchy size={16} />, destination: '/er-diagram/add' },
   { label: 'SQL lab question', icon: <IconDatabase size={16} />, destination: '/admin/labs/wizard' },

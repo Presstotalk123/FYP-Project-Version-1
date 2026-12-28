@@ -27,7 +27,7 @@ from .semantic_judge import (
 )
 
 
-ENGINE_VERSION = "fd-engine-1.0"
+ENGINE_VERSION = "fd-engine-1.1"
 
 
 def evaluate_fd_attempt(

@@ -7,8 +7,8 @@ from app.database import get_db
 from app.dependencies import get_current_user, require_staff_role
 from app.models.normalization import NormalizationQuestion, NormalizationSubmission, NormalizationReview
 from app.models.user import User
-from app.schemas.normalization import QuestionInput, SubmissionInput, ReviewInput, ReviewRequest
-from app.services.normalization import questions, submissions, assessment
+from app.schemas.normalization import QuestionInput, SubmissionInput, ReviewInput, ReviewRequest, TutorChatInput
+from app.services.normalization import questions, submissions, assessment, tutor, analytics as analytics_service
 
 router = APIRouter(prefix="/normalization", tags=["normalization"])
 
@@ -77,6 +77,20 @@ def get_question(question_id: int, db: Session = Depends(get_db), user: User = D
     return questions.public_question(questions.get_question(db, question_id, user))
 
 
+@router.get("/questions/{question_id}/bagheera")
+def tutor_availability(question_id: int, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    question = questions.get_question(db, question_id, user)
+    reason = tutor.unavailable_reason(question, user)
+    return {"available": reason is None, "reason": reason}
+
+
+@router.post("/questions/{question_id}/bagheera/chat")
+async def tutor_chat(question_id: int, payload: TutorChatInput, db: Session = Depends(get_db),
+                    user: User = Depends(get_current_user)):
+    question = questions.get_question(db, question_id, user)
+    return await tutor.reply(db, question, user, payload)
+
+
 @router.put("/questions/{question_id}")
 def update_question(question_id: int, payload: QuestionInput, db: Session = Depends(get_db), user: User = Depends(require_staff_role)):
     q = editable(db, question_id, user)
@@ -124,6 +138,12 @@ def unpublish(question_id: int, db: Session = Depends(get_db), user: User = Depe
     return authoring(q)
 
 
+@router.get("/questions/{question_id}/model-preview")
+def model_preview(question_id: int, db: Session = Depends(get_db), user: User = Depends(require_staff_role)):
+    from app.services.normalization.model_preview import build
+    return build(questions.get_question(db, question_id, user))
+
+
 @router.post("/questions/{question_id}/preview")
 def preview(question_id: int, payload: SubmissionInput, db: Session = Depends(get_db), user: User = Depends(require_staff_role)):
     q = questions.get_question(db, question_id, user)
@@ -141,7 +161,7 @@ def submit(question_id: int, payload: SubmissionInput, db: Session = Depends(get
     # A retry can retrieve its already admitted result even after the session ended.
     previous = db.query(NormalizationSubmission).filter_by(user_id=user.id, request_key=str(payload.request_key)).first()
     if previous:
-        if previous.question_id != question_id or previous.payload != payload.model_dump(mode="json"):
+        if previous.question_id != question_id or SubmissionInput.model_validate(previous.payload) != payload:
             raise HTTPException(409, "Submission request conflict")
         q = questions.get_question(db, question_id, user, history=True)
         return submissions.view(db, previous, q, user)
@@ -213,6 +233,17 @@ def analytics(question_id: int, class_group: str | None = None, db: Session = De
                 or bool(item["reviews"] and item["reviews"][-1]["decision"] == "requested")) for item in output),
             "score_distribution": {f"{low}–{min(low + 24, 100)}": sum(low <= r.overall_percent <= min(low + 24, 100) for r in graded)
                                    for low in (0, 25, 50, 75, 100)}, "submissions": output}
+
+
+@router.get("/analytics/class-groups")
+def normalization_class_groups(db: Session = Depends(get_db), _staff: User = Depends(require_staff_role)):
+    return analytics_service.class_groups(db)
+
+
+@router.get("/analytics/class")
+def normalization_class_analytics(class_group: str | None = None, db: Session = Depends(get_db),
+                                  _staff: User = Depends(require_staff_role)):
+    return analytics_service.class_analytics(db, class_group)
 
 
 @router.get("/questions/{question_id}/students/{student_id}/submissions")

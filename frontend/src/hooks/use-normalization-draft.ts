@@ -32,7 +32,7 @@ function reducer(state: Timeline, action: Action): Timeline {
 
 function validDraft(value: unknown, attributes: string[]): value is NormalizationDraft {
   const draft = value as NormalizationDraft | undefined;
-  const names = (values: unknown): values is string[] => Array.isArray(values) && values.length <= 8
+  const names = (values: unknown): values is string[] => Array.isArray(values) && values.length <= attributes.length
     && values.every(v => typeof v === 'string' && attributes.includes(v));
   const fd = (value: NormalizationFD) => !!value && names(value.lhs) && names(value.rhs);
   const relation = (value: NormalizationRelation) => !!value && typeof value.node_id === 'string'
@@ -41,8 +41,9 @@ function validDraft(value: unknown, attributes: string[]): value is Normalizatio
     && Array.isArray(draft.fds) && draft.fds.length <= 64 && draft.fds.every(fd)
     && relation(draft.root) && draft.root.node_id === 'root'
     && Array.isArray(draft.steps) && draft.steps.length <= 49 && draft.steps.every(s => s
-      && typeof s.step_id === 'string' && typeof s.parent_node_id === 'string' && fd(s.selected_fd)
-      && Array.isArray(s.children) && s.children.length === 2 && s.children.every(relation))
+      && typeof s.step_id === 'string' && typeof s.parent_node_id === 'string' && (s.selected_fd == null || fd(s.selected_fd))
+      && Array.isArray(s.children) && s.children.length >= 2 && s.children.length <= 50 && s.children.every(relation))
+    && draft.steps.reduce((count, step) => count + step.children.length, 1) <= 99
     && Array.isArray(draft.positions) && draft.positions.length <= 100
     && draft.positions.every(p => p && typeof p.node_id === 'string' && Number.isFinite(p.x) && Number.isFinite(p.y));
 }

@@ -61,13 +61,26 @@
   font-weight: 650;
 }
 
-.login {
-  color: #4d4659;
+.contact {
+  display: inline-flex;
+  align-items: center;
+  height: 38px;
+  padding: 0 16px;
+  border: 1px solid #e3dcef;
+  border-radius: 10px;
+  background: #fff;
+  color: #1d1426;
   font-size: 14px;
   font-weight: 650;
+  white-space: nowrap;
+  transition:
+    border-color 150ms ease,
+    color 150ms ease;
 }
 
-.login:hover {
+.contact:hover,
+.contact[aria-current="page"] {
+  border-color: #cdb9e6;
   color: #5b2e89;
 }
 
@@ -139,8 +152,16 @@
     padding: 0 16px;
   }
 
-  .login,
   .alt {
     display: none;
+  }
+
+  .actions {
+    gap: 10px;
+  }
+
+  .contact,
+  .cta {
+    padding: 0 12px;
   }
 }

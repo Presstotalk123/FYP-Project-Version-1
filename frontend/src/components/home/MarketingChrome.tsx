@@ -1,9 +1,10 @@
 "use client";
 
 /**
- * Header, footer and calls to action shared by the public pages (home and
- * pedagogy). For a known user the header stands down and HeaderNav renders
- * the app's own header instead — see components/nav/home-header-owner.ts.
+ * Header, footer and calls to action shared by the public pages (home,
+ * pedagogy, contact, privacy). For a known user the header stands down and
+ * HeaderNav renders the app's own header instead — see
+ * components/nav/home-header-owner.ts.
  */
 
 import Link from "next/link";
@@ -56,7 +57,6 @@ export function useHomeCtas(): HomepageCTA | null {
 export function MarketingHeader() {
   const { loading, isAuthenticated } = useAuth();
   const owner = homeHeaderOwner(loading, isAuthenticated);
-  const ctas = useHomeCtas();
   const pathname = usePathname();
 
   // A known user gets HeaderNav — the same header as every other page. While
@@ -87,17 +87,21 @@ export function MarketingHeader() {
           })}
         </nav>
       )}
-      {owner === "marketing" && ctas && (
+      {owner === "marketing" && (
         <div className={styles.actions}>
           {/* The nav collapses on tablets; keep the one page it can't scroll to. */}
           <Link href="/pedagogy" className={styles.alt}>
             Pedagogy
           </Link>
-          <Link href="/login" className={styles.login}>
-            Log in
+          <Link
+            href="/contact"
+            className={styles.contact}
+            aria-current={pathname === "/contact" ? "page" : undefined}
+          >
+            Contact
           </Link>
-          <Link href={ctas.primary.href} className={styles.cta}>
-            {ctas.primary.label}
+          <Link href="/login" className={styles.cta}>
+            Log in
           </Link>
         </div>
       )}
@@ -116,6 +120,8 @@ export function MarketingFooter() {
         <span className={styles.footerLinks}>
           <Link href="/#questions">Features</Link>
           <Link href="/pedagogy">Pedagogy</Link>
+          <Link href="/contact">Contact</Link>
+          <Link href="/privacy">Privacy</Link>
         </span>
         <span>Practice for SQL, ER diagrams and graph databases.</span>
       </div>

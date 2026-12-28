@@ -8,6 +8,7 @@ export const queryKeys = {
   normalizationProgress: (userId: number) => ['normalization', 'progress', userId] as const,
   normalizationHistory: (id: number, userId: number) => ['normalization', 'history', id, userId] as const,
   normalizationAnalytics: (id: number, group: string) => ['normalization', 'analytics', id, group] as const,
+  normalizationClassAnalytics: (classGroup: string | null) => ['normalization', 'analytics', 'class', classGroup] as const,
   competitionVersions: ['competitionVersions'] as const,
   competitionIncidents: ['adminCompetitionIncidents'] as const,
   competitionSources: ['competitionSources'] as const,

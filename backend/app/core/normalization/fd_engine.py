@@ -140,17 +140,22 @@ def partial_overlap(
         dependency.rhs <= closure(dependency.lhs, submitted_canonical)
         for dependency in reference_basis
     )
-    submission_matched = sum(
-        dependency.rhs <= closure(dependency.lhs, approved_canonical)
+    supported = [
+        dependency
         for dependency in student_basis
-    )
+        if dependency.rhs <= closure(dependency.lhs, approved_canonical)
+    ]
+    # Redundant supported claims must not dilute the penalty for an
+    # unsupported claim. Keep unsupported claims in the denominator.
+    submission_matched = len(minimal_cover(supported))
+    submission_total = submission_matched + len(student_basis) - len(supported)
     return PartialOverlap(
         reference_coverage=reference_matched / len(reference_basis),
-        submission_soundness=submission_matched / len(student_basis),
+        submission_soundness=submission_matched / submission_total,
         reference_matched=reference_matched,
         reference_total=len(reference_basis),
         submission_matched=submission_matched,
-        submission_total=len(student_basis),
+        submission_total=submission_total,
     )
 
 

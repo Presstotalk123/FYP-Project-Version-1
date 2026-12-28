@@ -1,11 +1,11 @@
 """Project transport contracts. Formal engine contracts remain independently testable."""
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.normalization.schemas import (
-    BusinessStatementResponse, IntegratedSubmissionInput, FunctionalDependencyInput,
+    BCNFDecompositionStepInput, BusinessStatementResponse, IntegratedSubmissionInput, FunctionalDependencyInput,
 )
 
 
@@ -15,7 +15,7 @@ class QuestionInput(BaseModel):
     difficulty: Literal["easy", "medium", "hard"]
     scenario: str = Field(min_length=1, max_length=20000)
     relation_name: str = Field(min_length=1, max_length=100)
-    attributes: list[str] = Field(min_length=1, max_length=8)
+    attributes: list[str] = Field(min_length=1)
     statements: list[BusinessStatementResponse] = Field(min_length=1, max_length=100)
     sample_rows: list[dict[str, str]] = Field(default_factory=list, max_length=100)
     target_normal_form: Literal["3NF", "BCNF"]
@@ -53,7 +53,7 @@ class SubmissionInput(IntegratedSubmissionInput):
             raise ValueError("A decomposition may contain at most 99 nodes and 50 final relations.")
         if len({n.node_id for n in nodes}) != len(nodes):
             raise ValueError("Process node identifiers must be unique.")
-        if any(len(n.name) > 100 or len(n.node_id) > 128 or len(n.attributes) > 8 for n in nodes):
+        if any(len(n.name) > 100 or len(n.node_id) > 128 for n in nodes):
             raise ValueError("Invalid relation size or identifier length.")
         if any(len(s.step_id) > 128 or len(s.parent_node_id) > 128 for s in self.process.steps):
             raise ValueError("Process identifiers are too long.")
@@ -71,3 +71,19 @@ class ReviewInput(BaseModel):
 
 class ReviewRequest(BaseModel):
     reason: str = Field(min_length=1, max_length=2000)
+
+
+class TutorTurn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=2000)
+
+
+class TutorChatInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    question_version: int = Field(ge=1)
+    message: str = Field(min_length=1, max_length=2000)
+    conversation: list[TutorTurn] = Field(default_factory=list, max_length=10)
+    functional_dependencies: list[FunctionalDependencyInput] = Field(default_factory=list, max_length=64)
+    root_key: list[Annotated[str, Field(max_length=100)]] = Field(default_factory=list)
+    steps: list[BCNFDecompositionStepInput] = Field(default_factory=list, max_length=49)

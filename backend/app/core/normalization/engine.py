@@ -1,7 +1,7 @@
 from __future__ import annotations
 
+from collections import defaultdict, deque
 from dataclasses import dataclass
-from itertools import combinations
 from typing import Literal
 
 from .schemas import (
@@ -17,20 +17,13 @@ from .schemas import (
 )
 
 
-NORMALIZATION_ENGINE_VERSION = "phase2-2.1"
+NORMALIZATION_ENGINE_VERSION = "phase2-2.3"
 
 
 @dataclass(frozen=True)
 class FD:
     lhs: frozenset[str]
     rhs: frozenset[str]
-
-
-def powerset(attributes: set[str]):
-    ordered = sorted(attributes)
-    for size in range(len(ordered) + 1):
-        for items in combinations(ordered, size):
-            yield frozenset(items)
 
 
 def closure(seed: frozenset[str], dependencies: list[FD]) -> frozenset[str]:
@@ -121,23 +114,76 @@ def minimal_cover(dependencies: list[FD]) -> list[FD]:
     )
 
 
+def _remove_subsumed(dependencies: set[FD]) -> set[FD]:
+    """Keep only nontrivial determinants with no smaller rule for the same RHS."""
+    by_rhs: dict[frozenset[str], set[frozenset[str]]] = defaultdict(set)
+    for dependency in dependencies:
+        if not dependency.rhs <= dependency.lhs:
+            by_rhs[dependency.rhs].add(dependency.lhs)
+
+    reduced: set[FD] = set()
+    for rhs, determinants in by_rhs.items():
+        kept: list[frozenset[str]] = []
+        for lhs in sorted(determinants, key=len):
+            if not any(smaller <= lhs for smaller in kept):
+                kept.append(lhs)
+                reduced.add(FD(lhs, rhs))
+    return reduced
+
+
 def projected_dependencies(relation: set[str], dependencies: list[FD]) -> list[FD]:
-    projected: set[FD] = set()
-    for lhs in powerset(relation):
-        implied = (closure(lhs, dependencies) & relation) - lhs
-        for attribute in implied:
-            projected.add(FD(lhs=lhs, rhs=frozenset({attribute})))
+    """Return a basis with exactly the FD implications over the given relation."""
+    projected = _remove_subsumed(set(split_rhs(dependencies)))
+    outside = set().union(*(fd.lhs | fd.rhs for fd in projected)) - relation
+    for attribute in sorted(outside):
+        producers = [fd.lhs for fd in projected if attribute in fd.rhs]
+        consumers = [fd for fd in projected if attribute in fd.lhs]
+        retained = {fd for fd in projected if attribute not in fd.lhs and attribute not in fd.rhs}
+        # Substitute each way of deriving the removed attribute into rules that use it.
+        retained.update(
+            FD(producer | (consumer.lhs - {attribute}), consumer.rhs)
+            for consumer in consumers
+            for producer in producers
+        )
+        projected = _remove_subsumed(retained)
     return sorted(projected, key=lambda fd: (len(fd.lhs), sorted(fd.lhs), sorted(fd.rhs)))
 
 
 def candidate_keys(relation: set[str], dependencies: list[FD]) -> list[frozenset[str]]:
-    keys: list[frozenset[str]] = []
-    for candidate in powerset(relation):
-        if any(key <= candidate for key in keys):
-            continue
-        if (closure(candidate, dependencies) & relation) == relation:
-            keys.append(candidate)
-    return keys
+    """Enumerate minimal superkeys by replacing key attributes with determinants."""
+    domain = frozenset(relation)
+    if any(not (fd.lhs | fd.rhs) <= domain for fd in dependencies):
+        rules = projected_dependencies(relation, dependencies)
+    else:
+        rules = [fd for fd in split_rhs(dependencies) if not fd.rhs <= fd.lhs]
+    mandatory = domain - set().union(*(fd.rhs for fd in rules))
+
+    def minimize(superkey: frozenset[str]) -> frozenset[str]:
+        for attribute in sorted(superkey - mandatory):
+            smaller = superkey - {attribute}
+            if closure(smaller, rules) >= domain:
+                superkey = smaller
+        return superkey
+
+    first = minimize(domain)
+    keys = {first}
+    tried = {domain, first}
+    pending = deque([first])
+    while pending:
+        key = pending.popleft()
+        for fd in rules:
+            if not fd.rhs & key:
+                continue
+            # The replacement still determines the previous key and hence the table.
+            replacement = (key - fd.rhs) | fd.lhs
+            if replacement in tried:
+                continue
+            tried.add(replacement)
+            alternative = minimize(replacement)
+            if alternative not in keys:
+                keys.add(alternative)
+                pending.append(alternative)
+    return sorted(keys, key=lambda key: (len(key), sorted(key)))
 
 
 def relation_evaluation(
@@ -151,9 +197,9 @@ def relation_evaluation(
     prime = set().union(*keys) if keys else set()
     violations: list[str] = []
 
+    # A non-superkey cannot derive a superkey. If every nontrivial basis rule
+    # passes, its implied dependencies also pass (3NF permits prime dependents).
     for dependency in projected:
-        if not dependency.rhs - dependency.lhs:
-            continue
         determinant_is_superkey = closure(dependency.lhs, projected) >= attributes
         dependent_is_prime = dependency.rhs <= prime
         violates = (
@@ -234,13 +280,18 @@ def chase_lossless(
 def dependency_preservation(
     relations: list[RelationInput], dependencies: list[FD]
 ) -> tuple[bool, list[str]]:
-    union_projection: set[FD] = set()
-    for relation in relations:
-        union_projection.update(projected_dependencies(set(relation.attributes), dependencies))
-    projected = list(union_projection)
+    domains = [set(relation.attributes) for relation in relations]
     missing: list[str] = []
     for dependency in dependencies:
-        if not dependency.rhs <= closure(dependency.lhs, projected):
+        reached = set(dependency.lhs)
+        while not dependency.rhs <= reached:
+            previous_size = len(reached)
+            for domain in domains:
+                # Apply only the consequences enforceable by this table.
+                reached.update(closure(frozenset(reached & domain), dependencies) & domain)
+            if len(reached) == previous_size:
+                break
+        if not dependency.rhs <= reached:
             left = ", ".join(sorted(dependency.lhs))
             right = ", ".join(sorted(dependency.rhs))
             missing.append(f"{left} → {right}")
@@ -268,90 +319,82 @@ def evaluate_recursive_decomposition_process(
     final_relations: list[RelationInput],
     target_normal_form: str,
 ) -> NormalizationProcessEvaluation:
-    """Validate one recursive decomposition against the assigned normal form."""
+    """Replay lossless replacements of a parent by two or more projections."""
     errors: list[str] = []
     step_results: list[ProcessStepEvaluation] = []
     root_attributes = set(process.root.attributes)
     if root_attributes != original_attributes:
         errors.append("The root relation must contain exactly the original attributes.")
 
-    active_leaves: dict[str, set[str]] = {process.root.node_id: root_attributes}
+    active_leaves: dict[str, RelationInput] = {process.root.node_id: process.root}
     used_node_ids = {process.root.node_id}
+    projections: dict[frozenset[str], list[FD]] = {}
 
     for position, step in enumerate(process.steps, start=1):
         step_errors: list[str] = []
-        parent = active_leaves.get(step.parent_node_id)
-        selected = _input_fd(step.selected_fd)
-
-        if parent is None:
+        feedback = f"Lossless decomposition into {len(step.children)} tables."
+        parent_relation = active_leaves.get(step.parent_node_id)
+        selected = _input_fd(step.selected_fd) if step.selected_fd else None
+        if parent_relation is None:
             step_errors.append("The selected parent is not an active leaf relation.")
         else:
-            if not selected.lhs | selected.rhs <= parent:
-                step_errors.append("The selected FD contains attributes outside its parent relation.")
-            else:
-                projected = projected_dependencies(parent, dependencies)
-                if not selected.rhs <= closure(selected.lhs, projected):
-                    step_errors.append("The selected FD is not implied in the parent relation.")
-                if not selected.rhs - selected.lhs:
-                    step_errors.append("A trivial FD cannot justify a decomposition.")
-                determinant_is_superkey = closure(selected.lhs, projected) >= parent
-                keys = candidate_keys(parent, projected)
-                prime_attributes = set().union(*keys) if keys else set()
-                dependent_is_prime = selected.rhs <= prime_attributes
-                violates_target = (
-                    not determinant_is_superkey
-                    if target_normal_form == "BCNF"
-                    else not determinant_is_superkey and not dependent_is_prime
-                )
-                if not violates_target:
-                    if target_normal_form == "BCNF":
-                        step_errors.append(
-                            "The determinant is a superkey, so this FD is not a BCNF violation."
-                        )
-                    else:
-                        step_errors.append(
-                            "This FD is not a 3NF violation: its determinant is a superkey or its dependent is prime."
-                        )
-
+            parent = frozenset(parent_relation.attributes)
+            child_sets = [frozenset(child.attributes) for child in step.children]
             child_ids = [child.node_id for child in step.children]
-            if len(set(child_ids)) != 2:
-                step_errors.append("The two child relations must have different node identifiers.")
-            if any(node_id in used_node_ids for node_id in child_ids):
+            if len(set(child_ids)) != len(child_ids) or used_node_ids.intersection(child_ids):
                 step_errors.append("Every relation node must have a unique identifier.")
+            if any(not child < parent for child in child_sets):
+                step_errors.append("Each child must contain a proper subset of its parent's attributes.")
+            if len(set(child_sets)) != len(child_sets):
+                step_errors.append("The children must have different attribute sets.")
+            if frozenset().union(*child_sets) != parent:
+                step_errors.append("Together the children must contain every attribute from the parent.")
 
-            expected_children = {
-                frozenset(selected.lhs | selected.rhs),
-                frozenset(parent - (selected.rhs - selected.lhs)),
-            }
-            actual_children = {
-                frozenset(child.attributes) for child in step.children
-            }
-            if len(actual_children) != 2 or actual_children != expected_children:
-                step_errors.append(
-                    "The two child attribute sets do not match the lossless decomposition rule."
-                )
+            if not step_errors:
+                if len(child_sets) == 2:
+                    first, second = child_sets
+                    shared = first & second
+                    shared_closure = closure(shared, dependencies)
+                    determined_child = next((child for child in child_sets if child <= shared_closure), None)
+                    lossless = determined_child is not None
+                    if lossless:
+                        witness = FD(shared, determined_child - shared)
+                        feedback = f"Lossless because {_fd_text(witness)} lets the shared attributes determine one child."
+                else:
+                    # The chase works over the parent. Include FDs implied
+                    # through attributes that were removed by earlier steps.
+                    if parent not in projections:
+                        projections[parent] = projected_dependencies(set(parent), dependencies)
+                    lossless = chase_lossless(set(parent), step.children, projections[parent])
+                if not lossless:
+                    step_errors.append("Joining these children can introduce extra rows into the parent.")
+
+                # Older clients explicitly claimed a violating FD. Validate
+                # that claim in addition to the shared losslessness check.
+                if selected is not None:
+                    step_errors.extend(_check_claimed_split(
+                        selected, parent, child_sets, dependencies, target_normal_form
+                    ))
 
         valid = not step_errors
-        if valid and parent is not None:
+        if valid:
             del active_leaves[step.parent_node_id]
             for child in step.children:
-                active_leaves[child.node_id] = set(child.attributes)
+                active_leaves[child.node_id] = child
                 used_node_ids.add(child.node_id)
 
-        feedback = (
-            f"Step {position} is a valid split using {_fd_text(selected)}."
-            if valid
-            else " ".join(step_errors)
-        )
+        if not valid:
+            feedback = " ".join(step_errors)
         step_results.append(
             ProcessStepEvaluation(step=step.step_id, valid=valid, feedback=feedback)
         )
         errors.extend(f"Step {position}: {message}" for message in step_errors)
 
-    leaf_signatures = sorted(tuple(sorted(attributes)) for attributes in active_leaves.values())
-    final_signatures = sorted(tuple(sorted(relation.attributes)) for relation in final_relations)
-    if leaf_signatures != final_signatures:
-        errors.append("The submitted final relations must be exactly the active leaves of the decomposition.")
+    def signatures(relations):
+        return sorted((sorted(relation.attributes), sorted(relation.primary_key)) for relation in relations)
+
+    if not errors and signatures(active_leaves.values()) != signatures(final_relations):
+        errors.append("Final tables and their proposed keys must match the last cards in the decomposition.")
 
     return NormalizationProcessEvaluation(
         workflow="recursive_decomposition",
@@ -359,6 +402,32 @@ def evaluate_recursive_decomposition_process(
         step_results=step_results,
         errors=errors,
     )
+
+
+def _check_claimed_split(
+    selected: FD,
+    parent: frozenset[str],
+    children: list[frozenset[str]],
+    dependencies: list[FD],
+    target: str,
+) -> list[str]:
+    if not selected.lhs | selected.rhs <= parent:
+        return ["The selected FD contains attributes outside its parent relation."]
+    determined = closure(selected.lhs, dependencies)
+    if not selected.rhs <= determined:
+        return ["The selected FD is not implied in the parent relation."]
+    dependent = selected.rhs - selected.lhs
+    if not dependent:
+        return ["A trivial FD cannot justify a decomposition."]
+    if parent <= determined:
+        return [f"The determinant is a superkey, so this FD is not a {target} violation."]
+    if target == "3NF":
+        prime = frozenset().union(*candidate_keys(set(parent), dependencies))
+        if dependent <= prime:
+            return ["This FD is not a 3NF violation because its dependent is prime."]
+    if len(children) != 2 or set(children) != {selected.lhs | selected.rhs, parent - dependent}:
+        return ["The two child attribute sets do not match the selected FD."]
+    return []
 
 
 def evaluate_bcnf_process(
@@ -566,7 +635,7 @@ def evaluate_submission(
             if normalization_status == "not_started"
             else "The submitted decomposition contains no valid split; normalization marks are 0%."
             if normalization_status == "invalid"
-            else "The original relation does not satisfy the assigned normal form; a no-decomposition submission earns 0% normalization credit."
+            else "Keeping the original table requires the assigned normal form and a valid proposed key."
             if normalization_status == "no_decomposition_required" and not meets_requirements
             else "Results are deterministic checks against the exercise's authoritative "
             "relation and functional dependencies."

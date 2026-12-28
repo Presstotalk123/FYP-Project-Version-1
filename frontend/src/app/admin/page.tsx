@@ -8,19 +8,21 @@ import { OverviewTab } from '@/components/admin/dashboard/OverviewTab';
 import { AssessmentAnalyticsTab } from '@/components/admin/dashboard/AssessmentAnalyticsTab';
 import { ErdAnalyticsTab } from '@/components/admin/dashboard/ErdAnalyticsTab';
 import { SqlAnalyticsTab } from '@/components/admin/dashboard/SqlAnalyticsTab';
+import { NormalizationAnalyticsTab } from '@/components/admin/dashboard/NormalizationAnalyticsTab';
 import { RaClassAnalytics } from '@/components/ra/RaClassAnalytics';  // Relational Algebra (FYP)
 import { useRaStatus } from '@/hooks/use-ra-status';
 import { useAuth } from '@/contexts/AuthContext';
 import { CourseInstanceRole } from '@/types/user.types';
 import { Alert } from '@mantine/core';
 
-type DashboardTab = 'overview' | 'assessments' | 'erd' | 'sql' | 'ra';
+type DashboardTab = 'overview' | 'assessments' | 'erd' | 'sql' | 'normalization' | 'ra';
 
 const TABS: { key: DashboardTab; label: string }[] = [
   { key: 'overview', label: 'Overview' },
   { key: 'assessments', label: 'Assessments' },
   { key: 'erd', label: 'ERD' },
   { key: 'sql', label: 'SQL' },
+  { key: 'normalization', label: 'Normalization' },
 ];
 
 export default function AdminDashboard() {
@@ -111,6 +113,7 @@ export default function AdminDashboard() {
             {tab === 'overview' ? <OverviewTab />
               : tab === 'assessments' ? <AssessmentAnalyticsTab />
               : tab === 'erd' ? <ErdAnalyticsTab />
+              : tab === 'normalization' ? <NormalizationAnalyticsTab />
               : tab === 'ra' && raEnabled ? <RaClassAnalytics />
               : <SqlAnalyticsTab />}
           </div>

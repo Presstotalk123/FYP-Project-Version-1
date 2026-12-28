@@ -1,6 +1,15 @@
 export interface NormalizationFD { lhs: string[]; rhs: string[] }
 export interface NormalizationRelation { node_id: string; name: string; attributes: string[]; primary_key: string[] }
-export interface NormalizationStep { step_id: string; parent_node_id: string; selected_fd: NormalizationFD; children: NormalizationRelation[] }
+export interface NormalizationStep { step_id: string; parent_node_id: string; selected_fd?: NormalizationFD | null; children: NormalizationRelation[] }
+export interface NormalizationTutorTurn { role: 'user' | 'assistant'; content: string }
+export interface NormalizationTutorInput {
+  question_version: number;
+  message: string;
+  conversation: NormalizationTutorTurn[];
+  functional_dependencies: NormalizationFD[];
+  root_key: string[];
+  steps: NormalizationStep[];
+}
 export interface NormalizationQuestion {
   id: number; version: string; title: string; difficulty: 'easy' | 'medium' | 'hard';
   scenario: string; relation_name: string; attributes: string[]; statements: { id: string; text: string }[];
@@ -15,7 +24,7 @@ export interface NormalizationPayload {
   exercise_id: string; exercise_version: string; target_normal_form: '3NF' | 'BCNF';
   functional_dependencies: NormalizationFD[]; assumption: string;
   relations: Omit<NormalizationRelation, 'node_id'>[];
-  process: { workflow: 'recursive_decomposition'; root: NormalizationRelation; steps: NormalizationStep[] };
+  process: { workflow: 'recursive_decomposition'; root: NormalizationRelation; steps: NormalizationStep[]; keep_original?: boolean };
   canvas_positions: { node_id: string; x: number; y: number }[]; request_key: string;
 }
 export interface NormalizationResult {
@@ -54,4 +63,22 @@ export interface NormalizationAnalytics {
   question: NormalizationQuestion; attempt_count: number; student_count: number; average_fd: number | null;
   average_normalization: number | null; average_score: number | null; review_pending: number;
   score_distribution: Record<string, number>; submissions: NormalizationAttempt[];
+}
+export interface NormalizationClassQuestion {
+  question_id: number; title: string; is_published: boolean; submissions: number;
+  students_engaged: number; accepted: number; average_score: number | null; review_pending: number;
+}
+export interface NormalizationClassStudent {
+  user_id: number; email: string; name: string | null; class_group: string | null;
+  submissions: number; questions_tried: number; questions_accepted: number;
+  average_score: number | null; best_score: number | null; review_pending: number;
+  first_activity_at: string | null; last_activity_at: string | null;
+}
+export interface NormalizationClassAnalytics {
+  totals: {
+    submissions: number; students_engaged: number; registered_students: number;
+    average_score: number | null; review_pending: number; questions: number;
+  };
+  questions: NormalizationClassQuestion[];
+  students: NormalizationClassStudent[];
 }

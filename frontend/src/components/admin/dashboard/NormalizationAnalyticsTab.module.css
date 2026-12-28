@@ -1,0 +1,134 @@
+.controls {
+  align-items: center;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.overview {
+  display: grid;
+  gap: 22px;
+  min-width: 0;
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  gap: 16px;
+}
+
+.section,
+.outcomes {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.outcomes {
+  gap: 12px;
+  padding: 16px;
+}
+
+.section h3,
+.outcomes h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.section p,
+.outcomes p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.verdictBar {
+  height: 12px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--border-strong);
+}
+
+.verdictBar span {
+  display: block;
+  height: 100%;
+  background: var(--success);
+}
+
+.verdictLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 12px;
+}
+
+.verdictLegend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.verdictLegend i {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+
+.verdictLegend .accepted {
+  background: var(--success);
+}
+
+.muted {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.sortButton,
+.questionLink {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.questionLink {
+  color: var(--brand-lilac);
+  font-weight: 650;
+  text-align: left;
+  white-space: normal;
+}
+
+.questionLink:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.questionLink:disabled {
+  cursor: default;
+}
+
+.draft {
+  margin-left: 6px;
+}
+
+.sortButton:hover {
+  color: var(--brand-lilac);
+}
+
+.sortButton:focus-visible,
+.questionLink:focus-visible {
+  outline: 2px solid var(--brand-lilac);
+  outline-offset: 3px;
+}
+
+.sortButton span {
+  margin-left: 4px;
+  font-size: 10px;
+  opacity: 0.35;
+}
+
+.sortButton .sorted {
+  opacity: 1;
+}

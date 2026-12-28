@@ -96,14 +96,21 @@ class StepRelationInput(RelationInput):
 class BCNFDecompositionStepInput(BaseModel):
     step_id: str = Field(min_length=1)
     parent_node_id: str = Field(min_length=1)
-    selected_fd: FunctionalDependencyInput
-    children: list[StepRelationInput] = Field(min_length=2, max_length=2)
+    selected_fd: FunctionalDependencyInput | None = None
+    children: list[StepRelationInput] = Field(min_length=2, max_length=50)
 
 
 class BCNFProcessInput(BaseModel):
     workflow: Literal["recursive_decomposition"]
     root: StepRelationInput
-    steps: list[BCNFDecompositionStepInput] = Field(default_factory=list)
+    steps: list[BCNFDecompositionStepInput] = Field(default_factory=list, max_length=49)
+    keep_original: bool = False
+
+    @model_validator(mode="after")
+    def validate_keep_original(self) -> "BCNFProcessInput":
+        if self.keep_original and self.steps:
+            raise ValueError("Keeping the original table cannot be combined with decomposition steps.")
+        return self
 
 
 class SynthesisRelationJustificationInput(BaseModel):

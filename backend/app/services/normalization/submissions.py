@@ -12,6 +12,7 @@ from app.core.normalization.engine import evaluate_recursive_decomposition_proce
 from app.core.normalization.fd_engine import FD, FDValidationError
 from app.core.normalization.schemas import SubmissionInput as EngineInput, IntegratedScoreResponse
 from app.models.normalization import NormalizationSubmission, NormalizationReview
+from app.schemas.normalization import SubmissionInput
 from app.services.normalization.fd_service import evaluate_fd_attempt
 from app.services.normalization.integrated_workflow import build_integrated_exercise
 from app.services.normalization.semantic_judge import OpenAISemanticJudge
@@ -34,7 +35,12 @@ def partial_fd_percent(fd_result) -> int:
     return min(99, round(100 * harmonic_mean))
 
 
-def score(fd_result, result):
+def overall_score(fd_percent: int, normalization_percent: int, decision: str) -> int:
+    # A rounded partial mark must not look like an accepted solution.
+    return min(100 if decision == "accepted" else 99, round((fd_percent + normalization_percent) / 2))
+
+
+def score(fd_result, result, decision):
     checks = [result.attribute_coverage, result.lossless_join, result.relations_satisfy_target,
               result.proposed_keys_correct, bool(result.process_evaluation and result.process_evaluation.valid)]
     if result.dependency_preservation_required:
@@ -47,7 +53,7 @@ def score(fd_result, result):
     else:
         normalization_percent = round(100 * sum(checks) / len(checks))
     return IntegratedScoreResponse(fd_percent=fd_percent, normalization_percent=normalization_percent,
-                                   overall_percent=round((fd_percent + normalization_percent) / 2),
+                                   overall_percent=overall_score(fd_percent, normalization_percent, decision),
                                    scoring_policy=SCORING_POLICY)
 
 
@@ -69,7 +75,9 @@ def evaluate(submission_id, data, payload):
     process = evaluate_recursive_decomposition_process(payload.process, set(source.attributes),
         list(context.functional_dependencies), payload.relations, context.target_normal_form)
     normalization_status = (
-        "not_started"
+        "no_decomposition_required"
+        if payload.process.keep_original
+        else "not_started"
         if not payload.process.steps
         else "decomposed"
         if any(step.valid for step in process.step_results)
@@ -83,7 +91,7 @@ def evaluate(submission_id, data, payload):
     decision = ("staff_review" if fd_result.decision == "staff_review" else
                 "accepted" if fd_result.decision == "accepted" and result.meets_requirements else "rejected")
     return {"submission_id": submission_id, "decision": decision,
-            "score": score(fd_result, result).model_dump(), "fd_evaluation": fd_result.model_dump(mode="json"),
+            "score": score(fd_result, result, decision).model_dump(), "fd_evaluation": fd_result.model_dump(mode="json"),
             "normalization_evaluation": result.model_dump(mode="json")}, semantic
 
 
@@ -97,8 +105,9 @@ def validate_payload(question, payload):
     for relation in [*nodes, *payload.relations]:
         if not set(relation.attributes) <= domain:
             raise HTTPException(422, "Relations contain unknown attributes.")
-    for fd in [*payload.functional_dependencies, *(s.selected_fd for s in payload.process.steps)]:
-        if not set(fd.lhs + fd.rhs) <= domain or len(fd.lhs + fd.rhs) > 16:
+    claimed_fds = [step.selected_fd for step in payload.process.steps if step.selected_fd is not None]
+    for fd in [*payload.functional_dependencies, *claimed_fds]:
+        if not set(fd.lhs + fd.rhs) <= domain or len(fd.lhs) > len(domain) or len(fd.rhs) > len(domain):
             raise HTTPException(422, "Dependencies contain unknown or excessive attributes.")
     if len(payload.model_dump_json()) > 1_000_000:
         raise HTTPException(413, "Submission is too large.")
@@ -137,7 +146,7 @@ def submit(db, question, user, payload):
     key = str(payload.request_key)
     previous = db.query(NormalizationSubmission).filter_by(user_id=user.id, request_key=key).first()
     if previous:
-        if previous.question_id != question.id or previous.payload != payload.model_dump(mode="json"):
+        if previous.question_id != question.id or SubmissionInput.model_validate(previous.payload) != payload:
             raise HTTPException(409, "This request key was already used for a different submission.")
         return previous
     validate_payload(question, payload)
@@ -155,7 +164,7 @@ def submit(db, question, user, payload):
     except IntegrityError:
         db.rollback()
         previous = db.query(NormalizationSubmission).filter_by(user_id=user.id, request_key=key).first()
-        if previous is None or previous.question_id != question.id or previous.payload != payload.model_dump(mode="json"):
+        if previous is None or previous.question_id != question.id or SubmissionInput.model_validate(previous.payload) != payload:
             raise HTTPException(409, "Submission request conflict")
         return previous
     db.rollback()  # Release the read transaction too; semantic calls do not occupy DB locks.
@@ -221,9 +230,9 @@ def review(db, row, question, user, payload):
         row.fd_percent = int(row.original_result["score"]["fd_percent"])
     else:
         row.fd_percent = 0
-    row.overall_percent = round((row.fd_percent + row.normalization_percent) / 2)
     formal_pass = row.original_result["normalization_evaluation"]["meets_requirements"]
     row.decision = "accepted" if payload.decision == "accepted" and row.fd_percent == 100 and formal_pass else "rejected"
+    row.overall_percent = overall_score(row.fd_percent, row.normalization_percent, row.decision)
     db.add(NormalizationReview(submission_id=row.id, actor_id=user.id,
                               decision=payload.decision, reason=payload.reason.strip()))
     db.flush()

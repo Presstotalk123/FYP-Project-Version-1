@@ -8,7 +8,7 @@ import {
   IconClockHour4,
 } from "@tabler/icons-react";
 import { MarketingFooter, MarketingHeader, useHomeCtas } from "@/components/home/MarketingChrome";
-import { Showcase } from "@/components/home/Showcase";
+import { Screenshot, Showcase } from "@/components/home/Showcase";
 import { Reveal } from "@/components/home/Reveal";
 import { MasteryTree } from "@/components/home/MasteryTree";
 import { CohortChart } from "@/components/home/CohortChart";
@@ -20,8 +20,6 @@ import {
   analyticsSteps,
   assessmentScenes,
   assessmentSteps,
-  diagramScenes,
-  diagramSteps,
   labScenes,
   labSteps,
   questionScenes,
@@ -217,7 +215,13 @@ export default function Home() {
         title="See your query as a diagram"
         body="Akela draws the tables, joins and subqueries in your query, which makes it easier to check that the joins match what you meant."
       >
-        <Showcase scenes={diagramScenes} steps={diagramSteps} layout="below" label="The query diagram" />
+        <Screenshot
+          src="/home/query-diagram.png"
+          alt="Query diagram of a correlated subquery: Employee and Department tables joined, with the subquery and its MAX aggregation shown as a nested group"
+          width={1207}
+          height={323}
+          path="/student/workspace · Diagram"
+        />
       </Section>
 
       {/* ── ER diagrams ── */}

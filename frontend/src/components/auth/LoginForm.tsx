@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { GoogleLogin, CredentialResponse } from '@react-oauth/google';
 import { useMsal } from '@azure/msal-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import { msalLoginRequest } from '@/config/msal.config';
@@ -150,6 +151,14 @@ export default function LoginForm() {
             )}
           </button>
         </div>
+
+        <p style={{ marginTop: 20, fontSize: 12, lineHeight: 1.5, textAlign: 'center', color: 'var(--text-muted)' }}>
+          By signing in, you accept our{' '}
+          <Link href="/privacy" style={{ color: 'var(--brand-lilac)', textDecoration: 'underline' }}>
+            privacy policy
+          </Link>
+          , including that your responses and activity may be used to train AI models.
+        </p>
       </div>
     </div>
   );

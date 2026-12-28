@@ -1,5 +1,5 @@
 /** Public pages that carry their own marketing header (MarketingChrome). */
-export const MARKETING_PATHS = ["/", "/pedagogy"];
+export const MARKETING_PATHS = ["/", "/pedagogy", "/contact", "/privacy"];
 
 /**
  * Which component renders the header on a public page (MARKETING_PATHS).

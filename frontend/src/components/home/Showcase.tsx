@@ -466,3 +466,25 @@ export function Showcase({ scenes, steps, aspect, layout = "side", flip = false,
     </div>
   );
 }
+
+/** One screenshot in the same browser window as a tour, with nothing animated. */
+export function Screenshot({ src, alt, width, height, path }: { src: string; alt: string; width: number; height: number; path: string }) {
+  return (
+    <div className={styles.window}>
+      <div className={styles.chrome} aria-hidden="true">
+        <span className={styles.dots}>
+          <i />
+          <i />
+          <i />
+        </span>
+        <span className={styles.address}>
+          <span className={styles.lock} />
+          akela{path}
+        </span>
+        <span className={styles.chromeEnd} />
+      </div>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src} alt={alt} width={width} height={height} className={styles.still} loading="lazy" />
+    </div>
+  );
+}

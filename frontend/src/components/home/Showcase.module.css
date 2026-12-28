@@ -71,6 +71,12 @@
   user-select: none;
 }
 
+.still {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
 .scene {
   position: absolute;
   inset: 0;

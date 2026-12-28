@@ -141,30 +141,6 @@ export const tutorSteps: Step[] = [
   { at: 6900, title: "Get an explanation and a hint", body: "It explains what went wrong and suggests a next step, and can point you to a similar question you've already solved." },
 ];
 
-// ── Query diagram ────────────────────────────────────────────────────────────
-export const diagramScenes: Scene[] = [
-  {
-    src: "/home/query-diagram.png",
-    alt: "Query diagram of a correlated subquery: Employee and Department tables joined, with the subquery and its MAX aggregation shown as a nested group",
-    width: 1207,
-    height: 323,
-    path: "/student/workspace · Diagram",
-    duration: 10500,
-    cam: [full(0, 1207, 323)],
-    highlights: [
-      { x: 842, y: 4, w: 262, h: 170, from: 500, to: 3300 },
-      { x: 2, y: 8, w: 726, h: 164, from: 3500, to: 6300, radius: 14 },
-      { x: 236, y: 189, w: 258, h: 26, from: 6500, to: 8100, radius: 6 },
-      { x: 728, y: 271, w: 254, h: 26, from: 8100, to: 9700, radius: 6 },
-    ],
-  },
-];
-export const diagramSteps: Step[] = [
-  { at: 0, title: "Write any query, even a correlated subquery" },
-  { at: 3500, title: "The subquery is drawn as its own group" },
-  { at: 6500, title: "Each join condition becomes a line between tables" },
-];
-
 // ── SQL & Graph Labs, and staff replay ───────────────────────────────────────
 // The lab query, one cover per editor line: [characters, y].
 const labLines: [number, number][] = [

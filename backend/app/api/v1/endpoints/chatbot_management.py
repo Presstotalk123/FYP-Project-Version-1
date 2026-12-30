@@ -105,6 +105,18 @@ async def repair_index(course: str, user: Staff):
     return await upstream("PUT", "/createindex", json={"collectionName": course})
 
 
+@router.delete("/courses/{course}")
+async def delete_course(course: str, user: Staff):
+    segment(course)
+    courses = await courses_for(user, user.role == UserRole.ADMIN)
+    if not any(c.get("course_name") == course and (user.role == UserRole.ADMIN or c.get("user_type") == "root_user") for c in courses):
+        raise HTTPException(403, "Only the course owner can delete its container and search index.")
+    try:
+        return await upstream("DELETE", "/api/deletecourse", json={"collectionName": course})
+    except HTTPException as exc:
+        raise HTTPException(exc.status_code, f"Deletion could not be confirmed: {exc.detail} Refresh before retrying; some course resources may already have been deleted.")
+
+
 @router.get("/courses/{course}/categories")
 async def list_categories(course: str, user: Staff):
     owner = await require_course(course, user)

@@ -25,6 +25,8 @@ function Management() {
   const [scope, setScope] = useState<'my' | 'all'>(user?.role === UserRole.ADMIN ? 'all' : 'my');
   const [courseModal, setCourseModal] = useState(false);
   const [categoryModal, setCategoryModal] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const [deleteConfirmation, setDeleteConfirmation] = useState('');
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -113,7 +115,9 @@ function Management() {
               <Table.Td fw={600}>{item.course_name}</Table.Td><Table.Td>{item.course_display_name || '—'}</Table.Td>
               <Table.Td><Badge variant="light" style={{ maxWidth: '100%' }} title={item.owner}>{item.owner?.toLowerCase() === user?.email?.toLowerCase() || (!item.owner && item.user_type === 'root_user') ? 'me' : item.owner || 'Unknown'}</Badge></Table.Td>
               <Table.Td>{item.created_at ? new Date(item.created_at).toLocaleDateString('en-SG') : '—'}</Table.Td>
-              <Table.Td><Button size="xs" variant={course === item.course_name ? 'filled' : 'light'} disabled={busy} onClick={() => { setCourse(item.course_name); setCategory(null); setFiles([]); setMessages([]); setConversationId(undefined); setQuestion(''); setOperationError(null); chat.reset(); }}>Manage</Button></Table.Td>
+              <Table.Td><Group gap="xs"><Button size="xs" variant={course === item.course_name ? 'filled' : 'light'} disabled={busy} onClick={() => { setCourse(item.course_name); setCategory(null); setFiles([]); setMessages([]); setConversationId(undefined); setQuestion(''); setOperationError(null); chat.reset(); }}>Manage</Button>
+                {(item.user_type === 'root_user' || user?.role === UserRole.ADMIN) && <Button size="xs" variant="default" style={{ color: 'var(--mantine-color-red-7)' }} disabled={busy} onClick={() => { setDeleteTarget(item.course_name); setDeleteConfirmation(''); setOperationError(null); }}>Delete course</Button>}
+              </Group></Table.Td>
             </Table.Tr>)}</Table.Tbody>
           </Table></Table.ScrollContainer>
         )}
@@ -148,6 +152,26 @@ function Management() {
           </Stack></Tabs.Panel>
         </Tabs>
       </Stack></Card>}
+      <Modal opened={!!deleteTarget} onClose={() => !busy && setDeleteTarget(null)} title="Delete container and search index" closeOnClickOutside={!busy} closeOnEscape={!busy} withCloseButton={!busy}>
+        <Stack>
+          <Alert color="red">This deletes {deleteTarget}’s Azure container, stored documents, search index and associated course/video data. It affects everyone sharing this course and cannot be undone here.</Alert>
+          <Text size="sm">Deleting an existing search index frees a slot for another course. This removes both the container and index together.</Text>
+          <TextInput label={`Type ${deleteTarget} to confirm`} value={deleteConfirmation} onChange={(event) => setDeleteConfirmation(event.currentTarget.value)} disabled={busy} />
+          {operationError && <Alert color="red">{operationError}</Alert>}
+          <Group justify="end">
+            <Button variant="default" disabled={busy} onClick={() => setDeleteTarget(null)}>Cancel</Button>
+            <Button style={{ background: 'var(--mantine-color-red-7)', color: 'white' }} loading={operation.isPending} disabled={busy || deleteConfirmation !== deleteTarget} onClick={() => {
+              const target = deleteTarget!;
+              operation.mutate(async () => {
+                await service.deleteCourse(target);
+                cache.removeQueries({ queryKey: [...rootKey, target] });
+                if (course === target) { setCourse(null); setCategory(null); setFiles([]); setMessages([]); setConversationId(undefined); setQuestion(''); chat.reset(); }
+                setDeleteTarget(null); setDeleteConfirmation('');
+              });
+            }}>Delete container and index</Button>
+          </Group>
+        </Stack>
+      </Modal>
       <Modal opened={courseModal} onClose={() => !busy && setCourseModal(false)} title="Add course knowledge base" closeOnClickOutside={!busy} closeOnEscape={!busy} withCloseButton={!busy}>
         <form onSubmit={(event) => { event.preventDefault(); operation.mutate(async () => { await service.createCourse({ code, name: name.trim(), description: description.trim() }); setCourseModal(false); setCode(''); setName(''); setDescription(''); }); }}>
           <Stack><TextInput label="Course code" description="3–63 lowercase letters, numbers or hyphens; start and end with a letter or number." placeholder="sc2207" required pattern="[a-z0-9][a-z0-9-]{1,61}[a-z0-9]" value={code} onChange={(event) => setCode(event.currentTarget.value)} disabled={busy} />

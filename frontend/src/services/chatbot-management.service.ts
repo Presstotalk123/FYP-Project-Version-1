@@ -47,6 +47,7 @@ export const chatbotManagementService = {
     return (await api.get<KnowledgeActivity[]>('/chatbot-management/activities')).data;
   },
   async courses(scope: 'my' | 'all' = 'my') { return (await api.get<KnowledgeCourse[]>(base, { params: { scope } })).data; },
+  async deleteCourse(course: string) { return (await api.delete(coursePath(course), { timeout: 200000 })).data; },
   async createCourse(body: { code: string; name: string; description: string }) {
     return (await api.post(base, body)).data;
   },

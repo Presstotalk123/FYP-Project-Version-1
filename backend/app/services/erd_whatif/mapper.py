@@ -156,6 +156,29 @@ def fit_to_schema(entries: dict, state: dict) -> dict:
     return out
 
 
+def _key(text) -> str:
+    return re.sub(r"[^a-z0-9]+", "", str(text or "").lower())
+
+
+def scrub(entries: dict, records: list) -> dict:
+    """Keep only the unstorable facts the record actually has.
+
+    unstorable_facts is the mapper's claim that the student's tables have
+    nowhere for a fact, and it is shown to the student as their design's gap.
+    A claim that names no fact of the record is the mapper's invention.
+    Measured on question 37: "Country Spain is home to Diego Marín and Ana
+    Torres" was listed for Ana Torres, whose facts are player, name, position,
+    country and team, and her record was shown as "nowhere to store".
+    """
+    facts = {r["id"]: {_key(f["name"]): f["name"] for f in r.get("facts") or []} for r in records or []}
+    out = {}
+    for rid, entry in (entries or {}).items():
+        names = facts.get(rid, {})
+        kept = list(dict.fromkeys(names[_key(x)] for x in entry.get("unstorable_facts") or [] if _key(x) in names))
+        out[rid] = {**entry, "unstorable_facts": kept}
+    return out
+
+
 def remap_errors(outcomes: list, entries: dict) -> list:
     """The failures attributed to the mapping, as the re-map prompt shows them."""
     out = []

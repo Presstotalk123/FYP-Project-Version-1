@@ -12,7 +12,7 @@ from typing import Optional
 from app.services.erd_whatif import baseline as baseline_records
 from app.services.erd_whatif.classify import finalize, needs_remap
 from app.services.erd_whatif.consistency import check as consistency_check
-from app.services.erd_whatif.mapper import fit_to_schema, map_records, remap_errors, schema_key
+from app.services.erd_whatif.mapper import fit_to_schema, map_records, remap_errors, schema_key, scrub
 from app.services.erd_whatif.replay import counts, replay
 from app.services.erd_whatif.sandbox import Sandbox, results_as_dicts, schema_ok
 
@@ -55,13 +55,13 @@ async def place(*, brief: str, schema_sql: str, state: dict, records: list, cach
     mapping = ((cache or {}).get(key) or {}).get(purpose)
     if mapping is None:
         mapping = await map_records(brief=brief, state=state, records=records, llm=llm_map)
-    mapping = fit_to_schema(mapping, state)
+    mapping = scrub(fit_to_schema(mapping, state), records)
     run = await asyncio.to_thread(replay, schema_sql, [{"records": records, "mapping": mapping}])
     if needs_remap(run["outcomes"]):
         errors = remap_errors(run["outcomes"], mapping)
         mapping = await map_records(brief=brief, state=state, records=records, llm=llm_map,
                                     previous=mapping, errors=errors)
-        mapping = fit_to_schema(mapping, state)
+        mapping = scrub(fit_to_schema(mapping, state), records)
         run = await asyncio.to_thread(replay, schema_sql, [{"records": records, "mapping": mapping}])
     return {"run": run, "outcomes": finalize(run["outcomes"]), "cache": _remember(cache, key, purpose, mapping)}
 

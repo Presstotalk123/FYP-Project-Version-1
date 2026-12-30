@@ -153,6 +153,17 @@ def _injection_pages(inj: dict, site: dict, known: dict) -> list:
     return [(page["type"], str(marker))]
 
 
+def display_name(record: dict, page_type: str, key: str) -> Optional[str]:
+    """A page keyed by a number ("1001") is titled by the name the record gives
+    it ("Diego Marín"), when the record is about that thing and has one."""
+    if not str(key).strip().isdigit():
+        return None
+    if not any(f["value"] == key for f in record.get("facts") or []):
+        return None
+    names = {"name", "fullname", _norm(page_type) + "name"}
+    return next((f["value"] for f in record.get("facts") or [] if _norm(f["name"]) in names and f["value"]), None)
+
+
 # ---- what an entry shows
 
 def _surrogate(column: str, value) -> bool:
@@ -254,18 +265,23 @@ def render(site: dict, records: list, outcomes: list, *, season_ids=(), revealed
     known = {}
     incidents, shown_ids, open_ids = [], set(), set()
 
-    def instance(page_type: str, key: str) -> dict:
+    def instance(page_type: str, key: str, record: Optional[dict] = None) -> dict:
         page = pages[page_type]
         inst = page["instances"].get(_norm(key))
         if inst is None:
             inst = {"key": key, "title": key, "entries": [], "open": 0}
             page["instances"][_norm(key)] = inst
             known.setdefault(_norm(key), (page_type, key))
+        if record is not None and inst["title"] == key:
+            name = display_name(record, page_type, key)
+            if name:
+                inst["title"] = name
+                known.setdefault(_norm(name), (page_type, key))
         return inst
 
     for r in records or []:
         for t, k in attribute(r, site):
-            instance(t, k)
+            instance(t, k, r)
 
     for r in records or []:
         rid = r["id"]

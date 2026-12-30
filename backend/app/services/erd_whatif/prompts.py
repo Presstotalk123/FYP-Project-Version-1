@@ -51,9 +51,11 @@ row from you would teach them something false, so be exact:
 2. Put every fact where the tables can hold it. A fact the tables have no column
    or table for goes in unstorable_facts (the fact's name). Never squeeze a fact into
    a column meant for something else, and never invent a table.
-3. Each real-world thing (a person, a course) is inserted once, by the first record
-   that mentions it. Later records refer to it with the same key values. The same
-   thing always gets the same key values, in every record.
+3. Each real-world thing (a person, a course) always gets the same key values, in
+   every record. A record about a thing an earlier record already inserted still
+   lists that thing's row, with the same key values and this record's facts: rows
+   already stored exactly are skipped, and new facts fill in what was missing.
+   Never return no rows for a record whose facts the tables can hold.
 4. Within a record, list parent rows before the rows that reference them.
 5. Fill every column marked required. If a fact gives the value, use it. If the
    record says the value is missing or unknown, leave the column out and add

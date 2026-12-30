@@ -88,6 +88,9 @@ def clone_question_for_assessment(
             test_script=master.test_script,
             check_query=master.check_query,
             hide_correctness=hide_correctness,
+            # Must match the copied correct_answer_hash, which was computed with this flag:
+            # dropping it makes the clone sort student rows that the stored hash kept in order.
+            order_sensitive=master.order_sensitive,
             created_by=master.created_by,
             is_deleted=0,
             owner_assessment_id=assessment_id,
@@ -137,6 +140,7 @@ def clone_lab_for_assessment(
         schema_sql=master.schema_sql,
         sample_data_sql=master.sample_data_sql,
         lab_type=master.lab_type,
+        read_only=master.read_only,
         created_by=master.created_by,
         is_deleted=0,
         owner_assessment_id=assessment_id,
@@ -225,6 +229,9 @@ def clone_item(db: Session, item, assessment_id: int) -> int:
     content, returning the new clone's id. Raises AssessmentCloneError for unknown types.
     """
     hide_correctness = 1 if getattr(item, "hide_correctness", 0) else 0
+    if item.item_type == "normalization_question":
+        from app.services.normalization import assessment as normalization
+        return normalization.clone_for_assessment(db, item.item_id, assessment_id, hide_correctness)
     if item.item_type == "sql_question":
         return clone_question_for_assessment(db, item.item_id, assessment_id, hide_correctness)
     if item.item_type in ("sql_lab", "graph_lab"):
@@ -249,6 +256,9 @@ def delete_cloned_content(db: Session, assessment_id: int) -> None:
     Does not commit; the caller owns the transaction. Note: terminating lab sessions
     commits internally (see terminate_all_lab_sessions), which flushes any pending work.
     """
+    from app.services.normalization import assessment as normalization
+    normalization.delete_clones(db, assessment_id)
+
     # SQL question clones: delete file, soft-delete row.
     q_clones = db.query(Question).filter(
         Question.owner_assessment_id == assessment_id,

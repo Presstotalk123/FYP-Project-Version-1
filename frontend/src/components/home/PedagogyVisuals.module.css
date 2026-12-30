@@ -1,0 +1,757 @@
+/* Animated explainers on the pedagogy page. */
+.miniLabel {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #8458b3;
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+}
+
+/* ── Scaffolding ladder ── */
+.ladder {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  grid-template-areas:
+    "attempts levels"
+    "says levels";
+  gap: 20px 32px;
+}
+
+.attempts {
+  grid-area: attempts;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.attempts ol {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.attempts li {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 800;
+  color: #fff;
+  opacity: 0.12;
+  background: #c9c1d6;
+  transition:
+    opacity 250ms ease,
+    background 250ms ease;
+}
+
+.attempts li.shown {
+  opacity: 1;
+  animation: pop 300ms ease both;
+}
+
+.attempts li.shown.ok {
+  background: #22a35a;
+}
+
+.attempts li.shown.miss {
+  background: #dc2626;
+}
+
+.rule {
+  font-size: 14px;
+  color: #4d4659;
+}
+
+.rule b {
+  color: #1d1426;
+}
+
+.mastery {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.meter {
+  height: 10px;
+  border-radius: 5px;
+  background: #ece6f4;
+  overflow: hidden;
+}
+
+.meter span {
+  display: block;
+  height: 100%;
+  border-radius: 5px;
+  background: #8458b3;
+  transition: width 500ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.meterValue {
+  min-width: 3ch;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #1d1426;
+}
+
+.levels {
+  grid-area: levels;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.levels li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 14px 16px;
+  border: 1px solid #ece6f4;
+  border-left: 5px solid #e3dcef;
+  border-radius: 12px;
+  background: #fff;
+  transition:
+    border-color 300ms ease,
+    background 300ms ease,
+    box-shadow 300ms ease;
+}
+
+.levels li:nth-child(1) {
+  --lv: #5b2e89;
+}
+
+.levels li:nth-child(2) {
+  --lv: #8458b3;
+}
+
+.levels li:nth-child(3) {
+  --lv: #b08bd8;
+}
+
+.levels li:nth-child(4) {
+  --lv: #d0bdf4;
+}
+
+.levels .levelOn {
+  border-color: #e3dcef;
+  border-left-color: var(--lv);
+  background: #faf7fd;
+  box-shadow: 0 10px 26px -18px rgba(91, 46, 137, 0.55);
+}
+
+.levelName {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #1d1426;
+}
+
+.levelWhat {
+  font-size: 14px;
+  color: #6a6476;
+}
+
+.changed {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #ece6f4;
+  color: #5b2e89;
+  font-size: 11.5px;
+  font-style: normal;
+  font-weight: 700;
+  animation: pop 300ms ease both;
+}
+
+.says {
+  grid-area: says;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.says img {
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: #fff;
+  border: 1px solid #ece6f4;
+}
+
+.says p {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 4px 14px 14px 14px;
+  background: #f3eefa;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: #1d1426;
+  animation: pop 350ms ease both;
+}
+
+.says b {
+  font-size: 12px;
+  color: #5b2e89;
+}
+
+/* ── SOLO ladder ── */
+.solo {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.stairs {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  align-items: end;
+  gap: 10px;
+}
+
+.stairs li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: calc(120px + var(--step) * 34px);
+  padding: 14px;
+  border: 1px solid #ece6f4;
+  border-radius: 12px;
+  background: #fff;
+  transition:
+    background 300ms ease,
+    border-color 300ms ease;
+}
+
+.soloName {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #5b2e89;
+}
+
+.soloStudent {
+  font-size: 13px;
+  line-height: 1.45;
+  color: #4d4659;
+}
+
+.stairs .soloAt {
+  background: #f3eefa;
+  border-color: #cdb9e6;
+}
+
+.stairs .soloTarget {
+  border: 2px dashed #8458b3;
+  background: #fff;
+}
+
+.tagAt,
+.tagTarget {
+  position: absolute;
+  top: -12px;
+  left: 12px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  animation: pop 300ms ease both;
+}
+
+.tagAt {
+  background: #1d1426;
+  color: #fff;
+}
+
+.tagTarget {
+  background: #8458b3;
+  color: #fff;
+}
+
+.soloSays {
+  font-size: 15px;
+  color: #4d4659;
+}
+
+.soloSays b {
+  color: #1d1426;
+}
+
+/* ── ER inquiry ── */
+.inquiry {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+
+.chat {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 220px;
+}
+
+.student {
+  align-self: flex-end;
+  max-width: 80%;
+  padding: 10px 14px;
+  border-radius: 14px 14px 4px 14px;
+  background: #8458b3;
+  color: #fff;
+  font-size: 14.5px;
+  animation: pop 300ms ease both;
+}
+
+.reply {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  max-width: 92%;
+  padding: 12px 14px;
+  border-radius: 4px 14px 14px 14px;
+  background: #fff;
+  border: 1px solid #ece6f4;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: #1d1426;
+  animation: pop 350ms ease 300ms both;
+}
+
+.reply img {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
+.state {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.phases {
+  list-style: none;
+  display: flex;
+  gap: 6px;
+}
+
+.phases li {
+  flex: 1;
+  padding: 8px 6px;
+  border-radius: 8px;
+  border: 1px solid #ece6f4;
+  background: #fff;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: #6a6476;
+  transition:
+    background 300ms ease,
+    color 300ms ease;
+}
+
+.phases .phaseOn {
+  background: #5b2e89;
+  border-color: #5b2e89;
+  color: #fff;
+}
+
+.hints {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.hints li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid #ece6f4;
+  background: #fff;
+  font-size: 13.5px;
+  color: #6a6476;
+  transition:
+    background 300ms ease,
+    color 300ms ease;
+}
+
+.hints li span {
+  display: grid;
+  place-items: center;
+  flex: 0 0 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: #ece6f4;
+  color: #5b2e89;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.hints .hintPast {
+  color: #4d4659;
+}
+
+.hints .hintOn {
+  background: #faf7fd;
+  border-color: #cdb9e6;
+  color: #1d1426;
+  font-weight: 600;
+}
+
+.hints .hintOn span {
+  background: #8458b3;
+  color: #fff;
+}
+
+.hints .locked {
+  border-style: dashed;
+  color: #9a93a6;
+}
+
+.hints .locked span {
+  background: transparent;
+}
+
+.hints .lockFlash {
+  border-color: #dc2626;
+  color: #b4232a;
+  animation: shake 500ms ease;
+}
+
+@keyframes shake {
+  25% {
+    transform: translateX(-3px);
+  }
+  75% {
+    transform: translateX(3px);
+  }
+}
+
+.hidden {
+  font-size: 12.5px;
+  color: #6a6476;
+}
+
+/* ── Reply flow ── */
+.flow {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.flowTop {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) 28px minmax(0, 1fr) 28px minmax(0, 0.9fr) 28px minmax(0, 0.9fr);
+  align-items: center;
+}
+
+.inputs {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.inputs li,
+.box {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #ece6f4;
+  background: #fff;
+  animation: glow 6s ease-in-out infinite;
+}
+
+.inputs li {
+  animation-delay: calc(var(--i) * 120ms);
+}
+
+.inputs b,
+.box b {
+  font-size: 14px;
+  color: #1d1426;
+}
+
+.inputs span,
+.box span {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: #6a6476;
+}
+
+.boxPrompt {
+  background: #5b2e89;
+  border-color: #5b2e89;
+  animation-delay: 1.2s;
+}
+
+.boxPrompt b {
+  color: #fff;
+}
+
+.boxPrompt span {
+  color: #e2d6f2;
+}
+
+.flowTop > .box:nth-of-type(2) {
+  animation-delay: 2s;
+}
+
+.boxReply {
+  animation-delay: 2.8s;
+  border-color: #f2c48a;
+  background: #fffaf2;
+}
+
+@keyframes glow {
+  0%,
+  12%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(132, 88, 179, 0);
+  }
+  6% {
+    box-shadow: 0 0 0 5px rgba(132, 88, 179, 0.28);
+  }
+}
+
+.arrow {
+  position: relative;
+  height: 2px;
+  margin: 0 4px;
+  background: repeating-linear-gradient(90deg, #b08bd8 0 5px, transparent 5px 9px);
+  background-size: 18px 2px;
+  animation: dash 700ms linear infinite;
+}
+
+.arrow::after {
+  content: "";
+  position: absolute;
+  right: -2px;
+  top: -4px;
+  border: 5px solid transparent;
+  border-left: 7px solid #b08bd8;
+  border-right: 0;
+}
+
+@keyframes dash {
+  to {
+    background-position: 18px 0;
+  }
+}
+
+.flowLoop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding-top: 16px;
+  border-top: 1px dashed #d8cde8;
+}
+
+.loopLabel {
+  font-size: 13px;
+  font-weight: 600;
+  color: #6a6476;
+}
+
+.flowLoop ol {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.flowLoop li {
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #ece6f4;
+  color: #5b2e89;
+  font-size: 13px;
+  font-weight: 650;
+  animation: glow 6s ease-in-out infinite;
+  animation-delay: calc(3.6s + var(--i) * 350ms);
+}
+
+.flowLoop li + li::before {
+  content: "→ ";
+  color: #b08bd8;
+}
+
+.loopBack {
+  font-size: 13px;
+  font-weight: 650;
+  color: #8458b3;
+}
+
+/* ── Attempt → feedback → revise ── */
+.iterate {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  counter-reset: none;
+}
+
+.iterate li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 18px;
+  border-radius: 14px;
+  border: 1px solid #ece6f4;
+  background: #fff;
+  animation: glow 4.5s ease-in-out infinite;
+  animation-delay: calc(var(--i) * 1.5s);
+}
+
+.iterate li:not(:last-child)::after {
+  content: "→";
+  position: absolute;
+  right: -13px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #b08bd8;
+  font-weight: 700;
+}
+
+.iterate li:last-child::after {
+  content: "↺ again";
+  position: absolute;
+  right: 14px;
+  top: 14px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #8458b3;
+}
+
+.iterNum {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-bottom: 6px;
+  border-radius: 50%;
+  background: #8458b3;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.iterate b {
+  font-size: 16px;
+  color: #1d1426;
+}
+
+.iterate span:last-child {
+  font-size: 14px;
+  color: #6a6476;
+}
+
+/* ── Responsive ── */
+@media (max-width: 900px) {
+  .ladder {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "attempts"
+      "levels"
+      "says";
+  }
+
+  .inquiry {
+    grid-template-columns: 1fr;
+  }
+
+  .stairs {
+    grid-template-columns: 1fr;
+  }
+
+  .stairs li {
+    min-height: 0;
+    margin-left: calc(var(--step) * 14px);
+  }
+
+  .flowTop {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .arrow {
+    width: 2px;
+    height: 18px;
+    margin: 0 auto;
+    background: repeating-linear-gradient(180deg, #b08bd8 0 5px, transparent 5px 9px);
+    animation: none;
+  }
+
+  .arrow::after {
+    right: -4px;
+    top: auto;
+    bottom: -6px;
+    border: 5px solid transparent;
+    border-top: 7px solid #b08bd8;
+    border-bottom: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .iterate {
+    grid-template-columns: 1fr;
+  }
+
+  .iterate li:not(:last-child)::after {
+    content: "↓";
+    right: 50%;
+    top: auto;
+    bottom: -16px;
+    transform: translateX(50%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .attempts li,
+  .says p,
+  .changed,
+  .tagAt,
+  .tagTarget,
+  .student,
+  .reply,
+  .inputs li,
+  .box,
+  .flowLoop li,
+  .iterate li,
+  .arrow,
+  .lockFlash {
+    animation: none;
+  }
+
+  .meter span,
+  .levels li,
+  .stairs li,
+  .phases li,
+  .hints li {
+    transition: none;
+  }
+}

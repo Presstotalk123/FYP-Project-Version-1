@@ -37,7 +37,7 @@ meaning into them beyond "the platform" and "the chatbot."
 | SQL Questions | Solve against a per-question SQLite DB, get instant correctness + AI query review | Author questions, bulk-import (LeetCode-style bank), publish/unpublish |
 | SQL Labs | Multi-task sessions against a shared schema, session-scoped | Author lab tasks, view lab analytics |
 | ER Diagrams | Draw ER diagrams in an embedded draw.io canvas, get LLM-graded feedback + an interactive Socratic tutor | Author ER questions, set rubrics, override grades, add submissions on a student's behalf |
-| Assessments | Timed (optionally password-gated, optionally class-scheduled) sets of the above item types | Author assessments, clone them, view analytics, reset a student's attempt |
+| Assessments | Timed (optionally password-gated, optionally class-scheduled) sets of the above item types | Author assessments, clone them, view analytics, reset a student's attempt, flag a student with a note |
 | AI Tutor ("Bagheera") | Streaming chat while working a question/lab; optionally "adaptive" (mastery-aware) | — |
 | Learning Analytics Dashboard (LAD) | Per-concept mastery map, SOLO-taxonomy level, anonymized peer benchmarking (**dark by default**, see §5) | Tag questions with concepts |
 | Admin | — | User/whitelist management, login-activity & live-presence tracking, cohort analytics, anonymized research CSV export |
@@ -475,6 +475,31 @@ pattern, entirely in `utils/lab_db_manager.py`:
    `terminate_all_lab_sessions`, which ends every active `LabSession` and deletes
    every student's session `.db` file — the template is untouched, so starting
    the lab again later regenerates clean sessions from it.
+
+**Read-only SQL Labs** (`Lab.read_only = 1`, set via the "Read-only lab"
+checkbox in the lab form; SQL labs only, always 0 for graph labs) skip the copy
+entirely and behave like SQL Questions (§6.1):
+- `start_session` stores the **template path** in `LabSession.db_file_path`
+  instead of copying, so there is no per-student file.
+- Every lab query path (`execute_query`, `validate_task_answer`, and the staff
+  `assign_task_answer` / `update_lab_task` hash recomputation) calls
+  `execute_lab_query(..., read_only=True)`, which delegates to the Questions
+  executor `execute_student_query`. That gives the same single-statement
+  read-only whitelist (`QueryExecutor._is_safe_query`) and opens the template
+  with `file:...?mode=ro`. `execute_query` and `validate_task_answer` resolve
+  the template via `get_lab_template_path` rather than trusting the session row.
+- `reset_session` is a no-op 200 (no reset sentinel is logged), and the
+  workspace shows a "Read-only" badge in place of the Reset button.
+- Because a read-only session's `db_file_path` *is* the template,
+  `lab_cleanup.delete_session_file_with_retry` refuses to delete anything outside
+  `<LAB_DB_PATH>/sessions/`. That guard is what keeps stop/exit/reset/assessment
+  finalisation from deleting the template. `delete_lab_template` has its own path
+  and still removes it when a lab is deleted.
+- Flipping the flag in `update_lab` terminates all active sessions (after the
+  commit), since a session's path depends on the mode. Assessment clones copy
+  the flag. Migration: `run_add_read_only_migration.py` /
+  `migrations/add_read_only_column.sql`.
+- Tests: `backend/tests/test_lab_read_only.py`.
 
 **Graph Labs** (`Lab.lab_type = "graph"`) are the same template/session pattern
 applied to a different backend: `utils/graph_db_manager.py` builds the template
@@ -969,25 +994,33 @@ meet inside the *next* chat turn's prompt:**
    calls an LLM (§5.2) — `apply_attempt()` is pure arithmetic over the DB, which
    is exactly what makes `backend/tests/test_akela_agents.py` able to assert
    exact mastery values without mocking anything.
-2. **Scaffolding level, recomputed at the *start* of every adaptive chat turn**
-   — not by the mastery update above, and not on a schedule. Every call to
-   `sql_tutor_adaptive.prepare_turn()` (i.e. every message sent while
-   `SQL_TUTOR_ADAPTIVE` is on) re-derives the level from whatever the student's
-   `ConceptMastery` streaks currently say, via
-   `scaffolding_engine.compute_next_level(current_level, consecutive_successes,
+2. **Scaffolding level, updated once per graded submission, per concept** —
+   in the same `apply_attempt()` pass, right after each concept's streaks
+   change, via `scaffolding_engine.apply_attempt_transition()`. It applies
+   `compute_next_level(current_level, consecutive_successes,
    consecutive_failures)`: failures take precedence over successes (a
    `SCAFFOLDING_DOWNGRADE_STREAK`-length failure streak drops support one level,
    checked first), and a `SCAFFOLDING_UPGRADE_STREAK`-length success streak
    fades support one level, over the four ordered levels `full → guided →
-   minimal → independent`. The **active concept** for a question is simply its
-   highest-weight tag (`resolve_active_concept` — untagged questions never
-   move off the default `full` level, since there's no mastery to key off of).
-   The level itself is persisted on `SqlTutorConversation.scaffolding_level`
-   (one row per `(user, question)`, created lazily on first adaptive turn) so
-   it survives across turns without being recomputed from scratch — but the
-   *computation itself* re-runs every turn against live streak data, it isn't
-   just read back unchanged. A transition logs an `EVENT_SCAFFOLDING_CHANGED`
-   telemetry event carrying `{from_level, to_level}`.
+   minimal → independent`. A transition **consumes** the streak that caused it
+   (resets that counter to 0), so 3 successes move exactly one level and the
+   next step needs a fresh streak. The level is persisted on
+   `ConceptMastery.scaffolding_level`, so it follows the student to every
+   question tagged with that concept rather than restarting at `full` per
+   question. Rows that predate the column have it NULL and are seeded from
+   `mastery_level` using the `mastery_band` thresholds (novice → full,
+   developing → guided, proficient → minimal, mastered → independent), then
+   persisted on the next attempt. A transition logs an
+   `EVENT_SCAFFOLDING_CHANGED` telemetry event carrying `{from_level,
+   to_level}`, keyed by `question_id` and `concept_id`.
+
+   Chat turns only **read** the level: `sql_tutor_adaptive.prepare_turn()`
+   looks it up for the question's **active concept** (its highest-weight tag,
+   `resolve_active_concept` — untagged questions always use the default
+   `full`) and copies it onto `SqlTutorConversation.scaffolding_level` as a
+   snapshot of the level that turn was tutored at (the research export's
+   per-conversation distribution and productive-friction buckets group by
+   that snapshot). Sending more chat messages never changes the level.
 
 **SOLO classification runs asynchronously per message and is deliberately
 consumed one turn late.** When a student sends a chat message,
@@ -1076,10 +1109,11 @@ path at all:
   "no_class_group"}`) below `PEER_BENCHMARK_MIN_COHORT`, rather than ever
   showing a computed average for a cohort small enough to identify a specific
   classmate.
-- **`GET /lad/scaffolding/{question_id}`** — the current scaffolding level for
-  that (student, question) pair, read straight off `SqlTutorConversation`
-  (defaulting to `"full"` if no adaptive conversation has started yet, and
-  never creating one just to answer this read) — this is what drives
+- **`GET /lad/scaffolding/{question_id}`** — the student's current scaffolding
+  level on that question's active concept, read off `ConceptMastery` (so it is
+  right before the first tutor message on a new question; `"full"` if the
+  question is untagged or the concept has never been attempted, and never
+  creating a row just to answer this read) — this is what drives
   `components/workspace/ScaffoldingIndicator.tsx` in the chat tab, the one
   place a student sees any signal from this system while actually working a
   question.
@@ -1316,6 +1350,20 @@ handling in §6.3.4. It refuses to run over an existing grade unless
 carries `added_by_staff_id`/`added_reason` so a staff-added submission is
 auditable as such even though it's otherwise identical to a student's own.
 
+**Student flags** (`services/assessment_flags.py`, table
+`assessment_student_flags`) let staff mark one student on one assessment with
+an optional note, from the Student Activity page or from the dashboard
+Assessments tab (per-question list and group breakdown). The flag is a staff
+note, not attempt data: a reset keeps it, a clone does not copy it, and
+students never see it. One row per (assessment, student); `set_flag` is an
+upsert (same pattern as `user_preferences.set_value`), so a second flag
+replaces the note. The two student-list endpoints add `flag` to each row, and
+the per-question list also adds `user_id`, so staff can flag a registered
+student who never joined. On the frontend, `invalidateAssessmentStudentQueries`
+(`components/admin/StudentFlagModal.tsx`) drops the unmounted cached lists and
+refetches the mounted ones, because `refetchOnMount` is off app-wide (§7).
+Postgres needs `run_assessment_student_flags_migration.py` once before deploy.
+
 ### 6.6.5 Assessment reset: what "clean slate" actually deletes
 
 `services/assessment_reset.py::reset_student_attempt` is the staff action that
@@ -1478,7 +1526,10 @@ which is a meaningfully different shape from Questions:
   against their session-scoped database copy (§6.2), dispatching to
   `LabQueryExecutor` or `GraphQueryExecutor` by `lab.lab_type`, and logs a
   `LabAttempt` row. This is exploratory — it's how a student runs a query at
-  all, correct or not, task-related or not.
+  all, correct or not, task-related or not. **Exception:** for read-only SQL
+  labs (`Lab.read_only`, §6.2) it runs against the shared template through
+  `execute_lab_query(..., read_only=True)`. That accepts read-only statements
+  only, on a `mode=ro` connection, exactly as SQL Questions do.
 - `POST /labs/tasks/submit` is the actual grading step, and it is **not** a
   second query execution**: it takes the `columns`/`results` the *client already
   received* from a prior `/execute` call, hashes them

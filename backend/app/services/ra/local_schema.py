@@ -25,7 +25,12 @@ logger = logging.getLogger(__name__)
 # (table, column, SQL type and default) — added when missing.
 _COLUMNS = (
     ("ra_questions", "assessment_step_direction", "INTEGER NOT NULL DEFAULT 0"),
+    ("ra_questions", "example_data_sql", "TEXT"),
     ("ra_attempts", "part_id", "INTEGER REFERENCES ra_question_parts(id)"),
+    ("ra_questions", "answer_format", "VARCHAR(20) NOT NULL DEFAULT 'mixed'"),
+    ("ra_question_parts", "steps_json", "TEXT"),
+    ("ra_attempts", "step_answers_json", "TEXT"),
+    ("ra_attempts", "marks_earned", "INTEGER"),
 )
 _LOCK_KEY = 727_001          # pg_advisory_lock key, private to this upgrade
 
@@ -33,8 +38,9 @@ _LOCK_KEY = 727_001          # pg_advisory_lock key, private to this upgrade
 def _tables():
     from app.models.ra_attempt import RAAttempt
     from app.models.ra_question import RAQuestion
+    from app.models.ra_bagheera_message import RABagheeraMessage
     from app.models.ra_question_part import RAQuestionPart
-    return [RAQuestion.__table__, RAQuestionPart.__table__, RAAttempt.__table__]
+    return [RAQuestion.__table__, RAQuestionPart.__table__, RAAttempt.__table__, RABagheeraMessage.__table__]
 
 
 def _add_columns(conn: Connection) -> None:

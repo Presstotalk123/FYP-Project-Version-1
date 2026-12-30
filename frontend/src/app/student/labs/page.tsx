@@ -8,6 +8,8 @@ import { UserRole } from '@/types/user.types';
 import { Lab } from '@/types/lab.types';
 import { labService } from '@/services/lab.service';
 import { queryKeys } from '@/services/query-keys';
+import { useStarBadges } from '@/hooks/use-star-badges';
+import { StarBadge } from '@/components/common/StarBadge';
 
 const IconRefresh = () => (
   <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -33,6 +35,7 @@ export default function StudentLabsPage() {
   // staff labs cache even though they share the /labs endpoint.
   const labsQuery = useQuery({ queryKey: queryKeys.studentLabs, queryFn: () => labService.getLabs() });
   const labs = labsQuery.data ?? [];
+  const { starsFor, labTooltip } = useStarBadges();
   const loading = labsQuery.isLoading;
   const error = labsQuery.error
     ? ((labsQuery.error as { response?: { data?: { detail?: string } } }).response?.data?.detail || 'Failed to load labs')
@@ -103,6 +106,7 @@ export default function StudentLabsPage() {
                       {lab.lab_type === 'graph' && (
                         <span className="badge brand-badge">Graph</span>
                       )}
+                      <StarBadge stars={starsFor('lab', lab.id)} title={labTooltip} />
                     </div>
                   </div>
                   <p style={{ fontSize: 14, color: 'var(--text-muted)', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>

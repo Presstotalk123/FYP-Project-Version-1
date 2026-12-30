@@ -11,6 +11,7 @@ class LabCreate(BaseModel):
     schema_sql: str = Field(..., min_length=1)
     sample_data_sql: str = Field(..., min_length=1)
     lab_type: str = Field(default="sql", pattern="^(sql|graph)$")
+    read_only: bool = False
 
 
 class LabUpdate(BaseModel):
@@ -19,6 +20,7 @@ class LabUpdate(BaseModel):
     description: Optional[str] = Field(None, min_length=1)
     schema_sql: Optional[str] = Field(None, min_length=1)
     sample_data_sql: Optional[str] = Field(None, min_length=1)
+    read_only: Optional[bool] = None
 
 
 class LabListItem(BaseModel):
@@ -30,6 +32,7 @@ class LabListItem(BaseModel):
     is_running: bool
     hide_correctness: bool = False
     disable_ai_assist: bool = False
+    read_only: bool = False
     lab_type: str = "sql"
     created_at: datetime
     updated_at: datetime
@@ -47,6 +50,7 @@ class LabDetail(BaseModel):
     is_running: bool
     hide_correctness: bool = False
     disable_ai_assist: bool = False
+    read_only: bool = False
     lab_type: str = "sql"
     template_db_path: str
     schema_sql: str
@@ -68,6 +72,7 @@ class LabResponse(BaseModel):
     is_running: bool
     hide_correctness: bool = False
     disable_ai_assist: bool = False
+    read_only: bool = False
     lab_type: str = "sql"
     created_at: datetime
     updated_at: datetime
@@ -112,6 +117,9 @@ class LabExecuteResponse(BaseModel):
     execution_time_ms: float
     row_count: int
     error_message: Optional[str] = None
+    # Row values by column position, for display only — `results` collides when column names
+    # repeat. None when there is no positional data (errors, graph labs).
+    rows: Optional[List[List[Any]]] = None
     # Assessment deadline after crediting this query's time; None outside a timed assessment.
     # Lets the frontend resume its countdown without a separate session round-trip.
     assessment_end_time: Optional[datetime] = None

@@ -42,10 +42,12 @@ import { AssessmentTimer } from '@/components/assessment/AssessmentTimer';
 import { QuestionWeightBadge } from '@/components/assessment/QuestionWeightBadge';
 import { QuestionNavigator } from '@/components/assessment/QuestionNavigator';
 import { useAssessmentTimer } from '@/contexts/AssessmentTimerContext';
+import { refreshStars } from '@/hooks/use-my-stars';
 import { useAssessmentProgress } from '@/contexts/AssessmentProgressContext';
 import { useRunCooldown } from '@/hooks/use-run-cooldown';
 import { useBlockBrowserBack } from '@/hooks/use-block-browser-back';
 import { useWarnBeforeUnload } from '@/hooks/use-warn-before-unload';
+import { useBlockExternalPaste } from '@/hooks/use-block-external-paste';
 import { checkSqlSyntax } from '@/utils/sqlSyntaxCheck';
 
 interface LabWorkspaceProps {
@@ -93,6 +95,10 @@ export function LabWorkspace({
   const [isExiting, setIsExiting] = useState(false);
   const [databaseState, setDatabaseState] = useState<DatabaseState | null>(null);
   const [isLoadingDatabase, setIsLoadingDatabase] = useState(false);
+  // SQL labs only, when the assessment's Anti-cheat setting is on — graph labs share this
+  // workspace but keep paste unrestricted.
+  const blockExternalPaste = inAssessment && lab?.lab_type === 'sql' && progress.antiCheat;
+  useBlockExternalPaste(blockExternalPaste);
 
   // Task state
   const [tasks, setTasks] = useState<LabTask[]>([]);
@@ -761,7 +767,15 @@ export function LabWorkspace({
   };
 
   const handleSubmitToTask = async (taskId: number) => {
-    if (!result || !sessionId || !query.trim()) return;
+    if (!result || !sessionId) return;
+    if (!query.trim()) {
+      notifications.show({
+        title: 'Missing Query',
+        message: 'The query editor is empty. Write or restore the query that produced this result before submitting.',
+        color: 'yellow',
+      });
+      return;
+    }
 
     // Clear any previous review when a new submission starts
     setLabReviewData(null);
@@ -793,6 +807,8 @@ export function LabWorkspace({
           message: response.message,
           color: response.is_correct ? 'green' : 'red',
         });
+        // Stars are for practice only; a solved task may have earned some.
+        if (response.is_correct && !inAssessment) refreshStars(queryClient);
       }
 
       // Trigger AI review in background for wrong submissions
@@ -887,15 +903,22 @@ export function LabWorkspace({
             <QuestionWeightBadge weight={weight} />
           </div>
         )}
-        <button
-          className="btn btn-secondary"
-          style={{ minHeight: 34, padding: '0 12px', fontSize: 13 }}
-          onClick={handleReset}
-          disabled={isResetting}
-        >
-          <IconRefresh />
-          {isResetting ? 'Resetting…' : 'Reset Database'}
-        </button>
+        {lab.read_only ? (
+          // Read-only labs query the shared template directly, so there is nothing to reset.
+          <span className="badge neutral" title="Only read-only queries (SELECT, WITH, …) can be run in this lab">
+            Read-only
+          </span>
+        ) : (
+          <button
+            className="btn btn-secondary"
+            style={{ minHeight: 34, padding: '0 12px', fontSize: 13 }}
+            onClick={handleReset}
+            disabled={isResetting}
+          >
+            <IconRefresh />
+            {isResetting ? 'Resetting…' : 'Reset Database'}
+          </button>
+        )}
         <button
           className="btn btn-brand"
           style={{ minHeight: 34, padding: '0 12px', fontSize: 13 }}
@@ -1027,6 +1050,7 @@ export function LabWorkspace({
             labType={lab?.lab_type ?? 'sql'}
             isCoolingDown={isCoolingDown}
             isBagheeraActive={isBagheeraActive}
+            disableContextMenu={blockExternalPaste}
           />
         </Box>
 

@@ -1,6 +1,9 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { StudentPracticeCompetition } from '@/components/competition/PracticeCompetitionCard';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { normalizationService } from '@/services/normalization.service';
+import { useAuth } from '@/contexts/AuthContext';
 import { useRouter } from 'next/navigation';
 import { useDebouncedValue } from '@mantine/hooks';
 import { Popover } from '@mantine/core';
@@ -17,17 +20,26 @@ import { attemptService } from '@/services/attempt.service';
 import { erDiagramService } from '@/services/er-diagram.service';
 import { settingsService } from '@/services/settings.service';
 import { loginActivityService } from '@/services/loginActivity.service';
+import { ladService } from '@/services/lad.service';
 import { queryKeys } from '@/services/query-keys';
 import { byReadmeOrder } from '@/utils/questionOrder';
+import { QuestionConceptRef } from '@/types/question.types';
+import { ConceptFilterList, ConceptListToggle } from '@/components/common/ConceptFilterList';
+// Relational Algebra (FYP): a category of this list while RA is switched on.
+import {
+  RA_CATEGORY, RA_CATEGORY_LABEL, RaCardBadges, raCategoryFromUrl, raQuestionUrl, raStudentItems, useRaQuestions,
+} from '@/components/ra/raProblems';
 import { useERAbility } from '@/hooks/use-er-ability';
+import { useStarBadges } from '@/hooks/use-star-badges';
+import { StarBadge, starsSuffix } from '@/components/common/StarBadge';
 import { toERQuestionSubject } from '@/permissions/er-ability';
 
 // The pooled-questions shape mirrors /admin/problems: every source is mapped
 // into one uid-namespaced row list, sorted in DATABASE_README_EN.md order (see
 // byReadmeOrder), and category / search / difficulty all filter client-side
 // across the pool. Labs and assessments deliberately stay on their own pages.
-type StudentProblemType = 'sql-question' | 'erd-question';
-type CategoryFilter = 'all' | 'sql' | 'erd';
+type StudentProblemType = 'normalization-question' | 'sql-question' | 'erd-question' | 'ra-question';
+type CategoryFilter = 'normalization' | 'all' | 'sql' | 'erd' | typeof RA_CATEGORY;
 
 interface PooledQuestion {
   uid: string;
@@ -42,11 +54,19 @@ interface PooledQuestion {
   // SQL questions imported from LeetCode carry a problem number; ERD questions leave it
   // undefined and sort in the non-LeetCode group (see byReadmeOrder).
   leetcode_id?: number | null;
+  // SQL only: concept tags, for the concept filter under "SQL".
+  concepts?: QuestionConceptRef[];
   completed?: boolean;
   attempts_count?: number;
   /** ERD only. SQL counts its attempts; ERD records no per-attempt tally, so all
    *  the list can say is that something was graded but did not pass. */
   attempted?: boolean;
+  /** RA only: sub-questions on one schema, and how many the student has solved. */
+  target?: string;
+  bestScore?: number | null;
+  feedbackHidden?: boolean;
+  parts_total?: number;
+  parts_solved?: number;
 }
 
 const difficultyClass: Record<string, string> = {
@@ -104,12 +124,21 @@ const IconCalendar = () => (
 export default function StudentDashboard() {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const normalization = useQuery({ queryKey: queryKeys.normalizationQuestions(user?.id ?? 0), queryFn: normalizationService.list, refetchOnMount: true });
+  const normalizationProgress = useQuery({ queryKey: queryKeys.normalizationProgress(user?.id ?? 0), queryFn: normalizationService.progress, refetchOnMount: true });
   const ability = useERAbility();
   const [category, setCategory] = useState<CategoryFilter>('all');
+  const { starsFor } = useStarBadges();
+  // SQL concept id, only meaningful while category is 'sql'.
+  const [concept, setConcept] = useState<number | null>(null);
+  // Survives category switches, so collapsing once keeps it collapsed.
+  const [conceptsOpen, setConceptsOpen] = useState(true);
   const [difficulty, setDifficulty] = useState<string>('all');
   const [search, setSearch] = useState('');
   const [debouncedSearch] = useDebouncedValue(search, 500);
   const [deletingErdId, setDeletingErdId] = useState<number | null>(null);
+  const ra = useRaQuestions();
 
   // Session-cached (see providers.tsx). SQL is fetched once UNFILTERED — all
   // filtering is client-side across the pool, matching /admin/problems — so the
@@ -117,13 +146,17 @@ export default function StudentDashboard() {
   // invalidation still hits it). Progress is invalidated when a question is
   // solved in the workspace; `erdQuestions` is shared with the staff Problems
   // page and force-refetched by ERQuestionForm after a save.
+  // refetchOnMount: true reloads a list on return only if a workspace marked it out
+  // of date (data stays "fresh" until then), so "✓ Completed" shows without a reload.
   const questionsQuery = useQuery({
     queryKey: queryKeys.studentQuestions({ difficulty: 'all', search: '' }),
     queryFn: () => questionService.getQuestions({}),
+    refetchOnMount: true,
   });
   const progressQuery = useQuery({
     queryKey: queryKeys.studentProgress,
     queryFn: () => attemptService.getProgress(),
+    refetchOnMount: true,
   });
   const erdQuery = useQuery({
     queryKey: queryKeys.erdQuestions,
@@ -132,6 +165,7 @@ export default function StudentDashboard() {
   const erdProgressQuery = useQuery({
     queryKey: queryKeys.studentErdProgress,
     queryFn: () => erDiagramService.getProgress(),
+    refetchOnMount: true,
   });
   // Decides whether the author badge is worth showing (see the badge row below).
   // Deliberately not in the loading gate: the list must not wait on it, and until
@@ -141,6 +175,12 @@ export default function StudentDashboard() {
     queryFn: () => settingsService.getErdSettings(),
   });
   const showAuthorBadge = erdSettingsQuery.data?.student_authoring_enabled ?? false;
+  // Names and groups for the concept filter. Like the settings query, kept out of
+  // the loading gate: if it fails, only the concept sub-list is missing.
+  const conceptsQuery = useQuery({
+    queryKey: queryKeys.ladConcepts,
+    queryFn: () => ladService.listConcepts(),
+  });
 
   // Login-activity streak + calendar. `calMonth` is the month the calendar is
   // showing (1-12); paging the calendar refetches only that month's active days,
@@ -192,6 +232,7 @@ export default function StudentDashboard() {
           difficulty: q.difficulty.toLowerCase(),
           created_at: q.created_at,
           leetcode_id: q.leetcode_id,
+          concepts: q.concepts ?? [],
           completed: prog?.completed || false,
           attempts_count: prog?.attempts_count || 0,
         };
@@ -211,34 +252,67 @@ export default function StudentDashboard() {
           attempted: prog !== undefined,
         };
       }),
+      ...(normalization.data ?? []).map(q => {
+        const p = normalizationProgress.data?.find(p => p.question_id === q.id);
+        return { uid: `normalization-${q.id}`, id: q.id, title: q.title, problemType: 'normalization-question' as StudentProblemType,
+          difficulty: q.difficulty, created_by: q.created_by, created_at: q.created_at, target: q.target_normal_form,
+          completed: p?.completed, attempted: (p?.attempt_count ?? 0) > 0, bestScore: p?.best_score, feedbackHidden: p?.feedback_hidden };
+      }),
+      ...raStudentItems(ra.questions),
     ].sort(byReadmeOrder);
-  }, [questionsQuery.data, erdQuery.data, progressQuery.data, erdProgressQuery.data]);
+  }, [questionsQuery.data, erdQuery.data, progressQuery.data, erdProgressQuery.data, ra.questions, normalization.data, normalizationProgress.data]);
 
   // Counts reflect the unfiltered pool, like the Problems sidebar.
   const categoryCounts = useMemo(() => {
     const sql = pool.filter((p) => p.problemType === 'sql-question').length;
     const erd = pool.filter((p) => p.problemType === 'erd-question').length;
-    return { all: pool.length, sql, erd };
+    const raCount = pool.filter((p) => p.problemType === 'ra-question').length;
+    return { all: pool.length, sql, erd, ra: raCount, normalization: pool.filter(p => p.problemType === 'normalization-question').length };
   }, [pool]);
+
+  // Questions per concept, over the unfiltered pool like the category counts.
+  const conceptCounts = useMemo(() => {
+    const counts = new Map<number, number>();
+    for (const p of pool) {
+      for (const t of p.concepts ?? []) counts.set(t.concept_id, (counts.get(t.concept_id) ?? 0) + 1);
+    }
+    return counts;
+  }, [pool]);
+
+  // Gated on the category too, so a concept can never narrow the ERD or All lists.
+  const activeConcept = category === 'sql' ? concept : null;
 
   const filtered = useMemo(() => {
     const term = debouncedSearch.trim().toLowerCase();
-    return pool.filter((p) => {
+    const weightOf = (p: PooledQuestion) =>
+      p.concepts?.find((t) => t.concept_id === activeConcept)?.weight;
+
+    const rows = pool.filter((p) => {
+      if (category === 'normalization' && p.problemType !== 'normalization-question') return false;
       if (category === 'sql' && p.problemType !== 'sql-question') return false;
       if (category === 'erd' && p.problemType !== 'erd-question') return false;
+      if (category === RA_CATEGORY && p.problemType !== 'ra-question') return false;
+      if (activeConcept !== null && weightOf(p) === undefined) return false;
       if (term && !p.title.toLowerCase().includes(term)) return false;
       if (difficulty !== 'all' && p.difficulty !== difficulty) return false;
       return true;
     });
-  }, [pool, category, debouncedSearch, difficulty]);
 
-  const loading = questionsQuery.isLoading || progressQuery.isLoading || erdQuery.isLoading;
-  const loadError = questionsQuery.error || progressQuery.error || erdQuery.error;
+    // Most relevant first: questions where the concept is central (high weight)
+    // before ones that only touch it, README order within the same weight.
+    if (activeConcept === null) return rows;
+    return rows.sort((a, b) => (weightOf(b) ?? 0) - (weightOf(a) ?? 0) || byReadmeOrder(a, b));
+  }, [pool, category, activeConcept, debouncedSearch, difficulty]);
+
+  const loading = (category === 'normalization' && (normalization.isLoading || normalizationProgress.isLoading)) || questionsQuery.isLoading || progressQuery.isLoading || erdQuery.isLoading || ra.isLoading;
+  const loadError = questionsQuery.error || progressQuery.error || erdQuery.error || ra.error;
   const error = loadError
     ? ((loadError as { response?: { data?: { detail?: string } } }).response?.data?.detail || 'Failed to load questions')
     : null;
   const refreshing = questionsQuery.isFetching || progressQuery.isFetching || erdQuery.isFetching;
   const refresh = () => {
+    normalization.refetch();
+    normalizationProgress.refetch();
     questionsQuery.refetch();
     progressQuery.refetch();
     erdQuery.refetch();
@@ -280,16 +354,26 @@ export default function StudentDashboard() {
       const raw = window.sessionStorage.getItem(FILTER_STORAGE_KEY);
       if (raw) {
         const saved = JSON.parse(raw);
-        if (saved.category === 'all' || saved.category === 'sql' || saved.category === 'erd') {
+        if (saved.category === 'all' || saved.category === 'sql' || saved.category === 'erd'
+          || saved.category === 'normalization' || saved.category === RA_CATEGORY) {
           setCategory(saved.category);
+        }
+        // A concept only applies under SQL, so one saved beside another category is dropped.
+        if (saved.category === 'sql' && typeof saved.concept === 'number') {
+          setConcept(saved.concept);
         }
         if (['all', 'easy', 'medium', 'hard'].includes(saved.difficulty)) {
           setDifficulty(saved.difficulty);
+        }
+        if (typeof saved.conceptsOpen === 'boolean') {
+          setConceptsOpen(saved.conceptsOpen);
         }
       }
     } catch {
       // best-effort only — never let bad storage break the page
     }
+    // The old /ra page sends students here with ?category=ra; that wins over storage.
+    if (raCategoryFromUrl()) setCategory(RA_CATEGORY);
   }, []);
 
   // Persist on change. Skip the very first render so the default `all`/`all`
@@ -304,12 +388,12 @@ export default function StudentDashboard() {
     try {
       window.sessionStorage.setItem(
         FILTER_STORAGE_KEY,
-        JSON.stringify({ category, difficulty }),
+        JSON.stringify({ category, concept, conceptsOpen, difficulty }),
       );
     } catch {
       // best-effort only
     }
-  }, [category, difficulty]);
+  }, [category, concept, conceptsOpen, difficulty]);
 
   const handleQuestionClick = (item: PooledQuestion) => {
     try {
@@ -317,7 +401,8 @@ export default function StudentDashboard() {
     } catch {
       // best-effort only — never block navigation on storage failures
     }
-    router.push(item.problemType === 'erd-question' ? `/er-diagram/${item.id}` : `/student/workspace/${item.id}`);
+    router.push(item.problemType === 'normalization-question' ? `/student/workspace/${item.id}?type=normalization` : item.problemType === 'erd-question' ? `/er-diagram/${item.id}`
+      : item.problemType === 'ra-question' ? raQuestionUrl(item.id) : `/student/workspace/${item.id}`);
   };
 
   const handleDeleteErdQuestion = async (questionId: number) => {
@@ -343,16 +428,20 @@ export default function StudentDashboard() {
 
   const categories: { key: CategoryFilter; label: string; count: number }[] = [
     { key: 'all', label: 'All questions', count: categoryCounts.all },
+    { key: 'normalization', label: 'Normalization', count: categoryCounts.normalization },
     { key: 'sql', label: 'SQL', count: categoryCounts.sql },
     { key: 'erd', label: 'ERD', count: categoryCounts.erd },
+    ...(ra.enabled ? [{ key: RA_CATEGORY, label: RA_CATEGORY_LABEL, count: categoryCounts.ra }] : []),
   ];
 
   return (
     <ProtectedRoute requiredRole={UserRole.STUDENT}>
       <DashboardLayout>
+        <StudentPracticeCompetition />
         <div style={{ display: 'flex', gap: '28px', alignItems: 'flex-start', minHeight: '100%' }}>
           {/* Left category sidebar — same anatomy as /admin/problems */}
-          <div style={{ width: '180px', flexShrink: 0, display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          {/* Scrolls on its own once the SQL concept list makes it taller than the viewport. */}
+          <div style={{ width: '180px', flexShrink: 0, display: 'flex', flexDirection: 'column', gap: '8px', position: 'sticky', top: '84px', alignSelf: 'flex-start', maxHeight: 'calc(100vh - 100px)', overflowY: 'auto' }}>
             <span style={{ fontSize: '12px', fontWeight: 650, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '4px', padding: '0 12px', letterSpacing: '0.05em' }}>
               Categories
             </span>
@@ -360,10 +449,18 @@ export default function StudentDashboard() {
               {categories.map((cat) => {
                 const active = category === cat.key;
                 return (
+                  <Fragment key={cat.key}>
+                  {/* A wrapper rather than nesting: the SQL row's collapse toggle is
+                      a button too, and buttons can't contain buttons. */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '2px' }}>
                   <button
-                    key={cat.key}
-                    onClick={() => setCategory(cat.key)}
+                    onClick={() => {
+                      setCategory(cat.key);
+                      setConcept(null);
+                    }}
                     style={{
+                      flex: 1,
+                      minWidth: 0,
                       display: 'flex',
                       justifyContent: 'space-between',
                       alignItems: 'center',
@@ -383,6 +480,20 @@ export default function StudentDashboard() {
                     <span>{cat.label}</span>
                     <span style={{ fontSize: '12px', opacity: 0.8 }}>{cat.count}</span>
                   </button>
+                  {cat.key === 'sql' && active && conceptCounts.size > 0 && (conceptsQuery.data?.length ?? 0) > 0 && (
+                    <ConceptListToggle open={conceptsOpen} onToggle={() => setConceptsOpen((o) => !o)} />
+                  )}
+                  </div>
+                  {cat.key === 'sql' && active && (
+                    <ConceptFilterList
+                      concepts={conceptsQuery.data ?? []}
+                      counts={conceptCounts}
+                      selected={concept}
+                      onSelect={setConcept}
+                      collapsed={!conceptsOpen}
+                    />
+                  )}
+                  </Fragment>
                 );
               })}
             </div>
@@ -494,6 +605,9 @@ export default function StudentDashboard() {
             )}
 
             {/* Pooled questions grid */}
+            {!!(normalization.error || normalizationProgress.error) && <div className="da-alert alert-info" role="alert">
+              {normalization.error ? 'Normalization questions are temporarily unavailable. You can still use the other question types.' : 'Normalization progress could not be loaded. You can still open questions.'}
+            </div>}
             {!loading && !error && (
               filtered.length === 0 ? (
                 <p style={{ color: 'var(--text-muted)', textAlign: 'center', marginTop: 40 }}>
@@ -509,7 +623,8 @@ export default function StudentDashboard() {
                       role="button"
                       tabIndex={0}
                       onKeyDown={(e) => e.key === 'Enter' && handleQuestionClick(item)}
-                      aria-label={`${item.problemType === 'erd-question' ? 'ER question' : 'Question'}: ${item.title}`}
+                      aria-label={`${item.problemType === 'erd-question' ? 'ER question'
+                        : item.problemType === 'ra-question' ? 'Relational algebra question' : 'Question'}: ${item.title}`}
                     >
                       <div className="button-row" style={{ marginBottom: 8 }}>
                         {/* Clamped to two lines, as this title was when it sat in
@@ -582,14 +697,35 @@ export default function StudentDashboard() {
                         {item.problemType === 'sql-question' && (
                           <span className="badge badge-info">SQL</span>
                         )}
+                        {item.problemType === 'normalization-question' && <>
+                          <span className="badge badge-info">Normalization · {item.target}</span>
+                          {item.feedbackHidden ? item.attempted && <span className="badge neutral">Submitted</span>
+                            : <span className="badge neutral">{item.completed ? 'Completed' : item.attempted ? 'Attempted' : 'New'}{item.bestScore != null ? ` · ${item.bestScore}%` : ''}</span>}
+                        </>}
+                        {item.problemType === 'ra-question' && (
+                          <span className="badge badge-ra">RA</span>
+                        )}
                         <span className={`badge ${difficultyClass[item.difficulty] || 'neutral'}`}>
                           {capitalize(item.difficulty)}
                         </span>
+                        {/* Each problem type has its own id space, so the lookup must use
+                            the card's own kind. RA's badge is in RaCardBadges. SQL/ERD merge
+                            into their green Completed badge; normalization's status badge
+                            is neutral, so its stars stay a badge of their own. */}
+                        {(item.problemType === 'sql-question' || item.problemType === 'erd-question') && (
+                          <StarBadge
+                            stars={starsFor(item.problemType === 'erd-question' ? 'er_question' : 'question', item.id)}
+                            mergedIntoCompleted={item.completed}
+                          />
+                        )}
+                        {item.problemType === 'normalization-question' && !item.feedbackHidden && (
+                          <StarBadge stars={starsFor('normalization_question', item.id)} />
+                        )}
                         {item.problemType === 'sql-question' &&
                           (item.completed ? (
                             <span className="badge badge-success">
                               <IconCheck />
-                              Completed
+                              Completed{starsSuffix(starsFor('question', item.id))}
                             </span>
                           ) : (item.attempts_count || 0) > 0 ? (
                             <span className="badge neutral">
@@ -604,11 +740,19 @@ export default function StudentDashboard() {
                           (item.completed ? (
                             <span className="badge badge-success">
                               <IconCheck />
-                              Completed
+                              Completed{starsSuffix(starsFor('er_question', item.id))}
                             </span>
                           ) : item.attempted ? (
                             <span className="badge neutral">Attempted</span>
                           ) : null)}
+                        {item.problemType === 'ra-question' && (
+                          <RaCardBadges item={item} completedBadge={(
+                            <span className="badge badge-success">
+                              <IconCheck />
+                              Completed{starsSuffix(starsFor('ra_question', item.id))}
+                            </span>
+                          )} />
+                        )}
                       </div>
                     </article>
                   ))}

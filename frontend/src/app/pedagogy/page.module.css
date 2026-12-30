@@ -1,0 +1,276 @@
+/* Pedagogy page. Shares the home page's sections, panels and buttons (../page.module.css). */
+.hero {
+  padding-bottom: 72px;
+}
+
+.index {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  max-width: 1180px;
+  margin: 56px auto 0;
+  text-align: left;
+}
+
+.index a {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px;
+  border: 1px solid #e3dcef;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.85);
+  transition:
+    transform 150ms ease,
+    border-color 150ms ease;
+}
+
+.index a:hover {
+  transform: translateY(-2px);
+  border-color: #cdb9e6;
+}
+
+.index span {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  color: #8458b3;
+}
+
+.index b {
+  font-size: 15px;
+  color: #1d1426;
+}
+
+.index em {
+  font-size: 13px;
+  font-style: normal;
+  color: #6a6476;
+}
+
+.principleHead {
+  position: relative;
+}
+
+.number {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 15px;
+  font-weight: 700;
+  color: #b08bd8;
+}
+
+/* Constrained assistance */
+.split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+
+.checks {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.checks li {
+  position: relative;
+  padding-left: 30px;
+  font-size: 15.5px;
+  line-height: 1.5;
+  color: #1d1426;
+}
+
+.checks li::before {
+  content: "✓";
+  position: absolute;
+  left: 0;
+  top: 1px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #dcfce7;
+  color: #166534;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.crosses li::before {
+  content: "✕";
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.exchange {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 16px;
+  border-radius: 14px;
+  background: #fbfafd;
+  border: 1px solid #ece6f4;
+}
+
+.ask {
+  align-self: flex-end;
+  padding: 8px 14px;
+  border-radius: 14px 14px 4px 14px;
+  background: #8458b3;
+  color: #fff;
+  font-size: 14.5px;
+}
+
+.answer {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 92%;
+  padding: 10px 14px;
+  border-radius: 4px 14px 14px 14px;
+  background: #fff;
+  border: 1px solid #ece6f4;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: #1d1426;
+}
+
+.answer b {
+  font-size: 12px;
+  color: #5b2e89;
+}
+
+/* Externalised structure */
+.shots {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.shot {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #e3dcef;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.shot img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  background: #fff;
+  border-bottom: 1px solid #ece6f4;
+}
+
+.shot figcaption {
+  padding: 14px 16px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #1d1426;
+}
+
+/* Two tutors */
+.tableWrap {
+  overflow-x: auto;
+  border: 1px solid #e3dcef;
+  border-radius: 18px;
+  background: #fff;
+}
+
+.table {
+  width: 100%;
+  min-width: 720px;
+  border-collapse: collapse;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.table th,
+.table td {
+  padding: 18px 20px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid #f0ebf6;
+}
+
+.table thead th {
+  font-size: 14px;
+  font-weight: 700;
+  color: #1d1426;
+  background: #faf7fd;
+  white-space: nowrap;
+}
+
+.table thead img {
+  vertical-align: -6px;
+  margin-right: 6px;
+}
+
+.table tbody th {
+  width: 22%;
+  font-weight: 700;
+  color: #5b2e89;
+}
+
+.table td {
+  color: #4d4659;
+}
+
+.table tbody tr:last-child th,
+.table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+/* CTA — doubled class so it wins over home's .finalInner whatever the load order */
+.cta.cta {
+  grid-template-columns: 1fr;
+  text-align: left;
+}
+
+.ctaRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px;
+}
+
+.ctaGhost {
+  font-size: 15px;
+  font-weight: 650;
+  color: #e8def6;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+@media (max-width: 1080px) {
+  .index {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 860px) {
+  .split,
+  .shots {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .index {
+    grid-template-columns: 1fr 1fr;
+    margin-top: 40px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .index a {
+    transition: none;
+  }
+}

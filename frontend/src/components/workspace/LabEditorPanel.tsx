@@ -2,6 +2,7 @@
 
 import { Box } from '@mantine/core';
 import dynamic from 'next/dynamic';
+import { trackClipboardEditor } from '@/hooks/use-block-external-paste';
 
 const Editor = dynamic(() => import('@monaco-editor/react'), { ssr: false });
 
@@ -34,6 +35,8 @@ interface LabEditorPanelProps {
   isCoolingDown?: boolean;
   /** True while the "Ask Bagheera" chat tab is open — the AI tutor can see this query. */
   isBagheeraActive?: boolean;
+  /** Hides Monaco's context menu, whose Paste bypasses [[use-block-external-paste]]. */
+  disableContextMenu?: boolean;
 }
 
 export function LabEditorPanel({
@@ -46,6 +49,7 @@ export function LabEditorPanel({
   labType = 'sql',
   isCoolingDown = false,
   isBagheeraActive = false,
+  disableContextMenu = false,
 }: LabEditorPanelProps) {
   return (
     <div
@@ -110,6 +114,7 @@ export function LabEditorPanel({
           theme="vs-dark"
           value={query}
           onChange={(value) => onQueryChange(value || '')}
+          onMount={trackClipboardEditor}
           options={{
             minimap: { enabled: false },
             fontSize: 14,
@@ -120,6 +125,7 @@ export function LabEditorPanel({
             quickSuggestions: false,
             suggestOnTriggerCharacters: false,
             wordBasedSuggestions: 'off',
+            contextmenu: !disableContextMenu,
           }}
         />
       </Box>

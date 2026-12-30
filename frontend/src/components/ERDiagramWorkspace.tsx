@@ -35,11 +35,12 @@ import { DrawioBoard, type DrawioBoardHandle } from "@/components/DrawioBoard";
 import { DrawioFocusLayout, type DrawioFocusLayoutHandle } from "@/components/DrawioFocusLayout";
 import drawioTheme from "@/components/DrawioTheme.module.css";
 import {
+  buildRubricDeductionItems,
   buildRubricDisplayGroups,
   formatScoreValue,
   summarizeRubricStatuses,
 } from "@/utils/er-rubric-results";
-import { RubricDisplayGroups } from "@/components/RubricDisplayGroups";
+import { RubricDeductions, RubricDisplayGroups } from "@/components/RubricDisplayGroups";
 import { erDiagramService } from "@/services/er-diagram.service";
 import { useErDraft } from "@/hooks/use-er-draft";
 import { useRunCooldown } from "@/hooks/use-run-cooldown";
@@ -47,6 +48,11 @@ import { useErImageDraft } from "@/hooks/use-er-image-draft";
 import { useErdGuideDismissed } from "@/hooks/use-erd-guide";
 import { useBlockBrowserBack } from "@/hooks/use-block-browser-back";
 import { useWarnBeforeUnload } from "@/hooks/use-warn-before-unload";
+import { useStarBadges } from "@/hooks/use-star-badges";
+import { refreshStars } from "@/hooks/use-my-stars";
+import { useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "@/services/query-keys";
+import { StarBadge } from "@/components/common/StarBadge";
 import type {
   ERRubricJson,
   ERSubmissionRequest,
@@ -194,6 +200,8 @@ export function ERDiagramWorkspace({ question, weight, backUrl }: WorkspaceProps
   const timer = useAssessmentTimer();
   useBlockBrowserBack(!!backUrl);
   useWarnBeforeUnload(!!backUrl);
+  const { starsFor } = useStarBadges();
+  const queryClient = useQueryClient();
   const [submissionMode, setSubmissionMode] = useState<"drawio" | "image" | null>(null);
   const [submissionImageFiles, setSubmissionImageFiles] = useState<File[]>([]);
   // Object URL for previewing the staged image (fresh drop or restored draft).
@@ -377,6 +385,10 @@ export function ERDiagramWorkspace({ question, weight, backUrl }: WorkspaceProps
     () => (rubricGroups ? summarizeRubricStatuses(rubricGroups).filter((item) => item.count > 0) : []),
     [rubricGroups],
   );
+  const rubricDeductionItems = useMemo(
+    () => buildRubricDeductionItems(latestStructuredOutput),
+    [latestStructuredOutput],
+  );
 
   useEffect(() => {
     if (!showRubricTab && rightPanelTab === "rubric") {
@@ -475,6 +487,12 @@ export function ERDiagramWorkspace({ question, weight, backUrl }: WorkspaceProps
       }
       setHasSubmittedAttempt(true);
       progress.markAttempted();
+      if (!timer.isAssessment) {
+        // The Problems list's "✓ Completed" comes from this; it reloads when next opened.
+        void queryClient.invalidateQueries({ queryKey: queryKeys.studentErdProgress });
+        // A pass may have earned stars (same rule as the server: the grade's label).
+        if (finalResult.structured_output?.score?.label === "pass") refreshStars(queryClient);
+      }
       // Count this successful submission toward the per-question cooldown (assessment
       // only). Registered on the success path — not in `finally` — so an errored or
       // interrupted submit never consumes one of the free attempts.
@@ -798,6 +816,8 @@ export function ERDiagramWorkspace({ question, weight, backUrl }: WorkspaceProps
               </Paper>
             ) : null}
 
+            <RubricDeductions items={rubricDeductionItems} />
+
             <RubricDisplayGroups groups={rubricGroups} />
           </Stack>
         ) : (
@@ -943,6 +963,7 @@ export function ERDiagramWorkspace({ question, weight, backUrl }: WorkspaceProps
             <Text c="dimmed" mt={4}>
               Difficulty: {question.difficulty}
             </Text>
+            <StarBadge stars={starsFor("er_question", question.id)} />
             <AssessmentTimer />
             <QuestionWeightBadge weight={weight} />
           </Group>

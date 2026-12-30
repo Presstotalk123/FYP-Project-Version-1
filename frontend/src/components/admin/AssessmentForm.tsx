@@ -63,6 +63,8 @@ import { Question } from '@/types/question.types';
 import { ERDiagramQuestionListItem } from '@/types/er-diagram.types';
 import { Lab } from '@/types/lab.types';
 import { assessmentService } from '@/services/assessment.service';
+import { normalizationService } from '@/services/normalization.service';
+import type { NormalizationQuestion } from '@/types/normalization.types';
 import { questionService } from '@/services/question.service';
 import { erDiagramService } from '@/services/er-diagram.service';
 import { labService } from '@/services/lab.service';
@@ -175,6 +177,7 @@ export function AssessmentForm({ mode, initial }: Props) {
   const [clearPassword, setClearPassword] = useState(false);
   // Empty string = no time limit (untimed). Whole minutes otherwise.
   const [timeLimit, setTimeLimit] = useState<number | ''>(initial?.time_limit_minutes ?? '');
+  const [antiCheat, setAntiCheat] = useState(initial?.anti_cheat_enabled ?? true);
   const [selectedItems, setSelectedItems] = useState<SortableItem[]>(() => {
     const items: SortableItem[] = (initial?.items ?? []).map((i) => ({
       uid: nextUid(),
@@ -200,6 +203,7 @@ export function AssessmentForm({ mode, initial }: Props) {
   const [gatewayLoading, setGatewayLoading] = useState(true);
 
   // Pool data
+  const [normalizationQuestions, setNormalizationQuestions] = useState<NormalizationQuestion[]>([]);
   const [sqlQuestions, setSqlQuestions] = useState<Question[]>([]);
   const [erQuestions, setErQuestions] = useState<ERDiagramQuestionListItem[]>([]);
   const [sqlLabs, setSqlLabs] = useState<Lab[]>([]);
@@ -234,12 +238,14 @@ export function AssessmentForm({ mode, initial }: Props) {
       try {
         setPoolLoading(true);
         setPoolError(null);
-        const [qs, erqs, labs] = await Promise.all([
+        const [qs, erqs, labs, normalizationQuestions] = await Promise.all([
           questionService.getQuestions(),
           erDiagramService.getQuestions(),
           labService.getLabs(),
+          normalizationService.list(),
         ]);
         if (cancelled) return;
+        setNormalizationQuestions(normalizationQuestions);
         setSqlQuestions(qs);
         setErQuestions(erqs);
         setSqlLabs(labs.filter((l) => l.lab_type === 'sql'));
@@ -415,6 +421,7 @@ export function AssessmentForm({ mode, initial }: Props) {
           items,
           password: password.trim() || undefined,
           time_limit_minutes: timeLimit === '' ? null : timeLimit,
+          anti_cheat_enabled: antiCheat,
         };
         const created = await assessmentService.createAssessment(payload);
         assessmentId = created.id;
@@ -430,6 +437,7 @@ export function AssessmentForm({ mode, initial }: Props) {
           clear_password: clearPassword,
           time_limit_minutes: timeLimit === '' ? undefined : timeLimit,
           clear_time_limit: timeLimit === '',
+          anti_cheat_enabled: antiCheat,
         };
         await assessmentService.updateAssessment(initial!.id, payload);
         assessmentId = initial!.id;
@@ -551,6 +559,12 @@ export function AssessmentForm({ mode, initial }: Props) {
               }}
             />
           )}
+          <Switch
+            label="Anti-cheat"
+            description="Copying out of SQL questions and SQL labs gives an academic-integrity notice instead of the text; pasting or dragging content from outside the assessment is blocked."
+            checked={antiCheat}
+            onChange={(e) => setAntiCheat(e.currentTarget.checked)}
+          />
         </Stack>
       </Paper>
 
@@ -571,7 +585,7 @@ export function AssessmentForm({ mode, initial }: Props) {
           <Title order={5} mb="sm">Questions</Title>
           <Alert icon={<IconAlertCircle size={14} />} color="blue" mb="sm">
             Questions are frozen after publishing and can&apos;t be changed. You can still edit
-            the title, description, password, and timing above.
+            the title, description, password, timing, and anti-cheat above.
           </Alert>
           <Stack gap="xs">
             {selectedItems.map((item) => (
@@ -615,6 +629,7 @@ export function AssessmentForm({ mode, initial }: Props) {
           {!poolLoading && !poolError && (
             <Tabs defaultValue="sql_question">
               <Tabs.List grow>
+                <Tabs.Tab value="normalization_question">Normalization ({filtered(normalizationQuestions).length})</Tabs.Tab>
                 <Tabs.Tab value="sql_question">SQL Q ({filtered(sqlQuestions).length})</Tabs.Tab>
                 <Tabs.Tab value="er_question">ER Q ({filtered(erQuestions).length})</Tabs.Tab>
                 <Tabs.Tab value="sql_lab">SQL Lab ({filtered(sqlLabs).length})</Tabs.Tab>
@@ -622,6 +637,11 @@ export function AssessmentForm({ mode, initial }: Props) {
                 {raEnabled && <Tabs.Tab value="ra_question">RA Q ({filtered(raQuestions).length})</Tabs.Tab>}
               </Tabs.List>
 
+              <Tabs.Panel value="normalization_question" pt="xs">
+                <ScrollArea h={320}>{filtered(normalizationQuestions).map(q => renderPoolRow('normalization_question', q.id, q.title, { label: q.target_normal_form, color: 'cyan' }))}
+                  {!filtered(normalizationQuestions).length && <Text c="dimmed" size="sm">No normalization questions found.</Text>}
+                </ScrollArea>
+              </Tabs.Panel>
               <Tabs.Panel value="sql_question" pt="xs">
                 <ScrollArea h={320}>
                   {filtered(sqlQuestions).length === 0 && (

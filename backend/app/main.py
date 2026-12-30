@@ -6,7 +6,8 @@ from sqlalchemy import text
 from app.config import settings
 from app.core.security import decode_token
 from app.database import engine, Base
-from app.api.v1.endpoints import auth, questions, execute, attempts, chatbot, er_diagram, er_analytics, sql_analytics, lab_analytics, labs, users, whitelist, assessments, student_assessments, erd_prompts, app_settings, course_info, login_activity, student_report, lad, research_export
+from app.api.v1.endpoints import auth, questions, execute, attempts, chatbot, er_diagram, er_analytics, sql_analytics, lab_analytics, labs, users, whitelist, assessments, student_assessments, erd_prompts, app_settings, course_info, login_activity, student_report, lad, research_export, course_staff_assignments, course_instances, courses
+from app.api.v1.endpoints.ftt import classes as ftt_classes, tasks as ftt_tasks, tickets as ftt_tickets, timesheets as ftt_timesheets
 # Import models to register them with SQLAlchemy
 from app.models.user import User
 from app.models.whitelist import WhitelistEntry
@@ -40,6 +41,14 @@ from app.models.sql_tutor_conversation import SqlTutorConversation
 from app.models.sql_tutor_message import SqlTutorMessage
 from app.models.er_diagram_draft import ErDiagramDraft
 from app.models.er_diagram_image_draft import ErDiagramImageDraft
+from app.api.v1.endpoints import competitions
+from app.models import competition as _competition_models  # noqa: F401
+
+from app.models.course import Course
+from app.models.course_instance import CourseInstance
+from app.models.course_staff_assignment import CourseStaffAssignment
+from app.models.ftt.course_student_enrolment import CourseStudentEnrolment
+from app.models.ftt.students import FTTStudent  # noqa: F401 -- register FTT student profiles
 
 # Drop the broken non-partial unique index if it exists so create_all recreates it
 # correctly as a partial index (WHERE is_active = 1). This fixes SQLite ignoring
@@ -48,17 +57,33 @@ with engine.connect() as _conn:
     _conn.execute(text("DROP INDEX IF EXISTS uq_active_session_per_user_lab"))
     _conn.commit()
 
-# Auto-create tables on startup for SQLite (local dev) only.
-# For PostgreSQL, tables must be pre-created via create_tables.py to avoid
-# a race condition where multiple gunicorn workers simultaneously try to create
-# the same table and its implicit composite type, causing UniqueViolation.
+# Auto-create the full schema only for local SQLite. PostgreSQL feature tables
+# are provisioned separately with locking to avoid races between server workers.
 if "sqlite" in settings.DATABASE_URL:
     Base.metadata.create_all(bind=engine)
+
+# Create missing Competition tables before serving requests on either backend.
+# The migration serializes PostgreSQL workers and preserves existing tables/data.
+from run_competition_migration import migrate as _migrate_competition_tables
+_migrate_competition_tables(engine)
+
+# Create missing FTT tables and apply safe schema changes.
+# The migration serializes concurrent PostgreSQL workers and preserves existing application records
+from run_ftt_models_migration import migrate as _migrate_ftt_tables
+_migrate_ftt_tables(engine)
 
 # Add lab_type column if it doesn't exist (handles existing local SQLite databases)
 with engine.connect() as _conn:
     try:
         _conn.execute(text("ALTER TABLE labs ADD COLUMN lab_type VARCHAR(10) NOT NULL DEFAULT 'sql'"))
+        _conn.commit()
+    except Exception:
+        pass  # Column already exists
+
+# Add read_only column to labs if it doesn't exist
+with engine.connect() as _conn:
+    try:
+        _conn.execute(text("ALTER TABLE labs ADD COLUMN read_only INTEGER NOT NULL DEFAULT 0"))
         _conn.commit()
     except Exception:
         pass  # Column already exists
@@ -114,6 +139,9 @@ for _stmt in (
     "ALTER TABLE er_submissions ADD COLUMN regraded_at TIMESTAMP",
     "ALTER TABLE er_submissions ADD COLUMN deductions_json TEXT",
     "ALTER TABLE platform_sessions ADD COLUMN left_at TIMESTAMP",
+    "ALTER TABLE quests ADD COLUMN answers_released_at TIMESTAMP",
+    "ALTER TABLE concept_mastery ADD COLUMN scaffolding_level VARCHAR(20)",
+    "ALTER TABLE assessments ADD COLUMN anti_cheat_enabled INTEGER DEFAULT 1 NOT NULL",
 ):
     with engine.connect() as _conn:
         try:
@@ -210,7 +238,10 @@ async def restrict_limited_users(request: Request, call_next):
     return await call_next(request)
 
 # Include routers
+from app.api.v1.endpoints import normalization
+app.include_router(normalization.router, prefix="/api/v1")
 app.include_router(auth.router, prefix="/api/v1")
+app.include_router(competitions.router, prefix="/api/v1")
 app.include_router(questions.router, prefix="/api/v1")
 app.include_router(execute.router, prefix="/api/v1")
 app.include_router(attempts.router, prefix="/api/v1")
@@ -232,12 +263,35 @@ app.include_router(login_activity.router, prefix="/api/v1")
 app.include_router(lad.router, prefix="/api/v1")
 app.include_router(research_export.router, prefix="/api/v1")
 
+# Leaderboard (per-lab and overall).
+from app.api.v1.endpoints import leaderboard  # noqa: E402
+app.include_router(leaderboard.router, prefix="/api/v1")
+
+# Stars (points ledger)
+from app.api.v1.endpoints import points  # noqa: E402
+app.include_router(points.router, prefix="/api/v1")
+
+# Quests (staff-made multiple-choice quizzes)
+from app.api.v1.endpoints import quests  # noqa: E402
+app.include_router(quests.router, prefix="/api/v1")
+
+# Tutorial attendance (Wooclap results uploaded by staff)
+from app.api.v1.endpoints import tutorial_attendance  # noqa: E402
+app.include_router(tutorial_attendance.router, prefix="/api/v1")
+
 # Relational Algebra (FYP): switched off (404) unless RA_ENABLED=true. Imported on its
 # own line, not added to the long import above, to keep merges with main conflict-free.
 from app.api.v1.endpoints import ra  # noqa: E402
 from app.services.ra.local_schema import add_missing_columns as _ra_add_missing_columns  # noqa: E402
 app.include_router(ra.router, prefix="/api/v1")
 _ra_add_missing_columns(engine)
+app.include_router(course_staff_assignments.router, prefix="/api/v1")
+app.include_router(course_instances.router, prefix="/api/v1")
+app.include_router(courses.router, prefix="/api/v1")
+app.include_router(ftt_classes.router, prefix="/api/v1")
+app.include_router(ftt_tasks.router, prefix="/api/v1")
+app.include_router(ftt_tickets.router, prefix="/api/v1")
+app.include_router(ftt_timesheets.router, prefix="/api/v1")
 
 
 @app.get("/")

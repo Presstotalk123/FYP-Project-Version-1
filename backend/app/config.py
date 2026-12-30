@@ -1,9 +1,18 @@
 from pydantic_settings import BaseSettings
+from pydantic import Field
 from typing import Optional
+from pathlib import Path
 
 
 class Settings(BaseSettings):
     """Application settings loaded from environment variables"""
+
+    # Database Rescue is enabled by default; an environment override can disable it.
+    COMPETITIONS_ENABLED: bool = True
+    COMPETITION_DB_PATH: str = "./competition_databases/"
+    COMPETITION_SQL_MAX_CHARS: int = 20000
+    COMPETITION_QUERY_SECONDS: float = 5.0
+    COMPETITION_JUDGE_SECONDS: float = 15.0
 
     # Database
     DATABASE_URL: str = "sqlite:///./sql_learning.db"
@@ -92,6 +101,13 @@ class Settings(BaseSettings):
     AI_AZURE_ENDPOINT: str = ""             # https://<resource>.openai.azure.com/
     AI_AZURE_API_VERSION: str = "2024-02-01"
 
+    # Competition explanations use Azure's unified v1 API. When all three are
+    # unset, reuse the ERD Azure grading deployment, then the AI_* Azure settings.
+    COMPETITION_AZURE_OPENAI_ENDPOINT: Optional[str] = None
+    COMPETITION_AZURE_OPENAI_API_KEY: Optional[str] = None
+    COMPETITION_AZURE_OPENAI_DEPLOYMENT: Optional[str] = None
+    COMPETITION_EXPLANATION_TIMEOUT_SECONDS: int = Field(default=30, ge=1, le=120)
+
     # AskNarelle Flask API
     ASKNARELLE_API_URL: str = ""
 
@@ -170,6 +186,13 @@ class Settings(BaseSettings):
     # so the two do not share a number.
     ERD_RUBRIC_TIMEOUT_SECONDS: int = 300
 
+    # Azure OpenAI for quest generation from lecture slides. QUEST_-prefixed so it can
+    # get its own key or deployment later; unset, each falls back to the ERD value
+    # (endpoint and key as a pair; the deployment to ERD_AZURE_OPENAI_GRADE_DEPLOYMENT).
+    QUEST_AZURE_OPENAI_ENDPOINT: Optional[str] = None
+    QUEST_AZURE_OPENAI_API_KEY: Optional[str] = None
+    QUEST_AZURE_OPENAI_DEPLOYMENT: Optional[str] = None
+
     # --- Akela multi-agent / learning-analytics platform ---------------------
     # Two independent flags so telemetry + mastery can be built and validated
     # dark (writing learning_events silently) before any student-facing chat
@@ -216,8 +239,11 @@ class Settings(BaseSettings):
     RA_ENABLED: bool = True
     RA_AGGREGATE_NULLS: str = "sql"
 
+    NORMALIZATION_SEMANTIC_API_KEY: str = ""
+    NORMALIZATION_SEMANTIC_MODEL: str = ""
+
     class Config:
-        env_file = ".env"
+        env_file = Path(__file__).resolve().parents[1] / ".env"
         case_sensitive = True
 
 

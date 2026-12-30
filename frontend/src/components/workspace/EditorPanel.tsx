@@ -2,6 +2,7 @@
 
 import { Box } from '@mantine/core';
 import dynamic from 'next/dynamic';
+import { trackClipboardEditor } from '@/hooks/use-block-external-paste';
 
 const Editor = dynamic(() => import('@monaco-editor/react'), { ssr: false });
 
@@ -24,6 +25,8 @@ const IconEye = () => (
 );
 
 interface EditorPanelProps {
+  readOnly?: boolean;
+  runLabel?: string;
   query: string;
   onQueryChange: (value: string) => void;
   onExecute: () => void;
@@ -38,9 +41,13 @@ interface EditorPanelProps {
   attemptsUsed?: number | null;
   /** True while the "Ask Bagheera" chat tab is open — the AI tutor can see this query. */
   isBagheeraActive?: boolean;
+  /** Hides Monaco's context menu, whose Paste bypasses [[use-block-external-paste]]. */
+  disableContextMenu?: boolean;
 }
 
 export function EditorPanel({
+  readOnly = false,
+  runLabel = 'Run Query',
   query,
   onQueryChange,
   onExecute,
@@ -52,6 +59,7 @@ export function EditorPanel({
   maxQueries = null,
   attemptsUsed = null,
   isBagheeraActive = false,
+  disableContextMenu = false,
 }: EditorPanelProps) {
   return (
     <div
@@ -73,17 +81,17 @@ export function EditorPanel({
             className="btn btn-brand"
             style={{ minHeight: 32, padding: '0 12px', fontSize: 13 }}
             onClick={onExecute}
-            disabled={isExecuting || isCoolingDown || limitReached}
+            disabled={readOnly || isExecuting || isCoolingDown || limitReached}
             title={limitReached ? 'You have reached the maximum number of queries allowed for this question.' : undefined}
           >
             <IconPlay />
-            {isExecuting ? 'Running…' : 'Run Query'}
+            {isExecuting ? 'Running…' : runLabel}
           </button>
           <button
             className="btn btn-secondary"
             style={{ minHeight: 32, padding: '0 12px', fontSize: 13 }}
             onClick={onClear}
-            disabled={isExecuting}
+            disabled={readOnly || isExecuting}
           >
             <IconTrash />
             Clear
@@ -131,7 +139,9 @@ export function EditorPanel({
           theme="vs-dark"
           value={query}
           onChange={(value) => onQueryChange(value || '')}
+          onMount={trackClipboardEditor}
           options={{
+            readOnly,
             minimap: { enabled: false },
             fontSize: 14,
             lineNumbers: 'on',
@@ -141,6 +151,7 @@ export function EditorPanel({
             quickSuggestions: false,
             suggestOnTriggerCharacters: false,
             wordBasedSuggestions: 'off',
+            contextmenu: !disableContextMenu,
           }}
         />
       </Box>

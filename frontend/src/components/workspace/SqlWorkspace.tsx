@@ -21,6 +21,8 @@ import { useAssessmentProgress } from '@/contexts/AssessmentProgressContext';
 import { useRunCooldown } from '@/hooks/use-run-cooldown';
 import { useBlockBrowserBack } from '@/hooks/use-block-browser-back';
 import { useWarnBeforeUnload } from '@/hooks/use-warn-before-unload';
+import { refreshStars } from '@/hooks/use-my-stars';
+import { useBlockExternalPaste } from '@/hooks/use-block-external-paste';
 import { checkSqlSyntax } from '@/utils/sqlSyntaxCheck';
 
 /* ── SVG icons ── */
@@ -47,6 +49,9 @@ export function SqlWorkspace({ questionId, backUrl, weight, inAssessment = false
   const progress = useAssessmentProgress();
   useBlockBrowserBack(inAssessment);
   useWarnBeforeUnload(inAssessment);
+  // The assessment's Anti-cheat setting turns the clipboard/drag restrictions on or off.
+  const antiCheat = inAssessment && progress.antiCheat;
+  useBlockExternalPaste(antiCheat);
 
   // State
   const [query, setQuery] = useState('');
@@ -206,6 +211,8 @@ export function SqlWorkspace({ questionId, backUrl, weight, inAssessment = false
       // clears every difficulty/search variant of studentQuestions).
       queryClient.invalidateQueries({ queryKey: queryKeys.studentProgress });
       queryClient.invalidateQueries({ queryKey: ['studentQuestions'] });
+      // Stars are for practice only; a correct answer may have earned some.
+      if (response.is_correct && !inAssessment) refreshStars(queryClient);
     } catch (err) {
       const error = err as { response?: { status?: number; data?: { detail?: string } } };
       const detail = error.response?.data?.detail;
@@ -403,6 +410,7 @@ export function SqlWorkspace({ questionId, backUrl, weight, inAssessment = false
               maxQueries={maxQueries}
               attemptsUsed={attemptsUsed}
               isBagheeraActive={isBagheeraActive}
+              disableContextMenu={antiCheat}
             />
           </Box>
 

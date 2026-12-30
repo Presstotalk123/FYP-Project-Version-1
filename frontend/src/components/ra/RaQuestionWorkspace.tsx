@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { SimpleGrid } from '@mantine/core';
 import { DescriptionMarkdown } from '@/components/common/DescriptionMarkdown';
@@ -8,11 +8,17 @@ import { raQueryKeys, raService } from '@/services/ra.service';
 import { RaCheckResponse, RaError, RaSubmitResponse, RaVerdict as Verdict } from '@/types/ra.types';
 import { RaEditor } from './RaEditor';
 import { RA_DIFFICULTY_LABEL } from './RaOff';
+import { StarBadge, starsSuffix } from '@/components/common/StarBadge';
+import { useStarBadges } from '@/hooks/use-star-badges';
+import { refreshStars } from '@/hooks/use-my-stars';
 import { RaRelations } from './RaRelations';
 import { RaStepStructure } from './RaStepStructure';
 import { RaSteps } from './RaSteps';
 import { RaTable } from './RaTable';
 import { RaVerdict } from './RaVerdict';
+import { FINAL_ANSWER_HINT, hasSteps, RaFinalAnswerNote, RaWrongFormatWarning } from './raAnswerFormat';
+import { RaStepsAnswer } from './RaStepsAnswer';
+import { RaBagheeraChat, RaExplainMistake } from './RaBagheera';
 
 const VERDICT_BADGE: Record<Verdict, { text: string; cls: string }> = {
   correct: { text: 'Correct', cls: 'badge-success' },
@@ -44,6 +50,10 @@ function partName(label: string, index: number) {
  * step, not graded) and Submit (graded and recorded), the verdict with its evidence,
  * every step with "Show structure", and earlier attempts. Each part keeps its own
  * answer: an unsent one per browser, otherwise the student's last submitted one.
+ *
+ * The question's type (chosen by staff, raAnswerFormat.tsx) decides the layout: one
+ * editor (Mixed), one editor for one expression only (Final answer: an answer in steps
+ * can't be submitted), or one box per step (Multi-step, RaStepsAnswer.tsx).
  */
 export function RaQuestionWorkspace({ questionId }: { questionId: number }) {
   const queryClient = useQueryClient();
@@ -58,6 +68,17 @@ export function RaQuestionWorkspace({ questionId }: { questionId: number }) {
     staleTime: 0,
   });
   const question = questionQuery.data;
+  // Practice only: an assessment's copy has its own id, so no badge there.
+  const { starsFor } = useStarBadges();
+  // RA stars need every part solved: refresh them when this question turns solved
+  // (the question reloads after each submit), not on a load that was already solved.
+  const solved = question?.solved;
+  const wasSolved = useRef(solved);
+  useEffect(() => {
+    if (solved === undefined) return;
+    if (wasSolved.current === false && solved) refreshStars(queryClient);
+    wasSolved.current = solved;
+  }, [solved, queryClient]);
   const parts = useMemo(() => question?.parts ?? [], [question]);
 
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -71,6 +92,8 @@ export function RaQuestionWorkspace({ questionId }: { questionId: number }) {
   const [submittedBy, setSubmittedBy] = useState<Record<number, RaSubmitResponse | null>>({});
   const [busy, setBusy] = useState<'check' | 'submit' | null>(null);
   const [requestError, setRequestError] = useState<string | null>(null);
+  // A multi-step part's boxes as they are now, for Bagheera (RaStepsAnswer owns them).
+  const boxesRef = useRef<Record<number, string[]>>({});
 
   const answer = partId != null ? answers[partId] ?? '' : '';
   const checked = partId != null ? checkedBy[partId] ?? null : null;
@@ -146,17 +169,22 @@ export function RaQuestionWorkspace({ questionId }: { questionId: number }) {
   const limitReached = limit != null && used >= limit;
   const solvedCount = parts.filter((p) => p.solved).length;
   const totalMarks = parts.reduce((sum, p) => sum + p.marks, 0);
+  const stepsLayout = question.answer_format === 'multi_step' && !!part.steps?.length;
+  const finalOnly = question.answer_format === 'final_answer';
+  const wrongFormat = finalOnly && hasSteps(answer);
 
   return (
     <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="lg">
-      {/* Question */}
+      {/* Question, then Bagheera */}
+      <div style={{ display: 'grid', gap: 12, alignContent: 'start', minWidth: 0 }}>
       <section className="card" style={{ padding: 16, display: 'grid', gap: 14, alignContent: 'start', minWidth: 0 }}>
         <div style={{ display: 'grid', gap: 8 }}>
           <h2 style={{ margin: 0, fontSize: 22 }}>{question.title}</h2>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            <span className="badge brand-badge">RA</span>
+            <span className="badge badge-ra">RA</span>
             <span className={`badge ${question.difficulty}`}>{RA_DIFFICULTY_LABEL[question.difficulty]}</span>
-            {question.solved && <span className="badge badge-success">✓ Solved</span>}
+            <StarBadge stars={starsFor('ra_question', question.id)} mergedIntoCompleted={question.solved} />
+            {question.solved && <span className="badge badge-success">✓ Solved{starsSuffix(starsFor('ra_question', question.id))}</span>}
             {multi && !question.solved && !question.hide_correctness && (
               <span className="badge neutral">{solvedCount} of {parts.length} parts solved</span>
             )}
@@ -167,12 +195,17 @@ export function RaQuestionWorkspace({ questionId }: { questionId: number }) {
           <h3 style={{ margin: 0, fontSize: 15 }}>Schema</h3>
           <RaRelations relations={question.relations} />
           <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>
-            {question.has_data
-              ? 'Underlined attributes form the key. Your answer must be right on this data and also in general: it is checked on many other databases too.'
-              : 'Underlined attributes form the key. There is no data: Check runs your answer on an example database, and Submit checks it on many generated databases.'}
+            {question.data_source === 'sample'
+              ? 'Underlined attributes form the key; click a relation to see its tuples. Your answer must be right on this data and also in general: it is checked on many other databases too.'
+              : question.data_source === 'example'
+                ? 'Underlined attributes form the key; click a relation to see its tuples. The question has no data of its own, so this is example data made up for it: Check runs your answer on it, and after Submit you see your result and the model answer’s on it. Grading also checks your answer on many other generated databases.'
+                : 'Underlined attributes form the key. There is no data: Check runs your answer on an example database, and Submit checks it on many generated databases.'}
           </p>
         </div>
       </section>
+      <RaBagheeraChat questionId={questionId} partId={part.id}
+        current={() => (stepsLayout ? { step_answers: boxesRef.current[part.id] ?? [] } : { answer })} />
+      </div>
 
       {/* Answer */}
       <section style={{ display: 'grid', gap: 12, alignContent: 'start', minWidth: 0 }}>
@@ -208,13 +241,25 @@ export function RaQuestionWorkspace({ questionId }: { questionId: number }) {
             </div>
           </div>
         )}
+        {stepsLayout ? (
+          <RaStepsAnswer question={question} part={part} attempts={attemptsQuery.data ?? []}
+            attemptsLoaded={attemptsLoaded} multiPart={multi}
+            onValuesChange={(values) => { boxesRef.current[part.id] = values; }} onSubmitted={() => {
+              void queryClient.invalidateQueries({ queryKey: raQueryKeys.attempts(questionId) });
+              void queryClient.invalidateQueries({ queryKey: raQueryKeys.question(questionId) });
+              void queryClient.invalidateQueries({ queryKey: raQueryKeys.questions });
+            }} />
+        ) : (
+        <>
+        {finalOnly && <RaFinalAnswerNote />}
         <RaEditor
           value={answer}
           onChange={setAnswer}
           onRun={() => void run('check')}
           error={editorError}
-          height={240}
+          height={finalOnly ? 160 : 240}
           names={question.relations.flatMap((r) => [r.name, ...r.columns])}
+          hint={finalOnly ? FINAL_ANSWER_HINT : undefined}
           toolbar={(
             <>
               <button className="btn btn-secondary" style={{ minHeight: 32, padding: '0 12px', fontSize: 13 }}
@@ -223,8 +268,9 @@ export function RaQuestionWorkspace({ questionId }: { questionId: number }) {
                 {busy === 'check' ? 'Checking…' : 'Check (not graded)'}
               </button>
               <button className="btn btn-brand" style={{ minHeight: 32, padding: '0 14px', fontSize: 13 }}
-                onClick={() => void run('submit')} disabled={!!busy || !answer.trim() || limitReached}
-                title={limitReached ? 'You have used all your submissions for this question.' : undefined}>
+                onClick={() => void run('submit')} disabled={!!busy || !answer.trim() || limitReached || wrongFormat}
+                title={limitReached ? 'You have used all your submissions for this question.'
+                  : wrongFormat ? 'This question asks for one expression, without steps.' : undefined}>
                 {busy === 'submit' ? 'Grading…' : 'Submit'}
               </button>
               <button className="btn btn-secondary" style={{ minHeight: 32, padding: '0 12px', fontSize: 13 }}
@@ -244,6 +290,7 @@ export function RaQuestionWorkspace({ questionId }: { questionId: number }) {
           )}
         />
 
+        {wrongFormat && <RaWrongFormatWarning />}
         {requestError && <div className="alert-error">{requestError}</div>}
 
         {checked && !checked.ok && checked.error && (
@@ -261,7 +308,9 @@ export function RaQuestionWorkspace({ questionId }: { questionId: number }) {
             <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>
               Not graded. {checked.source === 'sample'
                 ? "Evaluated on the question's data."
-                : 'Evaluated on an example generated database (the question has no data):'}
+                : checked.source === 'example'
+                  ? 'Evaluated on the example data shown with the question.'
+                  : 'Evaluated on an example generated database (the question has no data):'}
             </p>
             {checked.source === 'generated' && <RaRelations relations={checked.relations} />}
             <RaTable caption={`Result — ${checked.result.row_count} ${checked.result.row_count === 1 ? 'tuple' : 'tuples'}`}
@@ -276,21 +325,26 @@ export function RaQuestionWorkspace({ questionId }: { questionId: number }) {
         {submitted && (
           <div className="card" style={{ padding: 16, display: 'grid', gap: 16, minWidth: 0 }}>
             {submitted.grade ? (
-              <RaVerdict grade={submitted.grade} />
+              <>
+                <RaVerdict grade={submitted.grade} shown={submitted.shown} />
+                {submitted.grade.verdict !== 'correct' && (
+                  <RaExplainMistake questionId={questionId} attemptId={submitted.attempt_id} />
+                )}
+              </>
             ) : (
               <div className="alert-info"><strong>Submitted.</strong> Your answer has been recorded.</div>
             )}
             {submitted.grade && submitted.grade.steps.length > 0 && (
               <div style={{ display: 'grid', gap: 8 }}>
-                <h3 style={{ margin: 0, fontSize: 15 }}>Your steps</h3>
-                {question.show_step_direction && (
+                <h3 style={{ margin: 0, fontSize: 15 }}>{finalOnly ? 'Your expression' : 'Your steps'}</h3>
+                {question.show_step_direction && !finalOnly && (
                   <p style={{ margin: 0, fontSize: 12, color: 'var(--text-muted)' }}>
                     Each step is compared with the model solution&apos;s steps by what it computes, not by its name.
                     ✓ matches a step · ◐ same kind of step but different tuples · ○ no matching step (fine for a different method).
                   </p>
                 )}
                 <RaStepStructure feedback={submitted.grade.steps} steps={submitted.structure?.steps ?? null}
-                  source={submitted.structure_source} showDirection={question.show_step_direction} />
+                  source={submitted.structure_source} showDirection={question.show_step_direction && !finalOnly} />
               </div>
             )}
           </div>
@@ -319,6 +373,8 @@ export function RaQuestionWorkspace({ questionId }: { questionId: number }) {
               ))}
             </div>
           </details>
+        )}
+        </>
         )}
       </section>
     </SimpleGrid>

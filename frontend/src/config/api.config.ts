@@ -5,6 +5,15 @@ export const API_BASE_URL =
     : 'http://localhost:8000/api/v1');
 
 export const API_ENDPOINTS = {
+  NORMALIZATION: { BASE: '/normalization' },
+  COMPETITION: {
+    BASE: '/competitions',
+    SESSIONS: '/competition-sessions',
+    ADMIN: '/admin/competitions',
+    SOURCES: '/admin/competition-sources',
+    INCIDENTS: '/admin/competition-incidents',
+    VERSIONS: '/admin/competition-incident-versions',
+  },
   AUTH: {
     GOOGLE: '/auth/google',
     MICROSOFT: '/auth/microsoft',
@@ -26,6 +35,7 @@ export const API_ENDPOINTS = {
     BASE: '/questions',
     COUNT: '/questions/count',
     DETAIL: (id: number) => `/questions/${id}`,
+    DATABASE: (id: number) => `/questions/${id}/database`,
     PUBLISH: (id: number) => `/questions/${id}/publish`,
     UNPUBLISH: (id: number) => `/questions/${id}/unpublish`,
   },
@@ -93,6 +103,7 @@ export const API_ENDPOINTS = {
   },
   SETTINGS: {
     ERD: '/settings/erd',
+    TIERS: '/settings/tiers',
   },
   COURSE_INFO: {
     BASE: '/course-info',
@@ -161,6 +172,7 @@ export const API_ENDPOINTS = {
     ITEM_STUDENTS: (id: number, itemId: number) =>
       `/assessments/${id}/items/${itemId}/students`,
     RESET_STUDENT: (id: number, studentId: number) => `/assessments/${id}/students/${studentId}/reset`,
+    STUDENT_FLAG: (id: number, studentId: number) => `/assessments/${id}/students/${studentId}/flag`,
     RECOMPUTE_SCORES: (id: number) => `/assessments/${id}/recompute-scores`,
     WINDOWS: (id: number) => `/assessments/${id}/windows`,
     CLASS_GROUPS: (id: number) => `/assessments/${id}/class-groups`,
@@ -184,5 +196,50 @@ export const API_ENDPOINTS = {
     SESSION: (id: number) => `/student-assessments/${id}/session`,
     VISIT_ITEM: (id: number, itemId: number) => `/student-assessments/${id}/session/visit-item/${itemId}`,
     SUBMIT: (id: number) => `/student-assessments/${id}/session/submit`,
+  },
+  LEADERBOARD: {
+    LAB: (labId: number) => `/leaderboard/labs/${labId}`,
+    OVERALL: '/leaderboard/overall',
+  },
+  POINTS: {
+    ME: '/points/me',
+    HISTORY: '/points/me/history',
+    BADGES: '/points/me/badges',
+  },
+  QUESTS: {
+    TOPICS: '/quests/topics',
+    LIST: '/quests',
+    DETAIL: (id: number) => `/quests/${id}`,
+    START: (id: number) => `/quests/${id}/start`,
+    HINT: (id: number, attemptId: number) => `/quests/${id}/attempts/${attemptId}/hint`,
+    SUBMIT: (id: number, attemptId: number) => `/quests/${id}/attempts/${attemptId}/submit`,
+    MANAGE: '/quests/manage',
+    MANAGE_DETAIL: (id: number) => `/quests/manage/${id}`,
+    MANAGE_PUBLISH: (id: number) => `/quests/manage/${id}/publish`,
+    MANAGE_RELEASE: (id: number) => `/quests/manage/${id}/release`,
+    MANAGE_RESULTS: (id: number) => `/quests/manage/${id}/results`,
+    GENERATE: '/quests/generate',
+  },
+  ATTENDANCE: {
+    ME: '/attendance/me',
+    PREVIEW: '/attendance/preview',
+    SESSIONS: '/attendance/sessions',
+    SESSION: (id: number) => `/attendance/sessions/${id}`,
+    STUDENT: (id: number, userId: number) => `/attendance/sessions/${id}/students/${userId}`,
+    PUBLISH: (id: number) => `/attendance/sessions/${id}/publish`,
+    TABLE: '/attendance/table',
+    TABLES: '/attendance/tables',
+  },
+  COURSE_INSTANCES: {
+    BASE: '/course-instances',
+    DETAIL: (id: number) => `/course-instances/${id}`,
+  },
+  COURSES: {
+    BASE: '/courses',
+    DETAIL: (id: number) => `/courses/${id}`,
+  },
+  COURSE_STAFF_ASSIGNMENTS: {
+    BASE: '/course-staff-assignments',
+    DETAIL: (id: number) => `/course-staff-assignments/${id}`,
   },
 };

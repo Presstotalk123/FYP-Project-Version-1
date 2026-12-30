@@ -28,7 +28,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" data-scroll-behavior="smooth" suppressHydrationWarning>
       <head>
         <ColorSchemeScript defaultColorScheme="light" />
         {/* Re-apply the admin "Hide names and emails" demo toggle before first

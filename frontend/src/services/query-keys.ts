@@ -3,6 +3,21 @@
 // Dashboard and the Problems page; `labs` by both Problems and Manage Labs).
 // Keeping the keys here also makes post-mutation invalidation consistent.
 export const queryKeys = {
+  normalizationQuestions: (userId: number) => ['normalization', 'questions', userId] as const,
+  normalizationQuestion: (id: number, userId: number) => ['normalization', 'question', id, userId] as const,
+  normalizationProgress: (userId: number) => ['normalization', 'progress', userId] as const,
+  normalizationHistory: (id: number, userId: number) => ['normalization', 'history', id, userId] as const,
+  normalizationAnalytics: (id: number, group: string) => ['normalization', 'analytics', id, group] as const,
+  normalizationClassAnalytics: (classGroup: string | null) => ['normalization', 'analytics', 'class', classGroup] as const,
+  competitionVersions: ['competitionVersions'] as const,
+  competitionIncidents: ['adminCompetitionIncidents'] as const,
+  competitionSources: ['competitionSources'] as const,
+  competitionSource: (id: number) => ['competitionSource', id] as const,
+  competitionIncident: (id: number) => ['adminCompetitionIncident', id] as const,
+  competitionCapabilities: (userId: number) => ['competitionCapabilities', userId] as const,
+  studentCompetitions: (userId: number) => ['studentCompetitions', userId] as const,
+  competition: (id: number, userId: number) => ['competition', id, userId] as const,
+  competitionItem: (sessionId: number, key: string, userId: number) => ['competitionItem', sessionId, key, userId] as const,
   questions: ['questions'] as const,
   labs: ['labs'] as const,
   erdQuestions: ['erdQuestions'] as const,
@@ -23,12 +38,18 @@ export const queryKeys = {
   assessmentStudents: (assessmentId: number) => ['assessmentStudents', assessmentId] as const,
   whitelist: ['whitelist'] as const,
   users: ['users'] as const,
+  courseInstances: ['courseInstances'] as const,
+  courses: ['courses'] as const,
+  courseStaffAssignments: (courseInstanceId: number | null) =>
+    ['courseStaffAssignments', courseInstanceId] as const,
   attempts: ['attempts'] as const,
   erdPrompts: ['erdPrompts'] as const,
   erdPromptVersions: (key: string) => ['erdPromptVersions', key] as const,
   // The staff-tunable ERD toggle. Reads are open to any authenticated user, so
   // this is shared by the staff settings page and the student question list.
   erdSettings: ['erdSettings'] as const,
+  // Tiered-badge pilot settings (thresholds, control groups, course end). Staff only.
+  tierSettings: ['tierSettings'] as const,
   // Admin ERD tab: per-student engagement across every ERD question,
   // keyed by class group so each cohort caches separately.
   erdEngagement: (classGroup: string | null) =>
@@ -94,4 +115,36 @@ export const queryKeys = {
   // Concept taxonomy (shared) + a question's tags (staff editor).
   ladConcepts: ['ladConcepts'] as const,
   ladQuestionConcepts: (questionId: number) => ['ladQuestionConcepts', questionId] as const,
+
+  // Leaderboards (staff and students share the endpoints; the backend masks names
+  // for students). Keyed by class group so each cohort/group caches separately.
+  labLeaderboard: (labId: number, classGroup: string | null) =>
+    ['labLeaderboard', labId, classGroup] as const,
+  overallLeaderboard: (classGroup: string | null) =>
+    ['overallLeaderboard', classGroup] as const,
+
+  // Stars (student-scoped). The nav count is invalidated on every page change so
+  // newly earned stars show up; the history page has its own Refresh.
+  myStars: ['myStars'] as const,
+  myStarsHistory: ['myStarsHistory'] as const,
+  // Per-item star values + earned set for the ⭐ badges; refreshed with myStars.
+  myStarBadges: ['myStarBadges'] as const,
+  
+  // Quests: student list/detail, staff list/detail/results, and the topic picker.
+  studentQuests: ['studentQuests'] as const,
+  studentQuest: (id: number) => ['studentQuest', id] as const,
+  staffQuests: ['staffQuests'] as const,
+  staffQuest: (id: number) => ['staffQuest', id] as const,
+  staffQuestResults: (id: number) => ['staffQuestResults', id] as const,
+  questTopics: ['questTopics'] as const,
+  questClassGroups: ['questClassGroups'] as const,
+
+  // Tutorial attendance: staff session list/detail and group table, and the
+  // student's own weeks. The class-group picker reuses questClassGroups.
+  attendanceSessions: ['attendanceSessions'] as const,
+  attendanceSession: (id: number) => ['attendanceSession', id] as const,
+  attendanceTable: (classGroup: string) => ['attendanceTable', classGroup] as const,
+  // Under the same 'attendanceTable' prefix, so invalidating that prefix refreshes it too.
+  attendanceAllTables: ['attendanceTable', { allGroups: true }] as const,
+  myAttendance: ['myAttendance'] as const,
 };

@@ -32,6 +32,7 @@ import { useAssessmentProgress } from "@/contexts/AssessmentProgressContext";
 import { useAssessmentTimer } from "@/contexts/AssessmentTimerContext";
 import { useAuth } from "@/contexts/AuthContext";
 import { DrawioBoard, type DrawioBoardHandle } from "@/components/DrawioBoard";
+import { WhatIfEntry } from "@/components/whatif/WhatIfEntry";
 import { DrawioFocusLayout, type DrawioFocusLayoutHandle } from "@/components/DrawioFocusLayout";
 import drawioTheme from "@/components/DrawioTheme.module.css";
 import {
@@ -956,13 +957,17 @@ export function ERDiagramWorkspace({ question, weight, backUrl }: WorkspaceProps
           {/* Named "Save and Exit" like SqlWorkspace's, and like it this only
               navigates: the diagram is already on disk, written to the draft on
               every draw.io autosave. */}
-          <Button
-            leftSection={<IconLogout size={16} />}
-            onClick={() => router.push(backUrl ?? "/student")}
-            style={{ flexShrink: 0 }}
-          >
-            Save and Exit
-          </Button>
+          <Group gap="sm" wrap="nowrap" style={{ flexShrink: 0 }}>
+            {/* Practice only: an assessment passes backUrl, and What-If never runs there. */}
+            {!backUrl && <WhatIfEntry questionId={question.id} gradeKey={latestStructuredOutput} />}
+            <Button
+              leftSection={<IconLogout size={16} />}
+              onClick={() => router.push(backUrl ?? "/student")}
+              style={{ flexShrink: 0 }}
+            >
+              Save and Exit
+            </Button>
+          </Group>
         </Group>
         <QuestionNavigator />
         <Box

@@ -29,6 +29,13 @@ export const queryKeys = {
   // The staff-tunable ERD toggle. Reads are open to any authenticated user, so
   // this is shared by the staff settings page and the student question list.
   erdSettings: ['erdSettings'] as const,
+  // What-If: whether to offer it on a question (plus the student's runs), and one run.
+  whatifStatus: (questionId: number) => ['whatifStatus', questionId] as const,
+  whatifSequence: (sequenceId: number) => ['whatifSequence', sequenceId] as const,
+  whatifStep: (stepId: number) => ['whatifStep', stepId] as const,
+  whatifReport: (sequenceId: number) => ['whatifReport', sequenceId] as const,
+  whatifConfig: (questionId: number) => ['whatifConfig', questionId] as const,
+  whatifRuns: (questionId: number) => ['whatifRuns', questionId] as const,
   // Admin ERD tab: per-student engagement across every ERD question,
   // keyed by class group so each cohort caches separately.
   erdEngagement: (classGroup: string | null) =>

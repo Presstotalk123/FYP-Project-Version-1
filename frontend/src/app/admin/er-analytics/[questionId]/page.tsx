@@ -5,6 +5,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { ProtectedRoute } from '@/components/common/ProtectedRoute';
 import { DashboardLayout } from '@/components/common/DashboardLayout';
 import { ErRegradeControl } from '@/components/admin/ErRegradeControl';
+import { WhatIfStaffPanel } from '@/components/whatif/WhatIfStaffPanel';
 import {
   DRAWIO_RENDERER_URL,
   OFFSCREEN_FRAME_STYLE,
@@ -972,6 +973,8 @@ export default function ErQuestionAnalyticsPage() {
             />
           </div>
         )}
+
+        {Number.isFinite(questionId) && questionId > 0 && <WhatIfStaffPanel questionId={questionId} />}
 
         {/* Off screen, but real pixels: draw.io exports a blank image from a hidden
             or zero-sized frame. Kept mounted so the first attempt opened does not

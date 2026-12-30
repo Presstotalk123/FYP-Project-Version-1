@@ -37,6 +37,8 @@ interface LabEditorPanelProps {
   isBagheeraActive?: boolean;
   /** Hides Monaco's context menu, whose Paste bypasses [[use-block-external-paste]]. */
   disableContextMenu?: boolean;
+  /** The run button's label; the What-If schema editor builds rather than runs. */
+  runLabel?: string;
 }
 
 export function LabEditorPanel({
@@ -50,6 +52,7 @@ export function LabEditorPanel({
   isCoolingDown = false,
   isBagheeraActive = false,
   disableContextMenu = false,
+  runLabel = 'Run Query',
 }: LabEditorPanelProps) {
   return (
     <div
@@ -74,7 +77,7 @@ export function LabEditorPanel({
             disabled={isExecuting || isCoolingDown}
           >
             <IconPlay />
-            {isExecuting ? 'Running…' : 'Run Query'}
+            {isExecuting ? 'Running…' : runLabel}
           </button>
           <button
             className="btn btn-secondary"

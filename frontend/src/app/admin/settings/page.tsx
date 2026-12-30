@@ -39,6 +39,8 @@ export default function AdminSettingsPage() {
   const [prompts, setPrompts] = useState<ErdPromptListItem[]>([]);
   const [studentAuthoring, setStudentAuthoring] = useState(false);
   const [savingAuthoring, setSavingAuthoring] = useState(false);
+  const [whatIf, setWhatIf] = useState(false);
+  const [savingWhatIf, setSavingWhatIf] = useState(false);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [versions, setVersions] = useState<ErdPromptVersionSummary[]>([]);
   const [editorValue, setEditorValue] = useState('');
@@ -86,7 +88,10 @@ export default function AdminSettingsPage() {
   const refresh = useCallback(async (keepKey?: string | null) => {
     settingsService
       .getErdSettings()
-      .then((v) => setStudentAuthoring(v.student_authoring_enabled))
+      .then((v) => {
+        setStudentAuthoring(v.student_authoring_enabled);
+        setWhatIf(v.whatif_enabled);
+      })
       .catch(() => undefined);
     const list = await loadPromptList();
     setPrompts(list);
@@ -303,6 +308,41 @@ export default function AdminSettingsPage() {
                   });
                 } finally {
                   setSavingAuthoring(false);
+                }
+              }}
+            />
+          </Card>
+
+          <Card withBorder p="md">
+            <Switch
+              checked={whatIf}
+              disabled={savingWhatIf}
+              label="Let students run What-If simulations"
+              description="Off by default. Students implement their graded ER diagram in SQL, then Akela introduces requirement changes and runs them against their tables. Practice questions only, never in assessments. Also needs the ERD_WHATIF_ENABLED deployment setting."
+              onChange={async (e: React.ChangeEvent<HTMLInputElement>) => {
+                const next = e.currentTarget.checked;
+                setWhatIf(next);
+                setSavingWhatIf(true);
+                try {
+                  await settingsService.updateErdSettings({ whatif_enabled: next });
+                  // Every question's What-If button reads its own status; drop them all.
+                  await queryClient.invalidateQueries({ queryKey: ['whatifStatus'], refetchType: 'all' });
+                  notifications.show({
+                    color: 'green',
+                    title: next ? 'What-If on' : 'What-If off',
+                    message: next
+                      ? 'Students can start What-If runs on ER practice questions.'
+                      : 'Students can no longer open What-If runs.',
+                  });
+                } catch (err) {
+                  setWhatIf(!next);
+                  notifications.show({
+                    color: 'red',
+                    title: 'Could not save the setting',
+                    message: getApiErrorMessage(err),
+                  });
+                } finally {
+                  setSavingWhatIf(false);
                 }
               }}
             />

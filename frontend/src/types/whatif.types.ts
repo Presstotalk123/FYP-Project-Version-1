@@ -482,7 +482,7 @@ export interface ReportStep {
   rationale: string | null;
   resolution: Resolution | null;
   /** What the season broke, and how much of it the student saw coming. */
-  incidents?: { total: number; caught: number };
+  incidents?: { total: number; caught: number; predicted?: boolean };
   clues?: number;
   replays?: number;
 }
@@ -507,7 +507,7 @@ export interface WhatIfReport {
   completed_at: string | null;
   site?: { name: string | null; accent: string | null };
   seasons?: { played: number; closed: number; unresolved: number };
-  incidents?: { total: number; caught: number };
+  incidents?: { total: number; caught: number; predicted?: boolean };
   /** The AI grader's view of the final diagram: advisory notes, never a gate. */
   design_review?: DesignReview;
 }
@@ -546,7 +546,7 @@ export interface AuditStep {
   accuracy: ReportStep['accuracy'];
   test_attempts: number;
   resolution: Resolution | null;
-  incidents?: { total: number; caught: number };
+  incidents?: { total: number; caught: number; predicted?: boolean };
   clues?: number;
   rationale: string | null;
   staff_flag: boolean;
@@ -664,4 +664,66 @@ export interface MigrationFixResponse {
   migration: DryRunResult;
   site: LiveSite;
   step: WhatIfStep;
+}
+
+// ---- the lab (endpoints/er_whatif.py, /sequences/{id}/lab): SQL Labs with event cards
+
+export type LabCardKind = 'brief' | 'change' | 'migration';
+export type LabCardStatus = 'new' | StepStatus;
+
+export interface LabCardOutcome {
+  record_id: string;
+  outcome: OutcomeKind;
+  real: boolean;
+  table: string | null;
+  columns: string[];
+  error_text: string | null;
+  unstorable_facts: string[];
+}
+
+export interface LabCard {
+  id: string;
+  /** null for the brief's card. */
+  step_id: number | null;
+  kind: LabCardKind;
+  index: number;
+  title: string;
+  change: string;
+  narrative: string;
+  status: LabCardStatus;
+  records: { id: string; headline: string; summary: string; facts: RecordFact[] }[];
+  outcomes: LabCardOutcome[];
+  resolution: Resolution | null;
+  /** An audit card: how much bad data arrived and of what kinds, never which rows. */
+  corruption: { arrived: number; kinds: InjectionKind[]; left: number } | null;
+  test_attempts: number;
+  can_move_on: boolean;
+  created_at?: string;
+}
+
+export interface WhatIfLab extends WhatIfSequence {
+  /** The live database, as SQL Labs' Database tab draws it. */
+  state: SchemaState;
+  xml: string;
+  can_reset: boolean;
+  cards: LabCard[];
+  can_next: boolean;
+  can_finish: boolean;
+}
+
+export interface LabRunStatement {
+  index: number;
+  sql: string;
+  ok: boolean;
+  error: string | null;
+  ran_as: string | null;
+  skipped: boolean;
+  rows?: number;
+}
+
+export interface LabRunResult {
+  statements: LabRunStatement[];
+  result: { columns: string[]; rows: unknown[][]; row_count: number; statement: number } | null;
+  state: SchemaState;
+  can_reset: boolean;
 }

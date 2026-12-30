@@ -137,12 +137,19 @@ def incidents_of(step: WhatIfStep) -> dict:
     an audit season's bad rows, when Find picked them out."""
     if step.kind == "migration":
         injections = store.loads(step.injections_json, [])
-        found = set((store.loads(step.find_feedback_json) or {}).get("found") or [])
-        return {"total": len(injections), "caught": sum(1 for i in injections if i["id"] in found)}
+        find = store.loads(step.find_feedback_json)
+        if find is None:
+            return {"total": len(injections), "caught": len(injections) if step.status == "complete" else 0,
+                    "predicted": False}
+        found = set(find.get("found") or [])
+        return {"total": len(injections), "caught": sum(1 for i in injections if i["id"] in found), "predicted": True}
     outcomes = (store.loads(step.replay_before_json) or {}).get("outcomes") or []
     calls = (store.loads(step.prediction_json) or {}).get("records") or {}
     broke = [o["record_id"] for o in outcomes if o.get("real")]
-    return {"total": len(broke), "caught": sum(1 for rid in broke if calls.get(rid) == "breaks")}
+    if not calls:
+        # A lab card is never predicted: what counts is whether it was fixed.
+        return {"total": len(broke), "caught": len(broke) if step.status == "complete" else 0, "predicted": False}
+    return {"total": len(broke), "caught": sum(1 for rid in broke if calls.get(rid) == "breaks"), "predicted": True}
 
 
 def clues_of(step: WhatIfStep) -> int:

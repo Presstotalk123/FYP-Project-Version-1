@@ -128,6 +128,7 @@ for _stmt in (
     "ALTER TABLE concept_mastery ADD COLUMN scaffolding_level VARCHAR(20)",
     "ALTER TABLE assessments ADD COLUMN anti_cheat_enabled INTEGER DEFAULT 1 NOT NULL",
     "ALTER TABLE whatif_sequences ADD COLUMN site_json TEXT",
+    "ALTER TABLE whatif_sequences ADD COLUMN live_json TEXT",
 ):
     with engine.connect() as _conn:
         try:

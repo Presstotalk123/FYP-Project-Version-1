@@ -58,6 +58,9 @@ class WhatIfSequence(Base):
     # The live site the tables power (site.py): name, accent and page types,
     # from the brief alone. Generated once, on first need.
     site_json = Column(Text, nullable=True)
+    # The lab's live database (live.py): the log of what changed it, the
+    # checkpoint Reset returns to, and the diagram the student is drawing.
+    live_json = Column(Text, nullable=True)
 
     # Tutor state for this run only.
     ibl_stage = Column(String(40), nullable=False, default="investigation")

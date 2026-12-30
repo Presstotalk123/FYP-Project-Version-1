@@ -155,14 +155,24 @@ def blind_spots(steps: list) -> list:
     """Per category: breaks caught and missed across the run, worst first."""
     tally = {}
     for s in steps:
-        missed_ids = set(((s.get("scorecard") or {}).get("missed")) or [])
+        # A lab card is never predicted: a break the student fixed counts as
+        # caught, one they moved on from as missed, one still open not yet.
+        if s.get("scorecard"):
+            missed_ids = set((s["scorecard"].get("missed")) or [])
+        elif s.get("status") == "unresolved":
+            missed_ids = {b.get("id") for b in s.get("breaks") or []}
+        elif s.get("status") == "complete":
+            missed_ids = set()
+        else:
+            continue
         for b in s.get("breaks") or []:
             c = category(b.get("kind"))
             if c:
                 t = tally.setdefault(c, {"caught": 0, "missed": 0})
                 t["missed" if b.get("id") in missed_ids else "caught"] += 1
-        find = s.get("find_score") or {}
-        found = set(find.get("found") or [])
+        find = s.get("find_score")
+        found = set((find or {}).get("found") or []) if find else (
+            {i.get("id") for i in s.get("injections") or []} if s.get("status") == "complete" else set())
         for i in s.get("injections") or []:
             c = category(i.get("kind"))
             if c:

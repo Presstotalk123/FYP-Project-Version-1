@@ -151,6 +151,8 @@ export function DesignReport({ sequenceId }: { sequenceId: number }) {
   const handled = report.seasons?.closed ?? guided.filter((s) => s.status === 'complete').length;
   const final = report.steps.find((s) => s.kind === 'stress_test');
   const incidents = report.incidents;
+  // A lab run has no predictions: nothing to chart, and incidents count as fixed.
+  const predicted = report.anticipation.some((r) => r.records !== null || r.breaks !== null);
 
   return (
     <Stack gap="md">
@@ -161,7 +163,7 @@ export function DesignReport({ sequenceId }: { sequenceId: number }) {
       <SimpleGrid cols={{ base: 1, sm: 2, md: 4 }} spacing="md">
         <Paper withBorder radius="md" p="md">
           <Text size="sm" c="dimmed">
-            Seasons closed
+            {predicted ? 'Seasons closed' : 'Events handled'}
           </Text>
           <Text fw={600} style={{ fontSize: 32 }}>
             {handled}/{guided.length}
@@ -169,30 +171,35 @@ export function DesignReport({ sequenceId }: { sequenceId: number }) {
         </Paper>
         <Paper withBorder radius="md" p="md">
           <Text size="sm" c="dimmed">
-            Incidents you saw coming
+            {incidents?.predicted === false ? 'Incidents fixed' : 'Incidents you saw coming'}
           </Text>
           <Text fw={600} style={{ fontSize: 32 }}>
             {incidents ? `${incidents.caught}/${incidents.total}` : '—'}
           </Text>
         </Paper>
-        <Paper withBorder radius="md" p="md">
-          <Text size="sm" c="dimmed">
-            Final season, headlines called right
-          </Text>
-          <Text fw={600} style={{ fontSize: 32 }}>
-            {pct(final?.accuracy?.records)}
-          </Text>
-        </Paper>
-        <Paper withBorder radius="md" p="md">
-          <Text size="sm" c="dimmed">
-            Final season, breaks found
-          </Text>
-          <Text fw={600} style={{ fontSize: 32 }}>
-            {pct(final?.accuracy?.breaks)}
-          </Text>
-        </Paper>
+        {final && (
+          <>
+            <Paper withBorder radius="md" p="md">
+              <Text size="sm" c="dimmed">
+                Final season, headlines called right
+              </Text>
+              <Text fw={600} style={{ fontSize: 32 }}>
+                {pct(final?.accuracy?.records)}
+              </Text>
+            </Paper>
+            <Paper withBorder radius="md" p="md">
+              <Text size="sm" c="dimmed">
+                Final season, breaks found
+              </Text>
+              <Text fw={600} style={{ fontSize: 32 }}>
+                {pct(final?.accuracy?.breaks)}
+              </Text>
+            </Paper>
+          </>
+        )}
       </SimpleGrid>
 
+      {predicted && (
       <Paper withBorder radius="md" p="md">
         <Title order={5}>Did you see the breaks coming?</Title>
         <Text size="sm" c="dimmed" mb="sm">
@@ -200,12 +207,13 @@ export function DesignReport({ sequenceId }: { sequenceId: number }) {
         </Text>
         <AnticipationChart rows={report.anticipation} />
       </Paper>
+      )}
 
       {report.blind_spots.length > 0 && (
         <Paper withBorder radius="md" p="md">
           <Title order={5}>Your blind spots</Title>
           <Text size="sm" c="dimmed" mb="sm">
-            The kinds of weakness the seasons tested, and how often you caught them. A new run starts with the ones you
+            The kinds of weakness the events tested, and how often you handled them. A new run starts with the ones you
             missed.
           </Text>
           <Stack gap={6}>
@@ -285,7 +293,7 @@ export function DesignReport({ sequenceId }: { sequenceId: number }) {
       <Review review={report.design_review} />
 
       <Paper withBorder radius="md" p="md">
-        <Title order={5} mb="sm">Season by season</Title>
+        <Title order={5} mb="sm">{predicted ? 'Season by season' : 'Event by event'}</Title>
         <Stack gap="xs">
           {report.steps.map((s) => (
             <Group key={s.step_index} justify="space-between" align="flex-start" wrap="nowrap">

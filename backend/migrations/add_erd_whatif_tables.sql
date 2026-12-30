@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS whatif_sequences (
 	baseline_result_json TEXT, 
 	mapping_cache_json TEXT, 
 	site_json TEXT, 
+	live_json TEXT, 
 	ibl_stage VARCHAR(40) NOT NULL, 
 	hint_level INTEGER NOT NULL, 
 	misconceptions TEXT, 
@@ -107,3 +108,4 @@ CREATE TABLE IF NOT EXISTS whatif_question_configs (
 
 -- Added later (run_erd_whatif_migration.py adds it to an existing table):
 ALTER TABLE whatif_sequences ADD COLUMN IF NOT EXISTS site_json TEXT;
+ALTER TABLE whatif_sequences ADD COLUMN IF NOT EXISTS live_json TEXT;

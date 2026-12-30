@@ -1,11 +1,9 @@
 import { API_BASE_URL, API_ENDPOINTS } from '@/config/api.config';
 import api from './api.service';
 import type {
-  CallResponse,
+  LabRunResult,
+  WhatIfLab,
   ClueResponse,
-  FixResponse,
-  LiveSite,
-  MigrationFixResponse,
   BaselineResult,
   BuildResult,
   DryRunResult,
@@ -133,43 +131,67 @@ export const whatIfService = {
     return data;
   },
 
-  /** The site the student's tables power, as this step's season stands. */
-  async getSite(stepId: number): Promise<LiveSite> {
-    const { data } = await api.get<LiveSite>(API_ENDPOINTS.WHATIF.STEP_SITE(stepId), { timeout: LLM_TIMEOUT_MS });
+  // ---- the lab: one live database, a diagram, and event cards
+
+  async getLab(sequenceId: number): Promise<WhatIfLab> {
+    const { data } = await api.get<WhatIfLab>(API_ENDPOINTS.WHATIF.LAB(sequenceId));
     return data;
   },
 
-  /** Call one headline (handles it / breaks it), then see what the tables did. */
-  async call(stepId: number, recordId: string, call: 'fits' | 'breaks'): Promise<CallResponse> {
-    const { data } = await api.post<CallResponse>(API_ENDPOINTS.WHATIF.STEP_CALL(stepId), {
-      record_id: recordId,
-      call,
-    }, { timeout: LLM_TIMEOUT_MS });
+  /** Run SQL on the live database, as in SQL Labs. */
+  async labRun(sequenceId: number, sql: string): Promise<LabRunResult> {
+    const { data } = await api.post<LabRunResult>(API_ENDPOINTS.WHATIF.LAB_RUN(sequenceId), { sql });
     return data;
   },
+
+  /** Back to how the database was when the current card arrived. */
+  async labReset(sequenceId: number): Promise<{ state: LabRunResult['state']; can_reset: boolean }> {
+    const { data } = await api.post<{ state: LabRunResult['state']; can_reset: boolean }>(
+      API_ENDPOINTS.WHATIF.LAB_RESET(sequenceId));
+    return data;
+  },
+
+  async labDiagram(sequenceId: number, xml: string): Promise<void> {
+    await api.put(API_ENDPOINTS.WHATIF.LAB_DIAGRAM(sequenceId), { xml });
+  },
+
+  /** The brief's records, tried on the live database. */
+  async labBrief(sequenceId: number): Promise<WhatIfLab> {
+    const { data } = await api.post<WhatIfLab>(API_ENDPOINTS.WHATIF.LAB_BRIEF(sequenceId), undefined, {
+      timeout: LLM_TIMEOUT_MS,
+    });
+    return data;
+  },
+
+  /** The next event card, delivered into the live database. */
+  async labNext(sequenceId: number): Promise<WhatIfLab> {
+    const { data } = await api.post<WhatIfLab>(API_ENDPOINTS.WHATIF.LAB_NEXT(sequenceId), undefined, {
+      timeout: LLM_TIMEOUT_MS,
+    });
+    return data;
+  },
+
+  /** Check a card against the live database as it is now. */
+  async labCheck(stepId: number, xml: string): Promise<WhatIfLab> {
+    const { data } = await api.post<WhatIfLab>(API_ENDPOINTS.WHATIF.STEP_LAB_CHECK(stepId), { xml }, {
+      timeout: LLM_TIMEOUT_MS,
+    });
+    return data;
+  },
+
+  async labFinish(sequenceId: number): Promise<WhatIfLab> {
+    const { data } = await api.post<WhatIfLab>(API_ENDPOINTS.WHATIF.LAB_FINISH(sequenceId));
+    return data;
+  },
+
+
 
   async clue(stepId: number, recordId: string): Promise<ClueResponse> {
     const { data } = await api.post<ClueResponse>(API_ENDPOINTS.WHATIF.STEP_CLUE(stepId), { record_id: recordId });
     return data;
   },
 
-  /** Replay the season against a revision and close it if it holds. */
-  async fix(stepId: number, body: { xml: string; schema_sql: string; rationale: string }): Promise<FixResponse> {
-    const { data } = await api.post<FixResponse>(API_ENDPOINTS.WHATIF.STEP_FIX(stepId), body, {
-      timeout: LLM_TIMEOUT_MS,
-    });
-    return data;
-  },
 
-  async migrationFix(
-    stepId: number,
-    body: { clean_sql: string; migrate_sql: string; xml: string; rationale: string },
-  ): Promise<MigrationFixResponse> {
-    const { data } = await api.post<MigrationFixResponse>(API_ENDPOINTS.WHATIF.STEP_MIGRATION_FIX(stepId), body, {
-      timeout: LLM_TIMEOUT_MS,
-    });
-    return data;
-  },
 
   async moveOn(stepId: number): Promise<WhatIfStep> {
     const { data } = await api.post<WhatIfStep>(API_ENDPOINTS.WHATIF.STEP_MOVE_ON(stepId));

@@ -2,7 +2,7 @@
 
 import { useParams } from 'next/navigation';
 import { ProtectedRoute } from '@/components/common/ProtectedRoute';
-import { WhatIfWorkspace } from '@/components/whatif/WhatIfWorkspace';
+import { WhatIfLab } from '@/components/whatif/WhatIfLab';
 
 /** One What-If run on an ER practice question. The backend decides who may see
  *  it (the student who owns it, or staff); any signed-in user may ask. */
@@ -11,7 +11,7 @@ export default function WhatIfPage() {
   const sequenceId = Number(params?.sequenceId ?? 0);
   return (
     <ProtectedRoute>
-      <WhatIfWorkspace sequenceId={sequenceId} />
+      <WhatIfLab sequenceId={sequenceId} />
     </ProtectedRoute>
   );
 }

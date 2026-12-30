@@ -34,11 +34,15 @@ from app.models.whatif_step import WhatIfStep
 from app.services.erd_whatif import dirty, erd_view, generator, implement, migration, prediction, run_policy, runs
 from app.services.erd_whatif import steps as step_logic
 from app.services.erd_whatif import persistence as store
+from app.services.erd_whatif import baseline as baseline_records
+from app.services.erd_whatif import live as live_db
 from app.services.erd_whatif import site as live_site
+from app.services.erd_whatif import structure
+from app.services.erd_whatif.replay import counts
 from app.services.erd_whatif.consistency import check as consistency_check
 from app.services.erd_whatif.mapper import schema_key
 from app.services.erd_whatif.rubric_delta import delta_check_ids
-from app.services.erd_whatif.sandbox import MAX_SCRIPT_CHARS, SandboxError
+from app.services.erd_whatif.sandbox import MAX_SCRIPT_CHARS, SandboxError, split_statements
 
 router = APIRouter(prefix="/er-diagram/whatif", tags=["er-diagram-whatif"])
 logger = logging.getLogger(__name__)
@@ -1304,6 +1308,409 @@ async def fix_migration_step(step_id: int, body: MigrationFixBody, db: Session =
 
 
 # ---------------------------------------------------------------------------
+# The lab: SQL Labs for What-If. One live database, a diagram, and event cards
+# ---------------------------------------------------------------------------
+
+class LabRunBody(BaseModel):
+    sql: str = Field(default="", max_length=MAX_SCRIPT_CHARS)
+
+
+class LabDiagramBody(BaseModel):
+    xml: str = Field(default="", max_length=MAX_ER_XML_CHARS)
+
+
+class LabCheckBody(BaseModel):
+    xml: str = Field(default="", max_length=MAX_ER_XML_CHARS)
+
+
+def _live(seq: WhatIfSequence, all_steps: Optional[list] = None) -> dict:
+    """The run's live database. A run started before the lab existed begins from
+    the latest schema it built (its data is loaded again from the brief card)."""
+    value = store.loads(seq.live_json)
+    if value:
+        return value
+    out = live_db.empty()
+    schema = runs.design_before(seq, all_steps or [], 10_000)["schema_sql"] if all_steps is not None else seq.schema_sql
+    if (schema or "").strip():
+        out["log"] = [{"t": "sql", "sql": stmt} for stmt in split_statements(schema)]
+        out["checkpoint"] = len(out["log"])
+    return out
+
+
+def _lab_xml(seq: WhatIfSequence, all_steps: list, live: dict) -> str:
+    return live.get("xml") or runs.design_before(seq, all_steps, 10_000)["xml"] or seq.base_xml or ""
+
+
+def _lab_canonical(seq: WhatIfSequence, all_steps: list, live: dict) -> dict:
+    xml = live.get("xml")
+    if xml:
+        try:
+            return structure.from_xml(xml)
+        except ValueError:
+            pass
+    return runs.design_before(seq, all_steps, 10_000)["canonical"]
+
+
+def _record_view(r: dict) -> dict:
+    return {"id": r["id"], "headline": r.get("headline") or r.get("summary") or "", "summary": r.get("summary") or "",
+            "facts": r.get("facts") or []}
+
+
+def _outcome_view(o: dict) -> dict:
+    return {k: o.get(k) for k in ("record_id", "outcome", "real", "table", "columns", "error_text",
+                                  "unstorable_facts")}
+
+
+def _brief_card(seq: WhatIfSequence) -> dict:
+    result = store.loads(seq.baseline_result_json) or {}
+    records = store.loads(seq.baseline_records_json, [])
+    return {
+        "id": "brief", "step_id": None, "kind": "brief", "index": 0,
+        "title": "The brief's data",
+        "change": "Akela writes records the original brief allows and puts them in your tables. All of them must "
+                  "fit before any event arrives.",
+        "narrative": "",
+        "status": "complete" if result.get("passed") else ("revise" if result else "new"),
+        "records": [_record_view(r) for r in records],
+        "outcomes": [_outcome_view(o) for o in result.get("outcomes") or []],
+        "resolution": None, "corruption": None, "test_attempts": 0, "can_move_on": False,
+    }
+
+
+def _card(step: WhatIfStep) -> dict:
+    scenario = store.loads(step.scenario_json, {}) or {}
+    before = store.loads(step.replay_before_json) or {}
+    after = store.loads(step.replay_after_json) or {}
+    outcomes = after.get("outcomes") if after.get("outcomes") is not None else before.get("outcomes")
+    injections = store.loads(step.injections_json, [])
+    return {
+        "id": str(step.id), "step_id": step.id, "kind": step.kind, "index": step.step_index,
+        "title": scenario.get("title") or "", "change": scenario.get("change") or "",
+        "narrative": scenario.get("narrative") or "",
+        "status": step.status,
+        "records": [_record_view(r) for r in store.loads(step.records_json, [])],
+        "outcomes": [_outcome_view(o) for o in outcomes or []],
+        "resolution": store.loads(step.resolution_json),
+        # How much bad data arrived and what kinds, never which rows: finding them is the task.
+        "corruption": {"arrived": len(injections), "kinds": sorted({i.get("kind") for i in injections}),
+                       "left": len((after.get("corruption") or before.get("corruption") or {}).get("left") or [])}
+        if step.kind == "migration" else None,
+        "test_attempts": step.test_attempts or 0,
+        "can_move_on": run_policy.can_move_on(_policy_view(step)),
+        "created_at": step.created_at,
+    }
+
+
+def _lab_payload(db: Session, seq: WhatIfSequence) -> dict:
+    all_steps = runs.steps_of(db, seq)
+    live = _live(seq, all_steps)
+    with live_db.build(live) as sb:
+        state = live_db.state(sb)
+    guided = [s for s in all_steps if s.kind != "stress_test"]
+    last = guided[-1] if guided else None
+    brief_ok = bool((store.loads(seq.baseline_result_json) or {}).get("passed"))
+    closed = last is None or last.status in runs.CLOSED
+    return {
+        **_payload(db, seq),
+        "state": state,
+        "xml": _lab_xml(seq, all_steps, live),
+        "can_reset": len(live.get("log") or []) > (live.get("checkpoint") or 0),
+        "cards": [_brief_card(seq)] + [_card(s) for s in guided],
+        "can_next": seq.stage != "completed" and brief_ok and closed and len(guided) < seq.max_steps,
+        "can_finish": seq.stage != "completed" and brief_ok and closed and len(guided) >= 1,
+    }
+
+
+@router.get("/sequences/{sequence_id}/lab")
+def get_lab(sequence_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    return _lab_payload(db, _load(db, sequence_id, current_user))
+
+
+@router.post("/sequences/{sequence_id}/lab/run")
+async def lab_run(sequence_id: int, body: LabRunBody, db: Session = Depends(get_db),
+                  current_user: User = Depends(get_current_user)):
+    """Run SQL on the live database, as in SQL Labs. No LLM: milliseconds."""
+    seq = _load(db, sequence_id, current_user, edit=True)
+    if seq.stage == "completed":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This run is finished.")
+    live = _live(seq, runs.steps_of(db, seq))
+    try:
+        live, result = await asyncio.to_thread(live_db.run, live, body.sql)
+    except SandboxError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    seq.live_json = store.dumps(live)
+    db.commit()
+    return {**result, "can_reset": len(live["log"]) > (live.get("checkpoint") or 0)}
+
+
+@router.post("/sequences/{sequence_id}/lab/reset")
+def lab_reset(sequence_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Back to how the database was when the current card arrived."""
+    seq = _load(db, sequence_id, current_user, edit=True)
+    live = live_db.reset(_live(seq, runs.steps_of(db, seq)))
+    seq.live_json = store.dumps(live)
+    db.commit()
+    with live_db.build(live) as sb:
+        return {"state": live_db.state(sb), "can_reset": False}
+
+
+@router.put("/sequences/{sequence_id}/lab/diagram")
+def lab_diagram(sequence_id: int, body: LabDiagramBody, db: Session = Depends(get_db),
+                current_user: User = Depends(get_current_user)):
+    seq = _load(db, sequence_id, current_user, edit=True)
+    live = _live(seq, runs.steps_of(db, seq))
+    if body.xml.strip():
+        live["xml"] = body.xml
+        seq.live_json = store.dumps(live)
+        db.commit()
+    return {"saved": True}
+
+
+@router.post("/sequences/{sequence_id}/lab/brief")
+async def lab_brief(sequence_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """The first card: the brief's records, tried on the live database. Again as
+    often as needed; records already stored are left as they are."""
+    seq = _load(db, sequence_id, current_user, edit=True)
+    all_steps = runs.steps_of(db, seq)
+    live = _live(seq, all_steps)
+    with live_db.build(live) as sb:
+        state = live_db.state(sb)
+    if not state.get("tables"):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Create your tables first.")
+    question = db.query(ERDiagramQuestion).filter(ERDiagramQuestion.id == seq.er_diagram_question_id).first()
+    brief = question.problem_statement if question else ""
+    canonical = _lab_canonical(seq, all_steps, live)
+    records = store.loads(seq.baseline_records_json)
+    cache = store.loads(seq.mapping_cache_json, {})
+    db.commit()     # no pooled connection held across the LLM calls (HANDOFF §6.3.4)
+    try:
+        if not records:
+            records = await baseline_records.generate(brief=brief, canonical=canonical)
+        placed = await live_db.place(brief=brief, live=live, records=records, cache=cache, purpose="baseline")
+    except SandboxError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    except Exception as exc:
+        logger.warning("whatif lab brief failed sequence_id=%s: %s", sequence_id, exc)
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY,
+                            detail="Akela could not prepare the brief's data just now. Try again.")
+    tally = counts(placed["outcomes"])
+    passed = tally["real"] == 0 and tally["stored"] > 0
+    seq = _load(db, sequence_id, current_user, edit=True)
+    live = placed["live"]
+    if passed:
+        live = live_db.checkpoint(live)
+        with live_db.build(live) as sb:
+            seq.schema_sql = live_db.ddl(sb)
+    seq.live_json = store.dumps(live)
+    seq.baseline_records_json = store.dumps(records)
+    seq.mapping_cache_json = store.dumps(placed["cache"])
+    seq.baseline_result_json = store.dumps({
+        "outcomes": placed["outcomes"], "counts": tally, "passed": passed, "state": placed["state"],
+        "consistency": consistency_check(canonical, placed["state"]), "schema_ok": True,
+    })
+    db.commit()
+    return _lab_payload(db, seq)
+
+
+@router.post("/sequences/{sequence_id}/lab/next", status_code=status.HTTP_201_CREATED)
+async def lab_next(sequence_id: int, background: BackgroundTasks, db: Session = Depends(get_db),
+                   current_user: User = Depends(get_current_user)):
+    """The next event card, written for the database as it is now, and delivered
+    into it: a requirement's records are tried, an audit's bad rows land."""
+    seq = _load(db, sequence_id, current_user, edit=True)
+    all_steps = runs.steps_of(db, seq)
+    guided = [s for s in all_steps if s.kind != "stress_test"]
+    if not (store.loads(seq.baseline_result_json) or {}).get("passed"):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Your tables must hold the brief's data first.")
+    if seq.stage == "completed":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This run is finished.")
+    if guided and guided[-1].status not in runs.CLOSED:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Finish the current card first.")
+    if len(guided) >= seq.max_steps:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="That was the last card. Finish the run.")
+    k = len(all_steps) + 1
+    live = _live(seq, all_steps)
+    with live_db.build(live) as sb:
+        schema_sql, state = live_db.ddl(sb), live_db.state(sb)
+    canonical = _lab_canonical(seq, all_steps, live)
+    xml = _lab_xml(seq, all_steps, live)
+    question = db.query(ERDiagramQuestion).filter(ERDiagramQuestion.id == seq.er_diagram_question_id).first()
+    brief = question.problem_statement if question else ""
+    views = [_policy_view(s) for s in all_steps]
+    config = store.question_config(db, seq.er_diagram_question_id)
+    inputs = {
+        "brief": brief, "canonical": canonical, "schema_sql": schema_sql,
+        "prior_records": runs.records_so_far(seq, all_steps, k - 1),
+        "history": runs.history_before(all_steps, k), "step_index": k,
+        "guidance": "\n".join(x for x in (config.guidance_text, run_policy.target_guidance(
+            run_policy.next_targets(views, _earlier_blind_spots(db, seq)))) if x),
+        "cache": store.loads(seq.mapping_cache_json, {}),
+        "earlier_probes": [p for st in all_steps for p in store.loads(st.probes_json, [])],
+    }
+    kind = _kind_for(config.scenario_mix, k)
+    before = consistency_check(canonical, state)
+    db.commit()     # no pooled connection held across the LLM calls (HANDOFF §6.3.4)
+
+    try:
+        dirty_out = None
+        if kind == "migration":
+            try:
+                dirty_out = await migration.generate_migration(state=state, **inputs)
+            except Exception as exc:
+                logger.warning("whatif lab audit card failed sequence_id=%s: %s", sequence_id, exc)
+        kept = []
+        if dirty_out is not None:
+            live, kept = live_db.deliver(live, dirty_out["injections"])
+        if kept:
+            card = {
+                "kind": "migration", "scenario": dirty_out["scenario"],
+                "records": [i["truth"] for i in kept if i.get("truth")], "probes": [], "rejected": [],
+                "injections": kept, "rejected_injections": dirty_out["rejected_injections"],
+                "outcomes": [], "cache": dirty_out["cache"], "meta": {"attempts": dirty_out["attempts"]},
+                "corruption": live_db.corruption(live, kept),
+            }
+        else:
+            out = await generator.generate_change(state=state, **inputs)
+            placed = await live_db.place(brief=brief, live=live, records=out["records"], cache=out["cache"],
+                                         purpose=f"card{k}")
+            live = placed["live"]
+            card = {
+                "kind": "change", "scenario": out["scenario"], "records": out["records"], "probes": out["probes"],
+                "rejected": out["rejected_probes"], "injections": [], "rejected_injections": [],
+                "outcomes": placed["outcomes"], "cache": placed["cache"],
+                "meta": {"attempts": out["attempts"], "handles_it": out["handles_it"],
+                         "repeated": out.get("repeated", False)},
+                "corruption": None,
+            }
+    except SandboxError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    except Exception as exc:
+        logger.warning("whatif lab next failed sequence_id=%s: %s", sequence_id, exc)
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY,
+                            detail="Akela could not write the next event just now. Try again.")
+
+    with live_db.build(live) as sb:
+        state_now = live_db.state(sb)
+    found = prediction.breaks(card["outcomes"], card["probes"], before)
+    fits = card["kind"] == "change" and counts(card["outcomes"])["real"] == 0
+    seq = _load(db, sequence_id, current_user, edit=True)
+    if len(runs.steps_of(db, seq)) != k - 1:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="A card was already added.")
+    step = WhatIfStep(
+        sequence_id=seq.id, step_index=k, kind=card["kind"], status="complete" if fits else "revise",
+        scenario_json=store.dumps({**card["scenario"], "handles_it": fits}),
+        records_json=store.dumps(card["records"]),
+        probes_json=store.dumps(card["probes"]),
+        rejected_probes_json=store.dumps(card["rejected"]),
+        injections_json=store.dumps(card["injections"]) if card["injections"] else None,
+        rejected_injections_json=store.dumps(card["rejected_injections"]) if card["injections"] else None,
+        generation_meta_json=store.dumps(card["meta"]),
+        replay_before_json=store.dumps({"outcomes": card["outcomes"], "state": state_now, "consistency": before,
+                                        "corruption": card["corruption"]}),
+        prediction_feedback_json=store.dumps({"breaks": prediction.public(found)}),
+        rubric_status="pending",
+    )
+    if fits:
+        # It already fits: the design handled it. Recorded as this card's design.
+        step.completed_at = datetime.now(timezone.utc)
+        step.submitted_xml = xml
+        step.canonical_erd_json = store.dumps(canonical)
+        step.schema_after_sql = schema_sql
+        step.replay_after_json = store.dumps({"outcomes": card["outcomes"], "state": state_now})
+    seq.stage = "whatif"
+    seq.hint_level = 1
+    seq.live_json = store.dumps(live_db.checkpoint(live))
+    seq.mapping_cache_json = store.dumps(card["cache"])
+    db.add(step)
+    db.commit()
+    db.refresh(step)
+    background.add_task(runs.prepare_rubric, step.id)
+    return _lab_payload(db, seq)
+
+
+@router.post("/steps/{step_id}/lab-check")
+async def lab_check(step_id: int, body: LabCheckBody, db: Session = Depends(get_db),
+                    current_user: User = Depends(get_current_user)):
+    """Check a card against the live database as it is now.
+
+    A requirement card holds when every one of its records is stored (Akela
+    tries the ones that are not) and the diagram still agrees with the tables.
+    An audit card also needs its bad rows gone and no foreign key pointing
+    nowhere, and the facts the bad rows stood for stored properly. Decided by
+    running, never by a model reading the diagram.
+    """
+    seq, step = _load_step(db, step_id, current_user, edit=True)
+    if step.status != "revise":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This card is closed.")
+    all_steps = runs.steps_of(db, seq)
+    live = _live(seq, all_steps)
+    if body.xml.strip():
+        live["xml"] = body.xml
+    xml = _lab_xml(seq, all_steps, live)
+    try:
+        canonical = structure.from_xml(xml) if xml else runs.design_before(seq, all_steps, step.step_index)["canonical"]
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="Your diagram could not be read. Check it in the diagram editor.")
+    question = db.query(ERDiagramQuestion).filter(ERDiagramQuestion.id == seq.er_diagram_question_id).first()
+    brief = question.problem_statement if question else ""
+    records = store.loads(step.records_json, [])
+    injections = store.loads(step.injections_json, [])
+    before = (store.loads(step.replay_before_json) or {}).get("consistency")
+    cache = store.loads(seq.mapping_cache_json, {})
+    k, step_pk = step.step_index, step.id
+    db.commit()
+    try:
+        placed = await live_db.place(brief=brief, live=live, records=records, cache=cache, purpose=f"card{k}")
+    except SandboxError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    except Exception as exc:
+        logger.warning("whatif lab check failed step_id=%s: %s", step_id, exc)
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Akela could not check it. Try again.")
+    live, state = placed["live"], placed["state"]
+    after = consistency_check(canonical, state)
+    tally = counts(placed["outcomes"])
+    corruption = live_db.corruption(live, injections) if step.kind == "migration" else None
+    checks = None
+    if corruption is not None:
+        checks = {"cleaned": not corruption["left"], "reentered": tally["real"] == 0, "links": not corruption["fk"]}
+    res = step_logic.resolution({"records_fit": tally["real"] == 0 and (tally["stored"] > 0 or not records),
+                                 "consistency": after}, before_consistency=before, migration_checks=checks)
+
+    seq, step = _load_step(db, step_pk, current_user, edit=True)
+    step.test_attempts = (step.test_attempts or 0) + 1
+    step.erd_draft_xml = xml
+    step.replay_after_json = store.dumps({"outcomes": placed["outcomes"], "state": state, "consistency": after,
+                                          "corruption": corruption})
+    step.consistency_json = store.dumps(after)
+    step.resolution_json = store.dumps(res)
+    if res["resolved"]:
+        with live_db.build(live) as sb:
+            step.schema_after_sql = live_db.ddl(sb)
+        step.submitted_xml = xml
+        step.canonical_erd_json = store.dumps(canonical)
+        step.status = "complete"
+        step.completed_at = datetime.now(timezone.utc)
+        live = live_db.checkpoint(live)
+    seq.live_json = store.dumps(live)
+    seq.mapping_cache_json = store.dumps(placed["cache"])
+    db.commit()
+    return _lab_payload(db, seq)
+
+
+@router.post("/sequences/{sequence_id}/lab/finish")
+def lab_finish(sequence_id: int, background: BackgroundTasks, db: Session = Depends(get_db),
+               current_user: User = Depends(get_current_user)):
+    """End the run: the report, with the design review to follow."""
+    seq = _load(db, sequence_id, current_user, edit=True)
+    payload = _lab_payload(db, seq)
+    if not payload["can_finish"]:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Close the current card first.")
+    _finish(db, seq, background)
+    return _lab_payload(db, seq)
+
+
+# ---------------------------------------------------------------------------
 # Ending a run: move on, the final round, the report
 # ---------------------------------------------------------------------------
 
@@ -1490,7 +1897,8 @@ def _report(db: Session, seq: WhatIfSequence) -> dict:
         "site": {k: (store.loads(seq.site_json) or {}).get(k) for k in ("name", "accent")},
         "seasons": {"played": len(guided), "closed": sum(1 for x in guided if x["status"] == "complete"),
                     "unresolved": sum(1 for x in guided if x["status"] == "unresolved")},
-        "incidents": {"total": total, "caught": caught},
+        "incidents": {"total": total, "caught": caught,
+                      "predicted": any(x["incidents"].get("predicted") for x in steps)},
         "steps": steps,
         "anticipation": series,
         "blind_spots": run_policy.blind_spots(list(views.values())),

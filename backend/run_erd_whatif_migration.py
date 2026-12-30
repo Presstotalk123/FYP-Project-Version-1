@@ -21,6 +21,7 @@ from app.models.whatif_question_config import WhatIfQuestionConfig
 # (table, column, type): columns added after the tables first shipped.
 LATER_COLUMNS = [
     ("whatif_sequences", "site_json", "TEXT"),
+    ("whatif_sequences", "live_json", "TEXT"),
 ]
 
 

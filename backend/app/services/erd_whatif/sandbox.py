@@ -65,6 +65,12 @@ _DENIED_ACTIONS = {sqlite3.SQLITE_ATTACH, sqlite3.SQLITE_DETACH, sqlite3.SQLITE_
 # Readbacks only read. Everything else, including temp tables, is refused.
 _READ_ACTIONS = {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION,
                  getattr(sqlite3, "SQLITE_RECURSIVE", sqlite3.SQLITE_SELECT)}
+# Pragmas that only describe a table, as a query reads them
+# (SELECT * FROM pragma_table_info('T')): what a student asks to see a
+# table's columns, keys or indexes. Read-only; every other pragma stays denied,
+# and a PRAGMA statement is still refused by the keyword scan.
+_DESCRIBE_PRAGMAS = {"table_info", "table_xinfo", "index_list", "index_info", "index_xinfo",
+                     "foreign_key_list"}
 
 
 _CONTRADICTS = object()   # _merge_fill: the row disagrees with the one under its key
@@ -141,7 +147,9 @@ def _deny_escape(action, *_):
     return sqlite3.SQLITE_DENY if action in _DENIED_ACTIONS else sqlite3.SQLITE_OK
 
 
-def _read_only(action, *_):
+def _read_only(action, arg1=None, *_):
+    if action == sqlite3.SQLITE_PRAGMA:
+        return sqlite3.SQLITE_OK if str(arg1 or "").lower() in _DESCRIBE_PRAGMAS else sqlite3.SQLITE_DENY
     return sqlite3.SQLITE_OK if action in _READ_ACTIONS else sqlite3.SQLITE_DENY
 
 

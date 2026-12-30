@@ -8,7 +8,7 @@
  * SQL, then checks the card.
  *
  *   header   back · Diagram · Reset Database · Save and Exit
- *   left     the brief, and the card being worked on
+ *   left     the brief
  *   centre   LabEditorPanel (the same editor as SQL Labs)
  *   right    Results · Database · Events
  */
@@ -299,19 +299,9 @@ export function WhatIfLab({ sequenceId }: { sequenceId: number }) {
       ) : (
         <div style={{ display: 'flex', flex: 1, minHeight: 0, border: '1px solid var(--border)',
           borderRadius: 'var(--radius-lg)', overflow: 'hidden' }}>
-          {/* Left: the brief and the card in hand */}
+          {/* Left: the brief */}
           <div style={{ flex: '0 0 24%', minWidth: 250, background: 'var(--surface)', overflow: 'auto', padding: 16,
             borderRight: '1px solid var(--border)', display: 'grid', alignContent: 'start', gap: 14 }}>
-            {current && current.kind !== 'brief' && (
-              <div className="card" style={{ padding: 12, background: 'var(--surface-brand)' }}>
-                <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.04em', textTransform: 'uppercase',
-                  color: 'var(--text-muted)' }}>
-                  Now · Card {current.index}
-                </span>
-                <div style={{ fontSize: 14, fontWeight: 650, marginTop: 2 }}>{current.title}</div>
-                <p style={{ margin: '4px 0 0', fontSize: 13 }}>{current.change}</p>
-              </div>
-            )}
             <div>
               <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.04em', textTransform: 'uppercase',
                 color: 'var(--text-muted)' }}>

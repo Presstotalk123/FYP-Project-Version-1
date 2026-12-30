@@ -148,11 +148,17 @@ def _text(b: dict, level: int, design: dict) -> str:
     fact = p.get("distinguishing") or p.get("name") or ", ".join(o.get("unstorable_facts") or []) or "this"
     cols = ", ".join(c.split(".", 1)[1] for c in b.get("columns") or []) or "its key"
     kind = b["kind"]
+    # A clash the database found with no probe behind it does not know which
+    # fact varies: say what the table allows instead of naming "this".
+    varies = p.get("distinguishing") or p.get("name")
     templates = {
         "key_collision": (
             f"What makes two {target} entries different from each other?",
             f"Two records here agree on {cols} but differ in {fact}. Can {table} keep both?",
-            f"What identifies one {target} entry does not include {fact}."),
+            f"What identifies one {target} entry does not include {fact}.") if varies else (
+            f"What makes two {target} entries different from each other?",
+            f"These records need two {table} rows with the same {cols}. Can {table} hold both?",
+            f"{table} allows one row per {cols}, but these records need more than one."),
         "cardinality_overflow": (
             f"Can one {entity} now be part of {target} more than once?",
             f"Your design lets each {entity} take part in {target} only once. Is that still true?",

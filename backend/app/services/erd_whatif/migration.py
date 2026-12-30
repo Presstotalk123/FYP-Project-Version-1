@@ -36,7 +36,7 @@ from typing import Optional
 
 from app.services.erd_whatif import ai, prompts
 from app.services.erd_whatif import dirty
-from app.services.erd_whatif.baseline import normalize
+from app.services.erd_whatif.baseline import normalize, pages_for_prompt
 from app.services.erd_whatif.classify import REAL_OUTCOMES, classify
 from app.services.erd_whatif.consistency import check as consistency_check
 from app.services.erd_whatif.implement import _remember, place
@@ -71,8 +71,11 @@ def _injections(data: dict, step_index: int) -> list:
 
 async def generate_migration(*, brief: str, canonical: dict, schema_sql: str, state: dict, prior_records: list,
                              history: list, step_index: int, guidance: str = "", cache: Optional[dict] = None,
-                             llm=None, llm_map=None) -> Optional[dict]:
-    """A dirty-data step, or None when not enough bad rows could be verified."""
+                             llm=None, llm_map=None, site: Optional[dict] = None,
+                             earlier_probes: Optional[list] = None) -> Optional[dict]:
+    """A dirty-data step, or None when not enough bad rows could be verified.
+    ``site`` gives the page types the true records go on; ``earlier_probes``
+    is accepted for the same call shape as generator.generate_change."""
     llm = llm or ai.default_llm("whatif")
     placed = await place(brief=brief, schema_sql=schema_sql, state=state, records=prior_records, cache=cache,
                          purpose=f"upto{step_index - 1}", llm_map=llm_map)
@@ -82,12 +85,14 @@ async def generate_migration(*, brief: str, canonical: dict, schema_sql: str, st
     system = (prompts.MIGRATION_SYSTEM.replace("[[MIN]]", str(MIN_INJECTIONS))
               .replace("[[MAX]]", str(MAX_INJECTIONS))
               .replace("[[GUIDANCE]]", f"\nInstructor guidance (follow it):\n{guidance.strip()}" if guidance.strip()
-                       else ""))
+                       else "")
+              + prompts.SITE_RECORD_RULES.replace("Each record is", "Each truth record is"))
     base_user = (prompts.MIGRATION_USER.replace("[[BRIEF]]", brief or "")
                  .replace("[[DESIGN]]", json.dumps(with_ids(canonical), ensure_ascii=False, indent=1))
                  .replace("[[TABLES]]", json.dumps(schema_digest(state), ensure_ascii=False, indent=1))
                  .replace("[[RECORDS]]", json.dumps(_records_for_prompt(prior_records), ensure_ascii=False, indent=1))
-                 .replace("[[HISTORY]]", json.dumps(history, ensure_ascii=False) if history else "none"))
+                 .replace("[[HISTORY]]", json.dumps(history, ensure_ascii=False) if history else "none")
+                 + prompts.PAGES_USER.replace("[[PAGES]]", pages_for_prompt(site)))
     retry, result = "", None
     for attempt in (1, 2):
         out = await ai.structured(llm, MigrationGeneration, system, base_user.replace("[[RETRY]]", retry))
@@ -247,6 +252,7 @@ async def dry_run(*, brief: str, schema_sql: str, prior_records: list, injection
         "live": phase["live"],
         "cleaned": not phase["left"],
         "left": [{"kind": x["kind"], "where": x["where"]} for x in phase["left"]],
+        "left_ids": [x["id"] for x in phase["left"]],
         "real_deleted": real_deleted,
         "tray": tray,
     }
@@ -297,6 +303,9 @@ async def dry_run(*, brief: str, schema_sql: str, prior_records: list, injection
         "truth_missing": truth_missing,
         "unstorable": [{"record_id": t["id"], "facts": truth_mapping[t["id"]]["unstorable_facts"]} for t in unstorable],
         "unjudged": len(truth_records) - len(checked["valid_readbacks"]),
+        # Per record, whether its verified readback still finds it (unjudged ones
+        # are left out): the live site shows a lost fact as a gap.
+        "found": {rid: bool(checked["found"].get(rid)) for rid in checked["valid_readbacks"]},
         "checks": {
             "cleaned": not checked["left"],
             "preserved": not lost,
@@ -307,5 +316,6 @@ async def dry_run(*, brief: str, schema_sql: str, prior_records: list, injection
     })
     result["cleaned"] = result["checks"]["cleaned"]
     result["left"] = [{"kind": x["kind"], "where": x["where"]} for x in checked["left"]]
+    result["left_ids"] = [x["id"] for x in checked["left"]]
     result["passed"] = all(result["checks"].values())
     return {"result": result, "cache": cache}

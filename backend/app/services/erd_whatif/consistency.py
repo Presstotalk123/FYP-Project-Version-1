@@ -24,6 +24,11 @@ when it cannot tell (ISA hierarchies are never flagged at all):
   1:1 relationship    a foreign key either way, declared UNIQUE
   ternary / recursive a table holding foreign keys to every participant
   relationship attr   a column in whichever table implements the relationship
+  the other way       every table, and every column that is not a key or a
+                      foreign key, is something the ERD shows (not_in_diagram):
+                      without it a student could meet a change in SQL alone and
+                      leave the diagram behind. Tables of multivalued
+                      attributes and any design with an ISA hierarchy are exempt
 
 Endpoint maxima use the same reading as simulate.py: how many times one entity
 at that end takes part.
@@ -43,6 +48,7 @@ class Schema:
     def __init__(self, state: Optional[dict]):
         self.tables = {t["name"]: t for t in (state or {}).get("tables") or []}
         self._by_norm = {_n(name): name for name in self.tables}
+        self.matched = set()            # (table, column) pairs some ERD element accounts for
 
     def find(self, label: str) -> Optional[str]:
         return self._by_norm.get(_n(label))
@@ -55,6 +61,7 @@ class Schema:
         for col in self.columns(table):
             c = _n(col)
             if c == a or (e and c in (e + a, a + e)):
+                self.matched.add((table, col))
                 return col
         return None
 
@@ -108,6 +115,7 @@ def check(canonical: dict, state: dict) -> dict:
         for attr in m.attrs_of(eid):
             kind = attr.get("attribute_kind")
             if kind in ("derived", "composite_part"):
+                s.column_for(table, m.label(attr), m.label(ent))     # accounted for, if present
                 continue
             col = s.column_for(table, m.label(attr), m.label(ent))
             if kind == "multivalued":
@@ -146,6 +154,7 @@ def check(canonical: dict, state: dict) -> dict:
         if impl:
             for attr in m.attrs_of(rid):
                 if attr.get("attribute_kind") in ("derived",):
+                    s.column_for(impl, m.label(attr))
                     continue
                 col = s.column_for(impl, m.label(attr))
                 links[attr["id"]] = impl if col else None
@@ -153,7 +162,41 @@ def check(canonical: dict, state: dict) -> dict:
                     hints.append(_hint("missing_column", [attr["id"], rid], impl,
                                        f"{m.label(rel)} has {m.label(attr)}, but {impl} has no column for it."))
 
+    if not in_hierarchy:
+        _not_in_diagram(m, s, links, entity_table, hints)
     return {"links": [{"erd_id": k, "table": v} for k, v in links.items()], "hints": hints}
+
+
+def _not_in_diagram(m, s, links, entity_table, hints):
+    """Tables and plain columns of the SQL that no ERD element accounts for.
+    Keys and foreign keys are exempt (surrogate ids and link columns are the
+    implementation's own), and so is a table holding a multivalued attribute."""
+    linked = {t for t in links.values() if t}
+    for eid, ent in m.entities.items():
+        for attr in m.attrs_of(eid):
+            if attr.get("attribute_kind") != "multivalued":
+                continue
+            home = entity_table.get(eid)
+            for name in s.tables:
+                if name != home and s.column_for(name, m.label(attr), m.label(ent)):
+                    linked.add(name)
+    by_table = {}
+    for erd_id, table in links.items():
+        if table:
+            by_table.setdefault(table, []).append(erd_id)
+    for name in s.tables:
+        if name not in linked:
+            hints.append(_hint("not_in_diagram", [], name,
+                               f"Your tables have {name}, but your ERD shows nothing it stores."))
+            continue
+        exempt = {c.lower() for c in s.pk(name)} | {c.lower() for fk in s.fks(name)
+                                                    for c in fk.get("columns") or []}
+        owners = sorted(by_table.get(name, []), key=lambda i: (i[0] not in "ER", i))
+        for col in s.columns(name):
+            if col.lower() in exempt or (name, col) in s.matched:
+                continue
+            hints.append(_hint("not_in_diagram", owners[:1], name,
+                               f"{name}.{col} is in your tables, but your ERD does not show it.", col))
 
 
 def _junction(s: Schema, exclude: set, needs: list) -> Optional[str]:

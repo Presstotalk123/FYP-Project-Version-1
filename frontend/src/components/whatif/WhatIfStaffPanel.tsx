@@ -87,8 +87,13 @@ function StepAudit({ step, onChanged }: { step: AuditStep; onChanged: () => void
             records {pct(step.accuracy?.records)} · breaks {pct(step.accuracy?.breaks)}
           </Text>
           <Text size="xs" c="dimmed">
-            {step.test_attempts} tests
+            {step.test_attempts} replays{step.clues ? ` · ${step.clues} clues` : ''}
           </Text>
+          {step.incidents && step.incidents.total > 0 && (
+            <Text size="xs" c="dimmed">
+              {step.incidents.caught}/{step.incidents.total} incidents seen coming
+            </Text>
+          )}
         </Stack>
       </Group>
       <Stack gap={6} mt="xs">
@@ -97,7 +102,7 @@ function StepAudit({ step, onChanged }: { step: AuditStep; onChanged: () => void
         <Claims title="Rejected by Akela's checks (never shown)" items={[...step.rejected_probes, ...step.rejected_injections]} rejected />
         {step.records.length > 0 && (
           <Text size="xs" c="dimmed">
-            Records: {step.records.map((r) => r.summary).join(' · ')}
+            Headlines: {step.records.map((r) => r.headline || r.summary).join(' · ')}
           </Text>
         )}
         {step.rationale && (
@@ -215,12 +220,20 @@ export function WhatIfStaffPanel({ questionId }: { questionId: number }) {
                   <Group gap={6}>
                     <Badge variant="light">{run.stage}</Badge>
                     {run.outcome && <Badge variant="light" color="green">{run.outcome.replace(/_/g, ' ')}</Badge>}
+                    {run.design_review?.status === 'ready' && typeof run.design_review.score?.percent === 'number' && (
+                      <Badge variant="light" color="grape">review {run.design_review.score.percent}%</Badge>
+                    )}
                     {run.steps.some((s) => s.staff_flag) && <Badge color="red">flagged</Badge>}
                   </Group>
                 </Group>
               </Accordion.Control>
               <Accordion.Panel>
                 <Stack gap="sm">
+                  {run.site && (
+                    <Text size="xs" c="dimmed">
+                      Site: <b>{run.site.name}</b> · pages {run.site.pages.map((pg) => pg.label).join(', ')}
+                    </Text>
+                  )}
                   {run.steps.length === 0 && (
                     <Text size="sm" c="dimmed">
                       Still building the SQL.

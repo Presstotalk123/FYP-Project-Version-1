@@ -58,7 +58,9 @@ row from you would teach them something false, so be exact:
 5. Fill every column marked required. If a fact gives the value, use it. If the
    record says the value is missing or unknown, leave the column out and add
    "Table.column" to intended_nulls. If the record simply does not mention it,
-   use a plausible value consistent with the record.
+   use a plausible value consistent with the record and the other records (a year
+   near the record's other dates, a realistic amount), never a stand-in such as 1,
+   0 or "x", and add "Table.column" to assumed.
 6. A key column with no matching fact (a surrogate id) gets a small integer,
    consistent across records.
 7. Set intended_missing_refs only when the record says it refers to something that
@@ -128,7 +130,8 @@ Rules:
 - probes: where you expect THIS design to break, using only the ids listed in the
   design. One probe per distinct break. Only claim what the design actually shows; a
   claim the design does not support is discarded.
-- Choose a kind of break the previous changes did not already cover.
+- Choose a kind of break the previous changes did not already cover. Never ask again
+  for something a previous change in this run already asked for, in any wording.
 [[GUIDANCE]]"""
 
 SCENARIO_USER = """Brief:
@@ -143,6 +146,10 @@ Records already in their tables:
 Previous changes in this run:
 [[HISTORY]]
 [[RETRY]]"""
+
+SCENARIO_REPEAT = """
+Your previous attempt asked again for what an earlier change in this run already
+covered ([[WHAT]]). Choose a different need."""
 
 SCENARIO_RETRY = """
 Your previous attempt did not break this design: [[WHY]]
@@ -176,7 +183,8 @@ Rules:
   (plain domain names), so it can be stored properly once the design allows it.
 - title, change and narrative: as the organisation would say it. Never name the fix and
   never use ER or database terms.
-- Choose a need the previous changes did not already cover.
+- Choose a need the previous changes did not already cover. Never ask again for
+  something a previous change in this run already asked for, in any wording.
 [[GUIDANCE]]"""
 
 MIGRATION_USER = """Brief:
@@ -213,3 +221,42 @@ READBACK_USER = """Tables:
 
 Records (the values each lookup must return):
 [[RECORDS]]"""
+
+
+# ---- the live site: every record appears on a page of a small site the
+# student's tables power (site.py).
+
+SITE_RECORD_RULES = """
+
+Each record is also shown on a small website that runs on the student's tables:
+- headline: a news headline for the event, at most 12 words, past tense, using only
+  values that are in its facts (never a year, number or name the facts do not hold).
+- about: the site pages the record appears on, each {page, key}: page is one of the
+  page types listed, key is the value of that page's naming fact in this record.
+  A record about a player joining a team appears on both the player's page and the
+  team's page.
+- complaint: one sentence a visitor to the site would say if this record went
+  missing ("Kane's page still shows him at Spurs."). Never how to fix it, never
+  database words."""
+
+PAGES_USER = """
+
+Site page types (each named by one fact):
+[[PAGES]]"""
+
+SITE_SYSTEM = """You design a small public website for the organisation in a database brief.
+
+The site is a window onto the organisation's data: one page per main thing the
+brief is about (a league site has a page per player and per club). Students will
+watch it update as events happen.
+
+Rules:
+- 2 to 4 page types, the main things the brief describes, each named by the fact
+  that identifies one ("player", "team"). Plain domain words, never table names.
+- name: a believable site name, 2 to 4 words, not a real brand.
+- slug: one short lowercase word for its web address.
+- accent: a hex colour that suits the organisation and reads well on white.
+- tagline: at most 8 words."""
+
+SITE_USER = """Brief:
+[[BRIEF]]"""

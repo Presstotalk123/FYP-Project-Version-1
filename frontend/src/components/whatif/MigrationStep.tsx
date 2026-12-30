@@ -3,7 +3,8 @@
 /**
  * A dirty-data step: the database has been in use, and bad rows are already in it.
  *
- *   Find      click the rows that look wrong, tag what is wrong with them
+ *   Find      pick what looks wrong, on the live site or in the tables, and tag
+ *             what is wrong with it (one selection, shared with the site)
  *   Clean     DELETE / UPDATE them (dry run on a copy of the live data); the real
  *             facts in the removed rows drop into a "Needs re-entry" tray
  *   Redesign  change the diagram, and migrate the populated tables (ALTER, or
@@ -13,11 +14,16 @@
  *
  * Each lane opens when the one before it passes. The order is the lesson:
  * cleaning is not the same as throwing information away.
+ *
+ * Closing the season is decided by running it (the four checks, and the
+ * diagram still agreeing with the migrated tables), never by a model grading
+ * the diagram. Every action here also changes the live site, so the panel
+ * beside this one is told to refresh (onChanged).
  */
 
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import {
-  Alert, Badge, Button, Chip, Group, Loader, Paper, RingProgress, SimpleGrid, Stack, Stepper, Tabs, Text, Textarea,
+  Alert, Badge, Button, Chip, Group, Paper, RingProgress, SimpleGrid, Stack, Stepper, Tabs, Text, Textarea,
   Title,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
@@ -29,7 +35,7 @@ import { queryKeys } from '@/services/query-keys';
 import { whatIfService } from '@/services/whatif.service';
 import { getApiErrorMessage } from '@/utils/api-error';
 import { diffSchema } from '@/utils/whatif-diff';
-import type { DryRunResult, InjectionKind, Resolution, StatementResult, WhatIfStep } from '@/types/whatif.types';
+import type { InjectionKind, Resolution, StatementResult, WhatIfStep } from '@/types/whatif.types';
 import { KIND_LABEL, LiveTableGrid, rowId, type RowState } from './LiveTableGrid';
 import { MoveOnButton } from './MoveOnButton';
 import { RecordCard } from './RecordCard';
@@ -73,22 +79,31 @@ export function MigrationStep({
   step,
   onResolved,
   onMovedOn,
+  onChanged,
+  selected,
+  setSelected,
+  tag,
+  setTag,
 }: {
   step: WhatIfStep;
   onResolved: () => void;
   onMovedOn?: () => void;
+  /** The live data changed (a find, a dry run, a submission): the site should refresh. */
+  onChanged?: () => void;
+  /** Find's picks, by rowId: owned by the season, so picking on the site picks here too. */
+  selected: Map<string, InjectionKind | null>;
+  setSelected: Dispatch<SetStateAction<Map<string, InjectionKind | null>>>;
+  tag: InjectionKind;
+  setTag: (tag: InjectionKind) => void;
 }) {
   const queryClient = useQueryClient();
   const key = queryKeys.whatifStep(step.id);
   const boardRef = useRef<DrawioBoardHandle>(null);
   const xmlRef = useRef(step.draft.xml ?? '');
-  const [selected, setSelected] = useState<Map<string, InjectionKind | null>>(new Map());
-  const [tag, setTag] = useState<InjectionKind>('workaround_key');
   const [cleanSql, setCleanSql] = useState(step.clean_sql || '-- DELETE or UPDATE the rows that are wrong.\n');
   const [migrateSql, setMigrateSql] = useState(step.migrate_sql || '-- Change the tables so the real facts fit.\n');
   const [busy, setBusy] = useState<string | null>(null);
   const [rationale, setRationale] = useState(step.submission?.rationale ?? '');
-  const [progress, setProgress] = useState<string | null>(null);
   const [resolution, setResolution] = useState<Resolution | null>(step.submission?.resolution ?? null);
   const [tab, setTab] = useState<string | null>('diagram');
 
@@ -109,6 +124,7 @@ export function MigrationStep({
     setBusy(label);
     try {
       await fn();
+      onChanged?.();
     } catch (err) {
       notifications.show({ color: 'red', title: 'Something went wrong', message: getApiErrorMessage(err) });
     } finally {
@@ -188,28 +204,16 @@ export function MigrationStep({
   const submit = () =>
     run('submit', async () => {
       const xml = await currentXml();
-      setProgress('Starting');
-      try {
-        for await (const ev of whatIfService.submitMigration(step.id, {
-          clean_sql: cleanSql,
-          migrate_sql: migrateSql,
-          xml,
-          rationale,
-        })) {
-          if (ev.event === 'status') setProgress(ev.data.message);
-          if (ev.event === 'error') throw new Error(ev.data.detail);
-          if (ev.event === 'result') {
-            setResolution(ev.data.resolution);
-            if (ev.data.migration) set({ migrate_run: ev.data.migration as DryRunResult });
-          }
-          if (ev.event === 'done') {
-            await queryClient.invalidateQueries({ queryKey: key });
-            if (ev.data.resolved) onResolved();
-          }
-        }
-      } finally {
-        setProgress(null);
-      }
+      const out = await whatIfService.migrationFix(step.id, {
+        clean_sql: cleanSql,
+        migrate_sql: migrateSql,
+        xml,
+        rationale,
+      });
+      setResolution(out.resolution);
+      queryClient.setQueryData(queryKeys.whatifSite(step.id), out.site);
+      queryClient.setQueryData(key, out.step);
+      if (out.resolution.resolved) onResolved();
     });
 
   const schemaDiff = useMemo(
@@ -236,7 +240,7 @@ export function MigrationStep({
             <Text size="sm" c="dimmed">
               {found
                 ? 'Green: you found it. Red: you missed it. Grey: it was fine.'
-                : 'Pick a kind, then click every row you think is wrong. Click again to unmark.'}
+                : 'Pick a kind, then click everything you think is wrong: entries on the live site, or rows here. Click again to unmark.'}
             </Text>
           </div>
           {found && score && (
@@ -434,22 +438,14 @@ export function MigrationStep({
             onChange={(e) => setRationale(e.currentTarget.value)}
           />
           <Group justify="flex-end" mt="sm">
-            {progress && (
-              <Group gap={6}>
-                <Loader size="xs" />
-                <Text size="sm" c="dimmed">
-                  {progress}…
-                </Text>
-              </Group>
-            )}
             <Button leftSection={<IconSend size={16} />} disabled={!rationale.trim() || !migrate.passed}
               loading={busy === 'submit'} onClick={submit}>
-              Submit
+              Close the season
             </Button>
           </Group>
           {!migrate.passed && (
             <Text size="xs" c="dimmed" ta="right" mt={4}>
-              Submit opens when all four checks pass.
+              Opens when all four checks pass.
             </Text>
           )}
         </Paper>
@@ -459,9 +455,13 @@ export function MigrationStep({
         <Alert color={resolution.resolved ? 'green' : 'orange'}
           icon={resolution.resolved ? <IconCheck size={16} /> : <IconX size={16} />}
           title={resolution.resolved ? 'Cleaned, redesigned and loaded' : 'Not there yet'}>
-          {resolution.delta_checks.map((c) => (
-            <Text key={c.id} size="sm">
-              {c.status === 'pass' || c.status === 'not_applicable' ? '✓' : '✗'} {c.brief_reason || c.id}
+          <Text size="sm">{resolution.migration_ok ? '✓' : '✗'} All four checks pass.</Text>
+          <Text size="sm">
+            {resolution.agrees ? '✓' : '✗'} Your diagram still matches your tables.
+          </Text>
+          {resolution.blocking.map((h) => (
+            <Text key={`${h.kind}:${h.message}`} size="sm" c="dimmed" pl="md">
+              {h.message}
             </Text>
           ))}
         </Alert>

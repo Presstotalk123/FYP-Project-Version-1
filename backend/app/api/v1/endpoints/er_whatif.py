@@ -34,7 +34,9 @@ from app.models.whatif_step import WhatIfStep
 from app.services.erd_whatif import dirty, erd_view, generator, implement, migration, prediction, run_policy, runs
 from app.services.erd_whatif import steps as step_logic
 from app.services.erd_whatif import persistence as store
+from app.services.erd_whatif import site as live_site
 from app.services.erd_whatif.consistency import check as consistency_check
+from app.services.erd_whatif.mapper import schema_key
 from app.services.erd_whatif.rubric_delta import delta_check_ids
 from app.services.erd_whatif.sandbox import MAX_SCRIPT_CHARS, SandboxError
 
@@ -209,6 +211,8 @@ async def load_baseline(
     build = store.loads(seq.build_result_json) or {}
     if not seq.schema_sql or not build.get("schema_ok"):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Build your schema without errors first.")
+    spec = await _ensure_site(db, seq)
+    seq = _load(db, sequence_id, current_user, edit=True)
     question = db.query(ERDiagramQuestion).filter(ERDiagramQuestion.id == seq.er_diagram_question_id).first()
     inputs = {
         "brief": question.problem_statement if question else "",
@@ -216,6 +220,7 @@ async def load_baseline(
         "canonical": store.loads(seq.base_canonical_json, {}),
         "records": store.loads(seq.baseline_records_json),
         "cache": store.loads(seq.mapping_cache_json, {}),
+        "site": spec,
     }
     # Release the pooled connection before the LLM calls (up to two, tens of
     # seconds): the same rule the ERD grader follows (HANDOFF §6.3.4).
@@ -415,6 +420,9 @@ async def create_step(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Time for the final round.")
 
     k = len(all_steps) + 1
+    spec = await _ensure_site(db, seq)
+    seq = _load(db, sequence_id, current_user, edit=True)
+    all_steps = runs.steps_of(db, seq)
     question = db.query(ERDiagramQuestion).filter(ERDiagramQuestion.id == seq.er_diagram_question_id).first()
     before = runs.design_before(seq, all_steps, k)
     inputs = {
@@ -428,6 +436,8 @@ async def create_step(
             store.question_config(db, seq.er_diagram_question_id).guidance_text,
             run_policy.target_guidance(run_policy.next_targets(views, _earlier_blind_spots(db, seq)))) if x),
         "cache": store.loads(seq.mapping_cache_json, {}),
+        "site": spec,
+        "earlier_probes": [p for st in all_steps for p in store.loads(st.probes_json, [])],
     }
     kind = _kind_for(store.question_config(db, seq.er_diagram_question_id).scenario_mix, k)
     built = await implement.build(inputs["schema_sql"], inputs["canonical"])
@@ -461,7 +471,8 @@ async def create_step(
         records_json=store.dumps(out["records"]),
         probes_json=store.dumps(out["probes"]),
         rejected_probes_json=store.dumps(out["rejected_probes"]),
-        generation_meta_json=store.dumps({"attempts": out["attempts"], "handles_it": out["handles_it"]}),
+        generation_meta_json=store.dumps({"attempts": out["attempts"], "handles_it": out["handles_it"],
+                                          "repeated": out.get("repeated", False)}),
         replay_before_json=store.dumps({"outcomes": out["outcomes"], "all_outcomes": out["all_outcomes"],
                                         "state": out["state"]}),
         rubric_status="pending",
@@ -528,6 +539,7 @@ def _feedback(seq: WhatIfSequence, step: WhatIfStep, prediction_body: dict, all_
 def submit_prediction(
     step_id: int,
     body: PredictionBody,
+    background: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -544,7 +556,7 @@ def submit_prediction(
         step.status = "complete"
         step.completed_at = datetime.now(timezone.utc)
         db.commit()
-        _finish(db, seq)
+        _finish(db, seq, background)
     else:
         step.status = "revise"
         db.commit()
@@ -611,7 +623,10 @@ async def test_step(
     seq, step = _load_step(db, step_id, current_user, edit=True)
     if step.status == "predict":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Predict first.")
+    spec = await _ensure_site(db, seq)
+    seq, step = _load_step(db, step_id, current_user, edit=True)
     inputs = _try_inputs(db, seq, step, body)
+    before = _before_consistency(seq, step, runs.steps_of(db, seq))
     db.commit()
     try:
         out = await step_logic.try_revision(**inputs)
@@ -627,8 +642,13 @@ async def test_step(
     if body.xml:
         step.erd_draft_xml = body.xml
     step.schema_after_sql = body.schema_sql
+    result = out["result"]
+    if result.get("schema_ok") and step.status not in runs.CLOSED:
+        step.replay_after_json = store.dumps(_strip_hidden(result))
     db.commit()
-    return {**_strip_hidden(out["result"]), "test_attempts": step.test_attempts}
+    return {**_strip_hidden(result), "test_attempts": step.test_attempts,
+            "resolution": step_logic.resolution(result, before_consistency=before),
+            "site": _site_view(seq, step, runs.steps_of(db, seq), spec, result=result)}
 
 
 def _sse(event: str, payload: dict) -> str:
@@ -690,6 +710,7 @@ async def submit_step(
                                             runs.changes_so_far(all_steps, k))
     difficulty = question.difficulty_label if question else "Medium"
     inputs = _try_inputs(db, seq, step, body)
+    before = _before_consistency(seq, step, all_steps)
     db.commit()
 
     async def gen():
@@ -735,7 +756,8 @@ async def submit_step(
             yield _sse("error", {"detail": "Grading did not finish. Your work is saved; submit again."})
             return
         structured = done.get("structured_output") or {}
-        resolution = step_logic.resolution(result, structured.get("checks"), delta_ids)
+        resolution = step_logic.resolution(result, before_consistency=before)
+        resolution["advisory"] = step_logic.advisory(structured.get("checks"), delta_ids)
         await asyncio.to_thread(_save_submission, step_pk, body=body, result=result, structured=structured,
                                 resolution=resolution, cache=tried["cache"])
         yield _sse("result", {"score": structured.get("score"), "checks": structured.get("checks"),
@@ -903,6 +925,7 @@ async def submit_migration_step(step_id: int, body: MigrationSubmissionBody, db:
                                             runs.changes_so_far(runs.steps_of(db, seq), k))
     difficulty = question.difficulty_label if question else "Medium"
     inputs = _dry_inputs(db, seq, step)
+    before = _before_consistency(seq, step, runs.steps_of(db, seq))
     db.commit()
 
     async def gen():
@@ -945,8 +968,9 @@ async def submit_migration_step(step_id: int, body: MigrationSubmissionBody, db:
             yield _sse("error", {"detail": "Grading did not finish. Your work is saved; submit again."})
             return
         structured = done.get("structured_output") or {}
-        resolution = step_logic.resolution({"records_fit": result.get("passed")}, structured.get("checks"), delta_ids)
-        resolution["migration_checks"] = result.get("checks")
+        resolution = step_logic.resolution({"records_fit": True, "consistency": result.get("consistency")},
+                                           before_consistency=before, migration_checks=result.get("checks"))
+        resolution["advisory"] = step_logic.advisory(structured.get("checks"), delta_ids)
         await asyncio.to_thread(_save_migration_submission, step_pk, body=body, result=result,
                                 structured=structured, resolution=resolution, cache=out["cache"])
         yield _sse("result", {"score": structured.get("score"), "checks": structured.get("checks"),
@@ -956,6 +980,327 @@ async def submit_migration_step(step_id: int, body: MigrationSubmissionBody, db:
 
     return StreamingResponse(gen(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+# ---------------------------------------------------------------------------
+# The live site: a season's headlines, played onto the site the tables power
+# ---------------------------------------------------------------------------
+
+class CallBody(BaseModel):
+    record_id: str = Field(max_length=40)
+    call: Literal["fits", "breaks"]
+
+
+class ClueBody(BaseModel):
+    record_id: str = Field(max_length=60)
+
+
+class FixBody(RevisionBody):
+    rationale: str = Field(min_length=1, max_length=MAX_RATIONALE_CHARS)
+
+
+class MigrationFixBody(MigrateBody):
+    rationale: str = Field(min_length=1, max_length=MAX_RATIONALE_CHARS)
+
+
+async def _ensure_site(db: Session, seq: WhatIfSequence) -> dict:
+    """The run's site spec, generated on first need: a run started before the
+    site existed gets one the first time it is opened."""
+    spec = store.loads(seq.site_json)
+    if spec:
+        return spec
+    question = db.query(ERDiagramQuestion).filter(ERDiagramQuestion.id == seq.er_diagram_question_id).first()
+    brief = question.problem_statement if question else ""
+    records = store.loads(seq.baseline_records_json, [])
+    seq_id = seq.id
+    db.commit()       # no pooled connection held across the LLM call (HANDOFF §6.3.4)
+    spec = await live_site.generate_site(brief=brief, records=records)
+    fresh = db.query(WhatIfSequence).filter(WhatIfSequence.id == seq_id).first()
+    if not fresh.site_json:
+        fresh.site_json = store.dumps(spec)
+        db.commit()
+    return store.loads(fresh.site_json)
+
+
+def _mapping_entries(seq: WhatIfSequence, state: Optional[dict], purpose: str) -> dict:
+    cache = store.loads(seq.mapping_cache_json, {}) or {}
+    return ((cache.get(schema_key(state or {})) or {}).get(purpose)) or {}
+
+
+def _calls(step: WhatIfStep) -> dict:
+    return dict((store.loads(step.prediction_json) or {}).get("records") or {})
+
+
+def _ticker(step: WhatIfStep) -> list:
+    """The season's headlines in order, each with the student's call and, once
+    called, what the tables did with it."""
+    if step.kind == "migration":
+        return []
+    by_id = {o["record_id"]: o for o in (store.loads(step.replay_before_json) or {}).get("outcomes") or []}
+    calls = _calls(step)
+    out = []
+    for r in store.loads(step.records_json, []):
+        call = calls.get(r["id"])
+        o = by_id.get(r["id"]) if call else None
+        actual = None if o is None or o.get("outcome") in live_site.SKIPPED else ("breaks" if o.get("real") else "fits")
+        out.append({"record_id": r["id"], "headline": live_site.headline_of(r), "call": call, "actual": actual,
+                    "correct": None if actual is None else call == actual,
+                    "label": live_site.status_of(o)[2] if o else ""})
+    return out
+
+
+def _before_consistency(seq: WhatIfSequence, step: WhatIfStep, all_steps: list) -> dict:
+    """How the diagram and the tables disagreed when the season began."""
+    before = runs.design_before(seq, all_steps, step.step_index)
+    meta = store.loads(step.replay_before_json) or {}
+    state = (meta.get("state") if step.kind == "migration" else before["state"] or meta.get("state")) or {"tables": []}
+    return consistency_check(before["canonical"], state)
+
+
+def _site_view(seq: WhatIfSequence, step: WhatIfStep, all_steps: list, spec: dict, *,
+               result: Optional[dict] = None) -> dict:
+    """The step's site: from ``result`` (a replay just run), else the latest one
+    stored, else the season as generated."""
+    if step.kind == "migration":
+        return {**_audit_site(seq, step, all_steps, spec), "ticker": []}
+    k = step.step_index
+    replay = store.loads(step.replay_before_json) or {}
+    latest = result or (store.loads(step.replay_after_json) if step.status != "predict" else None)
+    source = latest if latest and latest.get("schema_ok", True) and latest.get("outcomes") else None
+    outcomes = (source or {}).get("outcomes") or replay.get("all_outcomes") or []
+    state = (source or {}).get("state") or replay.get("state") or {}
+    canonical = (source or {}).get("canonical") or runs.design_before(seq, all_steps, k)["canonical"]
+    links = ((source or {}).get("consistency") or consistency_check(canonical, state)).get("links")
+    view = live_site.render(spec, runs.records_so_far(seq, all_steps, k), outcomes,
+                            season_ids={r["id"] for r in store.loads(step.records_json, [])},
+                            revealed=set(_calls(step)) if step.status == "predict" else None,
+                            mapping=_mapping_entries(seq, state, f"upto{k}"), links=links)
+    return {**view, "ticker": _ticker(step)}
+
+
+def _audit_site(seq: WhatIfSequence, step: WhatIfStep, all_steps: list, spec: dict) -> dict:
+    """An audit season's site. Before Find, the bad rows look like any other
+    entry (no headlines, no order to give them away); after it, they are glitches
+    until a clean-up removes them; after a migration, every fact is shown as its
+    verified readback finds it."""
+    k = step.step_index
+    meta = store.loads(step.replay_before_json) or {}
+    results = store.loads(step.migration_result_json, {}) or {}
+    injections = store.loads(step.injections_json, [])
+    prior = runs.records_so_far(seq, all_steps, k - 1)
+    state = meta.get("state") or {}
+    mapping = _mapping_entries(seq, state, f"upto{k - 1}")
+    outcomes = [{"record_id": r["id"], "outcome": "stored", "real": False, "unstorable_facts": [],
+                 "rows": (mapping.get(r["id"]) or {}).get("rows") or []} for r in prior]
+    found_stage = step.status != "predict"
+    migrate, clean = results.get("migrate") or {}, results.get("clean") or {}
+    records, extra = prior, {}
+    every = {i["id"] for i in injections}
+    if found_stage and migrate.get("scripts_ok") and migrate.get("found") is not None:
+        records = prior + store.loads(step.records_json, [])
+        extra["found"] = migrate["found"]
+        left = set(migrate.get("left_ids") or [])
+    elif found_stage and clean.get("scripts_ok") and "left_ids" in clean:
+        left = set(clean["left_ids"])
+    else:
+        left = every
+    links = consistency_check(runs.design_before(seq, all_steps, k)["canonical"], state).get("links")
+    return live_site.render(spec, records, outcomes, injections=injections, reveal_injections=found_stage,
+                            cleaned=every - left, live=meta.get("live"), mapping=mapping, links=links,
+                            show_headlines=found_stage, **extra)
+
+
+@router.get("/steps/{step_id}/site")
+async def get_site(step_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    seq, step = _load_step(db, step_id, current_user)
+    spec = await _ensure_site(db, seq)
+    seq, step = _load_step(db, step_id, current_user)
+    return _site_view(seq, step, runs.steps_of(db, seq), spec)
+
+
+@router.post("/steps/{step_id}/call")
+async def make_call(step_id: int, body: CallBody, background: BackgroundTasks, db: Session = Depends(get_db),
+                    current_user: User = Depends(get_current_user)):
+    """One headline: the student calls it (handles it / breaks it), then sees
+    what the tables did. Once every headline is called, the season's incidents
+    open. A call already made is never changed."""
+    seq, step = _load_step(db, step_id, current_user, edit=True)
+    if step.kind == "migration":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This season starts with finding the bad data.")
+    ids = [r["id"] for r in store.loads(step.records_json, [])]
+    if body.record_id not in ids:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No such headline.")
+    pred = store.loads(step.prediction_json) or {}
+    calls = dict(pred.get("records") or {})
+    if step.status == "predict" and body.record_id not in calls:
+        calls[body.record_id] = body.call
+        pred = {"records": calls, "markers": pred.get("markers") or [], "reason": pred.get("reason") or ""}
+        step.prediction_json = store.dumps(pred)
+        if all(i in calls for i in ids):
+            step.prediction_feedback_json = store.dumps(_feedback(seq, step, pred, runs.steps_of(db, seq)))
+            if step.kind == "stress_test":
+                step.status = "complete"
+                step.completed_at = datetime.now(timezone.utc)
+                db.commit()
+                _finish(db, seq, background)
+            else:
+                step.status = "revise"
+        db.commit()
+    spec = await _ensure_site(db, seq)
+    seq, step = _load_step(db, step_id, current_user)
+    view = _site_view(seq, step, runs.steps_of(db, seq), spec)
+    return {"call": next(t for t in view["ticker"] if t["record_id"] == body.record_id),
+            "site": view, "step": _step_payload(db, seq, step)}
+
+
+def _break_for(seq: WhatIfSequence, step: WhatIfStep, all_steps: list, record_id: str, design: dict) -> Optional[dict]:
+    """The break a record belongs to: the season's own (prediction.breaks), or,
+    for an earlier record a revision broke, one built from the latest replay."""
+    replay = store.loads(step.replay_before_json) or {}
+    consistency = consistency_check(design, replay.get("state") or {"tables": []})
+    found = prediction.breaks(replay.get("outcomes") or [], store.loads(step.probes_json, []), consistency)
+    hit = next((b for b in found if record_id in b["record_ids"]), None)
+    if hit:
+        return hit
+    latest = store.loads(step.replay_after_json) or {}
+    o = next((x for x in latest.get("outcomes") or [] if x.get("record_id") == record_id and x.get("real")), None)
+    if o is None:
+        return None
+    table = o.get("table") or next((r.get("table") for r in reversed(o.get("rows") or []) if r.get("table")), None)
+    return {"kind": o["outcome"], "erd_ids": [], "tables": [table] if table else [],
+            "columns": [f"{table}.{c}" for c in o.get("columns") or []] if table else [],
+            "record_ids": [record_id], "probe": None, "outcome": o}
+
+
+@router.post("/steps/{step_id}/clue")
+def give_clue(step_id: int, body: ClueBody, db: Session = Depends(get_db),
+              current_user: User = Depends(get_current_user)):
+    """A clue for one incident, one level more specific each time (1-3). The
+    text is a template (prediction._text): it can point, never state the fix."""
+    seq, step = _load_step(db, step_id, current_user, edit=True)
+    if step.kind == "stress_test":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="The final season has no clues.")
+    if step.kind == "migration":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Clues are for headline incidents.")
+    if step.status == "predict":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Call every headline first.")
+    all_steps = runs.steps_of(db, seq)
+    design = runs.design_before(seq, all_steps, step.step_index)["canonical"]
+    b = _break_for(seq, step, all_steps, body.record_id, design)
+    if b is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Nothing broke there.")
+    feedback = store.loads(step.prediction_feedback_json) or {}
+    clues = dict(feedback.get("clues") or {})
+    level = min(prediction.MAX_LEVEL, int(clues.get(body.record_id, 0)) + 1)
+    clues[body.record_id] = level
+    feedback["clues"] = clues
+    step.prediction_feedback_json = store.dumps(feedback)
+    seq.hint_level = max(seq.hint_level or 1, level)
+    db.commit()
+    return {"record_id": body.record_id, "level": level, "max_level": prediction.MAX_LEVEL,
+            "text": prediction._text(b, level, design)}
+
+
+@router.post("/steps/{step_id}/fix")
+async def fix_step(step_id: int, body: FixBody, db: Session = Depends(get_db),
+                   current_user: User = Depends(get_current_user)):
+    """Replay the season against a revision and, when it holds, close it.
+
+    Decided by execution alone (steps.resolution): every record so far is
+    stored, and the revision added no ERD/SQL disagreement. No model grades the
+    diagram here; the AI rubric's notes come in the run's report. Every attempt
+    is saved as the step's latest revision, so a season left unresolved still
+    hands its latest design to the next one.
+    """
+    seq, step = _load_step(db, step_id, current_user, edit=True)
+    if step.kind == "migration":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Finish an audit season with its migration.")
+    if step.status == "predict":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Call every headline first.")
+    if step.status in runs.CLOSED:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This season is closed.")
+    spec = await _ensure_site(db, seq)
+    seq, step = _load_step(db, step_id, current_user, edit=True)
+    all_steps = runs.steps_of(db, seq)
+    xml = body.xml if body.xml.strip() else (step.erd_draft_xml or runs.design_before(
+        seq, all_steps, step.step_index)["xml"] or "")
+    inputs = _try_inputs(db, seq, step, RevisionBody(xml=xml, schema_sql=body.schema_sql))
+    before = _before_consistency(seq, step, all_steps)
+    db.commit()
+    try:
+        out = await step_logic.try_revision(**inputs)
+    except SandboxError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    except Exception as exc:
+        logger.warning("whatif fix failed step_id=%s: %s", step_id, exc)
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Akela could not replay the season. Try again.")
+    result = out["result"]
+    if not result.get("schema_ok"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Your schema does not build.")
+    if result.get("xml_error"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="Your diagram could not be read. Export it again from the editor.")
+    res = step_logic.resolution(result, before_consistency=before)
+
+    seq, step = _load_step(db, step_id, current_user, edit=True)
+    seq.mapping_cache_json = store.dumps(out["cache"])
+    step.test_attempts = (step.test_attempts or 0) + 1
+    step.erd_draft_xml = xml
+    step.submitted_xml = xml
+    step.schema_after_sql = body.schema_sql
+    step.rationale_text = body.rationale.strip()
+    step.canonical_erd_json = store.dumps(result.get("canonical"))
+    step.replay_after_json = store.dumps(_strip_hidden(result))
+    step.consistency_json = store.dumps(result.get("consistency"))
+    step.resolution_json = store.dumps(res)
+    if res["resolved"]:
+        step.status = "complete"
+        step.completed_at = datetime.now(timezone.utc)
+    db.commit()
+    all_steps = runs.steps_of(db, seq)
+    return {"resolution": res, "replay": _strip_hidden(result),
+            "site": _site_view(seq, step, all_steps, spec, result=result), "step": _step_payload(db, seq, step)}
+
+
+@router.post("/steps/{step_id}/migration-fix")
+async def fix_migration_step(step_id: int, body: MigrationFixBody, db: Session = Depends(get_db),
+                             current_user: User = Depends(get_current_user)):
+    """Close an audit season: the clean-up and migration on a fresh live build,
+    judged by its four checks and the ERD/SQL agreement. No model grades it."""
+    seq, step = _migration_step(db, step_id, current_user)
+    if step.status != "revise":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail="Find the bad data first." if step.status == "predict" else "This season is closed.")
+    spec = await _ensure_site(db, seq)
+    seq, step = _migration_step(db, step_id, current_user)
+    all_steps = runs.steps_of(db, seq)
+    xml = body.xml if body.xml.strip() else (step.erd_draft_xml or runs.design_before(
+        seq, all_steps, step.step_index)["xml"] or "")
+    inputs = _dry_inputs(db, seq, step)
+    before = _before_consistency(seq, step, all_steps)
+    step_pk = step.id
+    db.commit()
+    try:
+        out = await migration.dry_run(stage="migrate", clean_sql=body.clean_sql, migrate_sql=body.migrate_sql,
+                                      xml=xml or None, **inputs)
+    except SandboxError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    except Exception as exc:
+        logger.warning("whatif migration fix failed step_id=%s: %s", step_id, exc)
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Akela could not run it. Try again.")
+    result = out["result"]
+    if not result.get("scripts_ok"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Your scripts stop with an error.")
+    if result.get("xml_error"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="Your diagram could not be read. Export it again from the editor.")
+    res = step_logic.resolution({"records_fit": True, "consistency": result.get("consistency")},
+                                before_consistency=before, migration_checks=result.get("checks"))
+    await asyncio.to_thread(_save_migration_submission, step_pk, body=body.model_copy(update={"xml": xml}),
+                            result=result, structured={}, resolution=res, cache=out["cache"])
+    seq, step = _migration_step(db, step_id, current_user)
+    return {"resolution": res, "migration": _strip_hidden(result),
+            "site": _site_view(seq, step, runs.steps_of(db, seq), spec), "step": _step_payload(db, seq, step)}
 
 
 # ---------------------------------------------------------------------------
@@ -1026,6 +1371,8 @@ async def start_final_round(
     before = runs.design_before(seq, all_steps, k)
     config = store.question_config(db, seq.er_diagram_question_id)
     targets = run_policy.next_targets(views, _earlier_blind_spots(db, seq))
+    spec = await _ensure_site(db, seq)
+    seq = _load(db, sequence_id, current_user, edit=True)
     inputs = {
         "brief": question.problem_statement if question else "",
         "canonical": before["canonical"],
@@ -1036,6 +1383,8 @@ async def start_final_round(
         "guidance": "\n".join(x for x in (config.guidance_text, FINAL_GUIDANCE,
                                            run_policy.target_guidance(targets)) if x),
         "cache": store.loads(seq.mapping_cache_json, {}),
+        "site": spec,
+        "earlier_probes": [p for st in all_steps for p in store.loads(st.probes_json, [])],
     }
     built = await implement.build(inputs["schema_sql"], inputs["canonical"])
     if not built["schema_ok"]:
@@ -1069,14 +1418,22 @@ async def start_final_round(
     return _step_payload(db, seq, step)
 
 
-def _finish(db: Session, seq: WhatIfSequence) -> None:
+def _finish(db: Session, seq: WhatIfSequence, background: Optional[BackgroundTasks] = None) -> None:
+    """End the run and freeze its report. The AI grader's review of the final
+    diagram (advisory notes, runs.design_review) is added to it afterwards, in
+    the background: the student sees the report at once, and the notes when
+    they arrive."""
     views = _views(db, seq)
     seq.stage = "completed"
     seq.outcome = run_policy.outcome(views)
     seq.blind_spots_json = store.dumps(run_policy.blind_spots(views))
     seq.completed_at = datetime.now(timezone.utc)
-    seq.report_json = store.dumps(_report(db, seq))
+    report = _report(db, seq)
+    report["design_review"] = {"status": "pending" if background is not None else "skipped"}
+    seq.report_json = store.dumps(report)
     db.commit()
+    if background is not None:
+        background.add_task(runs.design_review, seq.id)
 
 
 def _version(label: str, xml: Optional[str], canonical: dict, state: Optional[dict], **extra) -> dict:
@@ -1085,6 +1442,16 @@ def _version(label: str, xml: Optional[str], canonical: dict, state: Optional[di
     except ValueError:
         erd = None
     return {"label": label, "erd": erd, "state": state or {"tables": []}, **extra}
+
+
+def _season_label(step: WhatIfStep) -> str:
+    if step.kind == "stress_test":
+        return "Final season"
+    return f"Season {step.step_index}" + (" · Audit" if step.kind == "migration" else "")
+
+
+_incidents = runs.incidents_of
+_clues = runs.clues_of
 
 
 def _report(db: Session, seq: WhatIfSequence) -> dict:
@@ -1098,24 +1465,32 @@ def _report(db: Session, seq: WhatIfSequence) -> dict:
         view = views[s.id]
         scenario = store.loads(s.scenario_json, {}) or {}
         acc = run_policy.accuracy(view)
-        label = "Final round" if s.kind == "stress_test" else f"Change {s.step_index}"
+        label = _season_label(s)
         steps.append({"step_index": s.step_index, "kind": s.kind, "status": s.status, "label": label,
                       "title": scenario.get("title"), "change": scenario.get("change"),
                       "categories": sorted(run_policy.step_categories(view)),
                       "accuracy": acc, "rationale": s.rationale_text,
-                      "resolution": store.loads(s.resolution_json)})
+                      "resolution": store.loads(s.resolution_json),
+                      "incidents": _incidents(s), "clues": _clues(s), "replays": s.test_attempts or 0})
         if acc:
             series.append({"label": label, "records": acc["records"], "breaks": acc["breaks"],
                            "final": s.kind == "stress_test"})
         if s.submitted_xml:
             after = store.loads(s.replay_after_json) or {}
-            versions.append(_version(f"After change {s.step_index}", s.submitted_xml,
+            versions.append(_version(f"After {label.lower().replace(' · audit', ' (audit)')}", s.submitted_xml,
                                      store.loads(s.canonical_erd_json, {}), after.get("state"),
                                      step_index=s.step_index, title=scenario.get("title"),
                                      rationale=s.rationale_text, schema_sql=s.schema_after_sql))
+    guided = [x for x in steps if x["kind"] != "stress_test"]
+    caught = sum(x["incidents"]["caught"] for x in steps)
+    total = sum(x["incidents"]["total"] for x in steps)
     return {
         "outcome": seq.outcome or run_policy.outcome(list(views.values())),
         "max_steps": seq.max_steps,
+        "site": {k: (store.loads(seq.site_json) or {}).get(k) for k in ("name", "accent")},
+        "seasons": {"played": len(guided), "closed": sum(1 for x in guided if x["status"] == "complete"),
+                    "unresolved": sum(1 for x in guided if x["status"] == "unresolved")},
+        "incidents": {"total": total, "caught": caught},
         "steps": steps,
         "anticipation": series,
         "blind_spots": run_policy.blind_spots(list(views.values())),
@@ -1128,7 +1503,10 @@ def _report(db: Session, seq: WhatIfSequence) -> dict:
 def get_report(sequence_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     seq = _load(db, sequence_id, current_user)
     stored = store.loads(seq.report_json) if seq.stage == "completed" else None
-    return stored or _report(db, seq)
+    if stored and "seasons" not in stored:
+        # Frozen before the report had seasons: rebuild it, keeping the review.
+        stored = {**_report(db, seq), "design_review": stored.get("design_review") or {"status": "skipped"}}
+    return stored or {**_report(db, seq), "design_review": {"status": "not_yet"}}
 
 
 # ---------------------------------------------------------------------------
@@ -1311,6 +1689,8 @@ def _audit_step(step: WhatIfStep) -> dict:
         "accuracy": run_policy.accuracy(view),
         "test_attempts": step.test_attempts or 0,
         "resolution": store.loads(step.resolution_json),
+        "incidents": _incidents(step),
+        "clues": _clues(step),
         "rationale": step.rationale_text,
         "staff_flag": bool(step.staff_flag), "staff_note": step.staff_note,
         "created_at": step.created_at,
@@ -1328,6 +1708,8 @@ def list_question_runs(question_id: int, db: Session = Depends(get_db), _: User 
     for seq, user in seqs:
         out.append({
             "id": seq.id, "stage": seq.stage, "outcome": seq.outcome, "created_at": seq.created_at,
+            "site": store.loads(seq.site_json),
+            "design_review": (store.loads(seq.report_json) or {}).get("design_review"),
             "student": {"id": user.id, "email": user.email, "name": getattr(user, "name", None),
                         "class_group": user.class_group},
             "steps": [_audit_step(s) for s in runs.steps_of(db, seq)],

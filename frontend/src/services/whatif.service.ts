@@ -1,6 +1,11 @@
 import { API_BASE_URL, API_ENDPOINTS } from '@/config/api.config';
 import api from './api.service';
 import type {
+  CallResponse,
+  ClueResponse,
+  FixResponse,
+  LiveSite,
+  MigrationFixResponse,
   BaselineResult,
   BuildResult,
   DryRunResult,
@@ -123,6 +128,44 @@ export const whatIfService = {
 
   async migrateDryRun(stepId: number, body: { clean_sql: string; migrate_sql: string; xml: string }): Promise<DryRunResult> {
     const { data } = await api.post<DryRunResult>(API_ENDPOINTS.WHATIF.STEP_MIGRATE(stepId), body, {
+      timeout: LLM_TIMEOUT_MS,
+    });
+    return data;
+  },
+
+  /** The site the student's tables power, as this step's season stands. */
+  async getSite(stepId: number): Promise<LiveSite> {
+    const { data } = await api.get<LiveSite>(API_ENDPOINTS.WHATIF.STEP_SITE(stepId), { timeout: LLM_TIMEOUT_MS });
+    return data;
+  },
+
+  /** Call one headline (handles it / breaks it), then see what the tables did. */
+  async call(stepId: number, recordId: string, call: 'fits' | 'breaks'): Promise<CallResponse> {
+    const { data } = await api.post<CallResponse>(API_ENDPOINTS.WHATIF.STEP_CALL(stepId), {
+      record_id: recordId,
+      call,
+    }, { timeout: LLM_TIMEOUT_MS });
+    return data;
+  },
+
+  async clue(stepId: number, recordId: string): Promise<ClueResponse> {
+    const { data } = await api.post<ClueResponse>(API_ENDPOINTS.WHATIF.STEP_CLUE(stepId), { record_id: recordId });
+    return data;
+  },
+
+  /** Replay the season against a revision and close it if it holds. */
+  async fix(stepId: number, body: { xml: string; schema_sql: string; rationale: string }): Promise<FixResponse> {
+    const { data } = await api.post<FixResponse>(API_ENDPOINTS.WHATIF.STEP_FIX(stepId), body, {
+      timeout: LLM_TIMEOUT_MS,
+    });
+    return data;
+  },
+
+  async migrationFix(
+    stepId: number,
+    body: { clean_sql: string; migrate_sql: string; xml: string; rationale: string },
+  ): Promise<MigrationFixResponse> {
+    const { data } = await api.post<MigrationFixResponse>(API_ENDPOINTS.WHATIF.STEP_MIGRATION_FIX(stepId), body, {
       timeout: LLM_TIMEOUT_MS,
     });
     return data;

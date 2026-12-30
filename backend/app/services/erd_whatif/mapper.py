@@ -68,7 +68,7 @@ def _typed(v: dict):
 
 
 def to_entries(mapping: dict) -> dict:
-    """LLM output -> {record_id: {rows, unstorable_facts, intended_nulls, intended_missing_refs}}."""
+    """LLM output -> {record_id: {rows, unstorable_facts, intended_nulls, intended_missing_refs, assumed}}."""
     out = {}
     for rec in (mapping or {}).get("records") or []:
         rid = str(rec.get("record_id") or "")
@@ -87,6 +87,7 @@ def to_entries(mapping: dict) -> dict:
             "unstorable_facts": [str(x) for x in rec.get("unstorable_facts") or []],
             "intended_nulls": [str(x) for x in rec.get("intended_nulls") or []],
             "intended_missing_refs": bool(rec.get("intended_missing_refs")),
+            "assumed": [str(x) for x in rec.get("assumed") or []],
         }
     return out
 

@@ -67,7 +67,8 @@ async def place(*, brief: str, schema_sql: str, state: dict, records: list, cach
 
 
 async def load_baseline(*, brief: str, schema_sql: str, canonical: dict, records: Optional[list],
-                        cache: Optional[dict], llm_generate=None, llm_map=None) -> dict:
+                        cache: Optional[dict], site: Optional[dict] = None, llm_generate=None,
+                        llm_map=None) -> dict:
     """Fill the student's tables with the brief's records.
 
     Returns {result, records, cache}: ``result`` is what the UI shows (outcomes,
@@ -80,7 +81,7 @@ async def load_baseline(*, brief: str, schema_sql: str, canonical: dict, records
                 "records": records, "cache": cache}
 
     if not records:
-        records = await baseline_records.generate(brief=brief, canonical=canonical, llm=llm_generate)
+        records = await baseline_records.generate(brief=brief, canonical=canonical, site=site, llm=llm_generate)
 
     placed = await place(brief=brief, schema_sql=schema_sql, state=built["state"], records=records,
                          cache=cache, purpose="baseline", llm_map=llm_map)

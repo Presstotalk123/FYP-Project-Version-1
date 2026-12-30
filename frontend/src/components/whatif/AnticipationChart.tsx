@@ -23,7 +23,7 @@ import { useState } from 'react';
 import { Button, Group, Table, Text } from '@mantine/core';
 
 const SERIES = [
-  { key: 'records', label: 'Records called right', color: '#2a78d6' },
+  { key: 'records', label: 'Headlines called right', color: '#2a78d6' },
   { key: 'breaks', label: 'Breaks found', color: '#eb6834' },
 ] as const;
 
@@ -39,7 +39,7 @@ const GROUP_MIN = 92;
 
 const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v * 100)}%`);
 const why = (key: 'records' | 'breaks') =>
-  key === 'breaks' ? 'Nothing broke in this round' : 'This round asked you to find rows, not call records';
+  key === 'breaks' ? 'Nothing broke this season' : 'This season asked you to find bad data, not call headlines';
 
 /** A column with a 4px rounded data-end and a square base. */
 function column(x: number, y: number, w: number, h: number): string {
@@ -80,7 +80,7 @@ export function AnticipationChart({ rows }: { rows: Row[] }) {
         <Table withTableBorder withColumnBorders striped={false}>
           <Table.Thead>
             <Table.Tr>
-              <Table.Th>Round</Table.Th>
+              <Table.Th>Season</Table.Th>
               {SERIES.map((s) => (
                 <Table.Th key={s.key}>{s.label}</Table.Th>
               ))}
@@ -101,7 +101,7 @@ export function AnticipationChart({ rows }: { rows: Row[] }) {
         </Table>
       ) : (
         <div style={{ position: 'relative', overflowX: 'auto' }}>
-          <svg width={width} height={H} role="img" aria-label="How well you anticipated each round"
+          <svg width={width} height={H} role="img" aria-label="How well you anticipated each season"
             style={{ display: 'block', fontFamily: 'var(--font-geist-sans)' }}>
             {[0, 0.25, 0.5, 0.75, 1].map((t) => (
               <g key={t}>

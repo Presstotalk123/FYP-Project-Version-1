@@ -1052,3 +1052,13 @@ html.hide-pii .pii::after {
   inset: 0;
   visibility: visible;
 }
+/* What-If: the CREATE TABLE an incident points at (LabEditorPanel markTable). */
+.whatif-sql-mark {
+  background: rgba(202, 138, 4, 0.18);
+}
+
+.whatif-sql-mark-gutter {
+  background: var(--warning);
+  width: 3px !important;
+  margin-left: 3px;
+}

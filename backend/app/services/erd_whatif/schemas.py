@@ -15,10 +15,20 @@ class Fact(BaseModel):
     value: str
 
 
+class About(BaseModel):
+    page: str = Field(description="One of the site's page types, exactly as listed.")
+    key: str = Field(description="Which one: the value of that page's title fact, e.g. 'Harry Kane'.")
+
+
 class Record(BaseModel):
     id: str
     summary: str = Field(description="One short sentence a student can read: 'Alice takes CS101 and gets an A.'")
     facts: List[Fact]
+    headline: str = Field(default="", description="A news headline for this event, at most 12 words, past "
+                                                  "tense, using only values in facts: 'Kane rejoins Spurs in 2025'.")
+    about: List[About] = Field(default_factory=list, description="The site pages this record appears on.")
+    complaint: str = Field(default="", description="What a site visitor would say if this record went missing, "
+                                                   "one sentence, as a visitor: never how to fix it.")
 
 
 class RecordSet(BaseModel):
@@ -45,6 +55,8 @@ class MappedRecord(BaseModel):
         default_factory=list, description='"Table.column" left empty because the record says the value is missing.')
     intended_missing_refs: bool = Field(
         default=False, description="True only when the record refers to something it says does not exist.")
+    assumed: List[str] = Field(
+        default_factory=list, description='"Table.column" filled with a plausible value no fact gave.')
 
 
 class Mapping(BaseModel):
@@ -97,6 +109,20 @@ class MigrationGeneration(BaseModel):
     change: str = Field(description="One or two sentences: what the organisation now needs, as they would say it.")
     narrative: str = Field(description="Two or three sentences on how the bad data got in.")
     injections: List[Injection]
+
+
+class SitePage(BaseModel):
+    type: str = Field(description="A thing the site has one page per: 'Player'. A plain domain word, singular.")
+    label: str = Field(description="The nav label, plural: 'Players'.")
+    title_fact: str = Field(description="The fact name that names one page: 'player'.")
+
+
+class SiteSpec(BaseModel):
+    name: str = Field(description="The site's name, 2 to 4 words: 'Premier Football Hub'.")
+    tagline: str = Field(description="At most 8 words.")
+    accent: str = Field(description="One hex colour that suits the site, e.g. '#1f6feb'.")
+    slug: str = Field(description="A short lowercase web name: 'league'.")
+    pages: List[SitePage] = Field(description="2 to 4 page types, the main things the brief is about.")
 
 
 class Readback(BaseModel):

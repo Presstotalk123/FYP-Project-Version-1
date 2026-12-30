@@ -4,53 +4,125 @@
  * The end of a run: where the design started, how it evolved, and how well the
  * student came to see breaks coming.
  *
- *   outcome       completed / completed with unresolved changes / robust early finish
- *   anticipation  per round: records called right, breaks found (AnticipationChart)
- *   blind spots   per kind of weakness: caught vs missed, worst first
- *   filmstrip     every version of the design; selecting one draws it next to its
- *                 tables, with what changed since the version before highlighted
+ *   outcome        completed / completed with seasons left open / robust early finish
+ *   seasons        closed, incidents seen coming, the final season's calls
+ *   anticipation   per season: headlines called right, breaks found (AnticipationChart)
+ *   blind spots    per kind of weakness: caught vs missed, worst first
+ *   filmstrip      every version of the design; selecting one draws it next to its
+ *                  tables, with what changed since the version before highlighted
+ *   design review  the AI grader's notes on the final diagram, arriving a little
+ *                  after the report (runs.design_review). Advice only: every season
+ *                  was closed by running the tables, not by this.
  */
 
 import { useMemo, useState } from 'react';
 import { Alert, Badge, Group, Loader, Paper, SimpleGrid, Slider, Stack, Text, Title } from '@mantine/core';
-import { IconTrophy } from '@tabler/icons-react';
+import { IconInfoCircle, IconTrophy } from '@tabler/icons-react';
 import { useQuery } from '@tanstack/react-query';
 import { queryKeys } from '@/services/query-keys';
 import { whatIfService } from '@/services/whatif.service';
 import { diffErd, diffSchema } from '@/utils/whatif-diff';
-import type { RunOutcome, StepStatus } from '@/types/whatif.types';
+import type { DesignReview, RunOutcome, StepStatus } from '@/types/whatif.types';
 import { AnticipationChart } from './AnticipationChart';
 import { ErdMap } from './ErdMap';
 import { TwinView } from './TwinView';
 import styles from './whatif.module.css';
 
 const OUTCOME: Record<RunOutcome, { title: string; color: string; text: string }> = {
-  completed: { title: 'Run completed', color: 'green', text: 'Your design handled every change in this run.' },
+  completed: { title: 'Run completed', color: 'green', text: 'Your design held every season of this run.' },
   completed_with_unresolved: {
-    title: 'Run completed, with changes left open',
+    title: 'Run completed, with seasons left open',
     color: 'orange',
-    text: 'You moved on from at least one change. Its requirement is still in your report.',
+    text: 'You moved on from at least one season. Its headlines still count in your report.',
   },
   robust: {
     title: 'Robust design',
     color: 'violet',
-    text: 'Two changes in a row found nothing to break, so the run went straight to the final round.',
+    text: 'Two seasons in a row found nothing to break, so the run went straight to the final season.',
   },
 };
 
 const STATUS_BADGE: Record<StepStatus, { label: string; color: string }> = {
   predict: { label: 'Open', color: 'gray' },
   revise: { label: 'Open', color: 'gray' },
-  complete: { label: 'Handled', color: 'green' },
+  complete: { label: 'Closed', color: 'green' },
   unresolved: { label: 'Moved on', color: 'orange' },
 };
 
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${Math.round(v * 100)}%`);
 
+function Review({ review }: { review: DesignReview | undefined }) {
+  if (!review || review.status === 'skipped' || review.status === 'not_yet') return null;
+  return (
+    <Paper withBorder radius="md" p="md">
+      <Group justify="space-between" align="flex-start" wrap="nowrap">
+        <div>
+          <Title order={5}>Design review</Title>
+          <Text size="sm" c="dimmed">
+            Akela&apos;s grader read your final diagram against the brief and every season&apos;s new requirements.
+          </Text>
+        </div>
+        {review.status === 'ready' && typeof review.score?.percent === 'number' && (
+          <Badge size="lg" variant="light" color="grape" style={{ flexShrink: 0 }}>
+            {review.passed}/{review.total} checks · {review.score.percent}%
+          </Badge>
+        )}
+      </Group>
+      {review.status === 'pending' && (
+        <Group gap="xs" mt="sm">
+          <Loader size="xs" />
+          <Text size="sm" c="dimmed">
+            Reviewing your final diagram. This takes a minute; the notes appear here.
+          </Text>
+        </Group>
+      )}
+      {review.status === 'failed' && (
+        <Text size="sm" c="dimmed" mt="sm">
+          The review could not run this time. It does not change anything above.
+        </Text>
+      )}
+      {review.status === 'ready' && (
+        <Stack gap={6} mt="sm">
+          {(review.notes ?? []).length === 0 ? (
+            <Text size="sm" c="green.8">
+              Every check passes.
+            </Text>
+          ) : (
+            (review.notes ?? []).map((n) => (
+              <Group key={n.id} gap="xs" align="flex-start" wrap="nowrap">
+                <Badge size="sm" variant="light" color={n.status === 'partial' ? 'yellow' : 'orange'} style={{ flexShrink: 0 }}>
+                  {n.status === 'partial' ? 'Partly' : 'Not yet'}
+                </Badge>
+                <Text size="sm">
+                  {n.brief_reason || n.id}
+                  {n.added_by_run && (
+                    <Text span size="xs" c="dimmed">
+                      {' '}
+                      · from this run&apos;s seasons
+                    </Text>
+                  )}
+                </Text>
+              </Group>
+            ))
+          )}
+        </Stack>
+      )}
+      <Group gap={6} mt="sm" wrap="nowrap">
+        <IconInfoCircle size={14} color="var(--text-muted)" style={{ flexShrink: 0 }} />
+        <Text size="xs" c="dimmed">
+          Notes only. Every season was closed by running your tables, not by this review.
+        </Text>
+      </Group>
+    </Paper>
+  );
+}
+
 export function DesignReport({ sequenceId }: { sequenceId: number }) {
   const { data: report, isLoading } = useQuery({
     queryKey: queryKeys.whatifReport(sequenceId),
     queryFn: () => whatIfService.getReport(sequenceId),
+    // The design review lands a little after the run ends: look again until it does.
+    refetchInterval: (q) => (q.state.data?.design_review?.status === 'pending' ? 5000 : false),
   });
   const [picked, setPicked] = useState<number | null>(null);
 
@@ -76,8 +148,9 @@ export function DesignReport({ sequenceId }: { sequenceId: number }) {
 
   const outcome = OUTCOME[report.outcome];
   const guided = report.steps.filter((s) => s.kind !== 'stress_test');
-  const handled = guided.filter((s) => s.status === 'complete').length;
+  const handled = report.seasons?.closed ?? guided.filter((s) => s.status === 'complete').length;
   const final = report.steps.find((s) => s.kind === 'stress_test');
+  const incidents = report.incidents;
 
   return (
     <Stack gap="md">
@@ -85,10 +158,10 @@ export function DesignReport({ sequenceId }: { sequenceId: number }) {
         {outcome.text}
       </Alert>
 
-      <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="md">
+      <SimpleGrid cols={{ base: 1, sm: 2, md: 4 }} spacing="md">
         <Paper withBorder radius="md" p="md">
           <Text size="sm" c="dimmed">
-            Changes handled
+            Seasons closed
           </Text>
           <Text fw={600} style={{ fontSize: 32 }}>
             {handled}/{guided.length}
@@ -96,7 +169,15 @@ export function DesignReport({ sequenceId }: { sequenceId: number }) {
         </Paper>
         <Paper withBorder radius="md" p="md">
           <Text size="sm" c="dimmed">
-            Final round, records called right
+            Incidents you saw coming
+          </Text>
+          <Text fw={600} style={{ fontSize: 32 }}>
+            {incidents ? `${incidents.caught}/${incidents.total}` : '—'}
+          </Text>
+        </Paper>
+        <Paper withBorder radius="md" p="md">
+          <Text size="sm" c="dimmed">
+            Final season, headlines called right
           </Text>
           <Text fw={600} style={{ fontSize: 32 }}>
             {pct(final?.accuracy?.records)}
@@ -104,7 +185,7 @@ export function DesignReport({ sequenceId }: { sequenceId: number }) {
         </Paper>
         <Paper withBorder radius="md" p="md">
           <Text size="sm" c="dimmed">
-            Final round, breaks found
+            Final season, breaks found
           </Text>
           <Text fw={600} style={{ fontSize: 32 }}>
             {pct(final?.accuracy?.breaks)}
@@ -115,7 +196,7 @@ export function DesignReport({ sequenceId }: { sequenceId: number }) {
       <Paper withBorder radius="md" p="md">
         <Title order={5}>Did you see the breaks coming?</Title>
         <Text size="sm" c="dimmed" mb="sm">
-          Each round, before anything ran, you predicted what would happen. The final round you played on your own.
+          Each season you called every headline before it landed. The final season you played on your own.
         </Text>
         <AnticipationChart rows={report.anticipation} />
       </Paper>
@@ -124,7 +205,7 @@ export function DesignReport({ sequenceId }: { sequenceId: number }) {
         <Paper withBorder radius="md" p="md">
           <Title order={5}>Your blind spots</Title>
           <Text size="sm" c="dimmed" mb="sm">
-            The kinds of weakness the changes tested, and how often you caught them. A new run starts with the ones you
+            The kinds of weakness the seasons tested, and how often you caught them. A new run starts with the ones you
             missed.
           </Text>
           <Stack gap={6}>
@@ -201,8 +282,10 @@ export function DesignReport({ sequenceId }: { sequenceId: number }) {
         )}
       </Paper>
 
+      <Review review={report.design_review} />
+
       <Paper withBorder radius="md" p="md">
-        <Title order={5} mb="sm">Round by round</Title>
+        <Title order={5} mb="sm">Season by season</Title>
         <Stack gap="xs">
           {report.steps.map((s) => (
             <Group key={s.step_index} justify="space-between" align="flex-start" wrap="nowrap">
@@ -214,6 +297,15 @@ export function DesignReport({ sequenceId }: { sequenceId: number }) {
                 {s.change && (
                   <Text size="xs" c="dimmed">
                     {s.change}
+                  </Text>
+                )}
+                {s.incidents && (
+                  <Text size="xs" c="dimmed" mt={2}>
+                    {s.incidents.total === 0
+                      ? 'Nothing broke.'
+                      : `${s.incidents.caught} of ${s.incidents.total} ${s.kind === 'migration' ? 'bad rows found' : 'breaks called'}.`}
+                    {s.replays ? ` ${s.replays} replay${s.replays === 1 ? '' : 's'}.` : ''}
+                    {s.clues ? ` ${s.clues} clue${s.clues === 1 ? '' : 's'}.` : ''}
                   </Text>
                 )}
               </div>

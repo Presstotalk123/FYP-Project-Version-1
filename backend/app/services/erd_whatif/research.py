@@ -23,6 +23,7 @@ from app.models.whatif_step import WhatIfStep
 from app.services import assessment_registration
 from app.services.erd_whatif import persistence as store
 from app.services.erd_whatif import run_policy
+from app.services.erd_whatif.runs import clues_of, incidents_of
 from app.services.research_export import anon_id
 
 COLUMNS = [
@@ -30,6 +31,7 @@ COLUMNS = [
     "records_correct", "records_total", "breaks_found", "breaks_total", "false_alarms",
     "categories", "missed_categories", "bad_rows_found", "bad_rows_total",
     "test_attempts", "resolved", "rationale_words", "staff_flagged",
+    "incidents", "incidents_caught", "clues_used", "minutes_to_close",
 ]
 
 
@@ -54,6 +56,19 @@ def _row(view: dict, step: WhatIfStep) -> dict:
         "resolved": resolution.get("resolved", ""),
         "rationale_words": len((step.rationale_text or "").split()) if step.rationale_text else "",
     }
+
+
+def _season(step: WhatIfStep) -> list:
+    """incidents, incidents_caught, clues_used, minutes_to_close (blank while open)."""
+    inc = incidents_of(step)
+    minutes = ""
+    if step.completed_at and step.created_at:
+        # SQLite hands back naive datetimes and Postgres aware ones; compare like with like.
+        end, start = step.completed_at, step.created_at
+        if (end.tzinfo is None) != (start.tzinfo is None):
+            end, start = end.replace(tzinfo=None), start.replace(tzinfo=None)
+        minutes = round((end - start).total_seconds() / 60, 1)
+    return [inc["total"], inc["caught"], clues_of(step), minutes]
 
 
 def stream_whatif_csv_rows(db: Session, policy_view):
@@ -90,6 +105,7 @@ def stream_whatif_csv_rows(db: Session, policy_view):
                 data["false_alarms"], data["categories"], data["missed_categories"],
                 data["bad_rows_found"], data["bad_rows_total"], st.test_attempts or 0, data["resolved"],
                 data["rationale_words"], int(bool(st.staff_flag)),
+                *_season(st),
             ])
             yield buf.getvalue()
             buf.seek(0)

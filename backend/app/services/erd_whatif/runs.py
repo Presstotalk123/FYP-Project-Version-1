@@ -127,3 +127,101 @@ async def prepare_rubric(step_id: int, *, generate=None) -> Optional[dict]:
     finally:
         db.close()
     return delta
+
+
+# ---- a season's incidents
+
+def incidents_of(step: WhatIfStep) -> dict:
+    """What the season broke, and how much of it the student saw coming: a
+    headline the tables refused counts as caught when it was called "breaks";
+    an audit season's bad rows, when Find picked them out."""
+    if step.kind == "migration":
+        injections = store.loads(step.injections_json, [])
+        found = set((store.loads(step.find_feedback_json) or {}).get("found") or [])
+        return {"total": len(injections), "caught": sum(1 for i in injections if i["id"] in found)}
+    outcomes = (store.loads(step.replay_before_json) or {}).get("outcomes") or []
+    calls = (store.loads(step.prediction_json) or {}).get("records") or {}
+    broke = [o["record_id"] for o in outcomes if o.get("real")]
+    return {"total": len(broke), "caught": sum(1 for rid in broke if calls.get(rid) == "breaks")}
+
+
+def clues_of(step: WhatIfStep) -> int:
+    return sum(int(v) for v in ((store.loads(step.prediction_feedback_json) or {}).get("clues") or {}).values())
+
+
+# ---- the run's design review (advisory, in the report)
+
+def _review_notes(checks: list) -> list:
+    """What the student reads: the checks that did not pass, the run's own
+    additions first. Passing checks are only counted."""
+    out = []
+    for c in checks or []:
+        status = c.get("status")
+        if status in ("pass", "not_applicable"):
+            continue
+        out.append({"id": str(c.get("id")), "status": status, "brief_reason": c.get("brief_reason") or "",
+                    "added_by_run": str(c.get("id", "")).startswith("wi")})
+    return sorted(out, key=lambda n: (not n["added_by_run"], n["id"]))
+
+
+async def design_review(sequence_id: int, *, grade=None) -> Optional[dict]:
+    """Grade the run's final diagram once, against the question's rubric plus
+    every check the run's changes added, and save it on the report as advisory
+    notes. Seasons were closed by running the records; this is the AI grader's
+    view of the diagram, offered as feedback and never as a gate.
+
+    Runs as a background task when the run finishes. Opens its own sessions and
+    holds none across the grader. Never raises: a failure is saved as such.
+    """
+    db = SessionLocal()
+    try:
+        seq = db.query(WhatIfSequence).filter(WhatIfSequence.id == sequence_id).first()
+        if seq is None:
+            return None
+        question = db.query(ERDiagramQuestion).filter(ERDiagramQuestion.id == seq.er_diagram_question_id).first()
+        steps = steps_of(db, seq)
+        guided = [s for s in steps if s.kind != "stress_test"]
+        upto = guided[-1].step_index if guided else 0
+        final = design_before(seq, steps, len(steps) + 1)
+        rubric = rubric_for(question, steps, upto)
+        problem = brief_with_changes(question.problem_statement if question else "", changes_so_far(guided, upto))
+        question_id, difficulty = seq.er_diagram_question_id, (question.difficulty_label if question else "Medium")
+        db.commit()
+    finally:
+        db.close()
+
+    review = {"status": "skipped", "score": None, "notes": [], "passed": 0, "total": 0}
+    if final.get("xml") and rubric.get("checks"):
+        try:
+            if grade is None:
+                from app.api.v1.endpoints.er_diagram import _drain_erd_stream_for_done, _erd_grade_semaphore
+                from app.services.erd_tutor import runner as erd_runner
+
+                async def grade(**kw):
+                    async with _erd_grade_semaphore():
+                        return await _drain_erd_stream_for_done(erd_runner.stream_er_submission_grading(**kw))
+            done = await grade(question_id=question_id, problem_statement=problem, difficulty_label=difficulty,
+                               rubric_json=json.dumps(rubric), submission_xml_text=final["xml"],
+                               submission_description="The final design of a What-If run.", charge_extras=False)
+            structured = (done or {}).get("structured_output") or {}
+            checks = structured.get("checks") or []
+            if not done:
+                raise RuntimeError("grading did not finish")
+            review = {"status": "ready", "score": structured.get("score"), "notes": _review_notes(checks),
+                      "passed": sum(1 for c in checks if c.get("status") in ("pass", "not_applicable")),
+                      "total": len(checks)}
+        except Exception as exc:
+            logger.warning("whatif design review failed sequence_id=%s: %s", sequence_id, exc)
+            review = {"status": "failed", "score": None, "notes": [], "passed": 0, "total": 0}
+
+    db = SessionLocal()
+    try:
+        seq = db.query(WhatIfSequence).filter(WhatIfSequence.id == sequence_id).first()
+        if seq is not None:
+            report = store.loads(seq.report_json) or {}
+            report["design_review"] = review
+            seq.report_json = store.dumps(report)
+            db.commit()
+    finally:
+        db.close()
+    return review

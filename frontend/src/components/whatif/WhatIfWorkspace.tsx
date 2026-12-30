@@ -1,37 +1,48 @@
 'use client';
 
 /**
- * A What-If run: implement the design in SQL, then see what requirement changes
- * do to it. This shell holds the run's stage bar and brief; each stage is its
- * own component.
+ * A What-If run. First the student builds their design in SQL (ImplementStage,
+ * a page like any other). Then it goes live: a full-screen workspace for a
+ * laptop screen, with seasons of headlines played into their tables
+ * (SeasonStep), a final season on their own, and the report.
+ *
+ *   top bar   back · run · "Season 2 of 3" · stability · brief · next season
+ *   rail      one dot per season, the final season, the report
+ *   centre    the season (its own workspace and live panel)
  */
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
-  Alert, Anchor, Badge, Button, Collapse, Container, Grid, Group, Loader, NavLink, Paper, Stack, Stepper, Text, Title,
+  ActionIcon, Alert, Anchor, Button, Collapse, Container, Drawer, Group, Loader, Paper, Stack, Stepper, Text, Title,
+  Tooltip,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconAlertCircle, IconArrowLeft, IconArrowRight, IconFlag, IconLock, IconReport } from '@tabler/icons-react';
+import {
+  IconAlertCircle, IconArrowLeft, IconArrowRight, IconFileDescription, IconFlag, IconLock, IconReport,
+} from '@tabler/icons-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { DescriptionMarkdown } from '@/components/common/DescriptionMarkdown';
 import { queryKeys } from '@/services/query-keys';
 import { whatIfService } from '@/services/whatif.service';
 import { getApiErrorMessage } from '@/utils/api-error';
-import type { StepStatus, WhatIfSequence } from '@/types/whatif.types';
-import { ChangeStep } from './ChangeStep';
+import type { WhatIfSequence, WhatIfStepBrief } from '@/types/whatif.types';
 import { DesignReport } from './DesignReport';
 import { ImplementStage } from './ImplementStage';
+import { SeasonStep, seasonLabel } from './SeasonStep';
+import { StabilityMeter } from './StabilityMeter';
+import s from './season.module.css';
 
-const STEP_COLOR: Record<StepStatus, string> = {
-  predict: 'violet',
-  revise: 'red',
-  complete: 'green',
-  unresolved: 'orange',
-};
+const LIVE_KEY = 'whatif-live-collapsed';
 
-/** The run's requirements, in order: the brief, then each change. */
-function RequirementsRail({
+function railState(st: WhatIfStepBrief): string | undefined {
+  if (st.status === 'complete') return 'complete';
+  if (st.status === 'unresolved') return 'unresolved';
+  if (st.status === 'revise') return 'open';
+  return undefined;
+}
+
+function SeasonsRail({
   seq,
   selected,
   onSelect,
@@ -42,84 +53,154 @@ function RequirementsRail({
 }) {
   const guided = seq.steps.filter((st) => st.kind !== 'stress_test');
   const final = seq.steps.find((st) => st.kind === 'stress_test');
+  const upcoming = seq.robust ? 0 : Math.max(0, seq.max_steps - guided.length);
   return (
-    <Paper withBorder radius="md" p="xs">
-      <Text size="xs" c="dimmed" tt="uppercase" fw={600} px="xs" pt={4} pb={6}>
-        Requirements
-      </Text>
-      <NavLink label="Original brief" description="Your tables hold its data" leftSection={<Badge circle color="green" size="sm">✓</Badge>} />
-      {guided.map((st) => (
-        <NavLink
-          key={st.id}
-          active={selected === st.id}
-          label={st.title || `Change ${st.step_index}`}
-          description={`Change ${st.step_index}`}
-          onClick={() => onSelect(st.id)}
-          leftSection={
-            <Badge circle color={STEP_COLOR[st.status]} size="sm">
-              {st.step_index}
-            </Badge>
-          }
-        />
+    <nav className={s.rail} aria-label="Seasons">
+      {guided.map((st, i) => (
+        <div key={st.id} style={{ display: 'contents' }}>
+          {i > 0 && <span className={s.railLine} aria-hidden />}
+          <Tooltip label={`${seasonLabel(st)}: ${st.title || 'Untitled'}`} position="right" withArrow>
+            <button type="button" className={s.railDot} data-state={railState(st)} data-active={selected === st.id}
+              aria-current={selected === st.id ? 'step' : undefined} onClick={() => onSelect(st.id)}>
+              {st.kind === 'migration' ? 'A' : st.step_index}
+            </button>
+          </Tooltip>
+        </div>
       ))}
-      {!seq.robust && Array.from({ length: Math.max(0, seq.max_steps - guided.length) }, (_, i) => (
-        <NavLink key={`next-${i}`} disabled label={`Change ${guided.length + i + 1}`} description="Not yet"
-          leftSection={<IconLock size={14} />} />
+      {Array.from({ length: upcoming }, (_, i) => (
+        <div key={`next-${i}`} style={{ display: 'contents' }}>
+          {(guided.length > 0 || i > 0) && <span className={s.railLine} aria-hidden />}
+          <Tooltip label="Not yet" position="right" withArrow>
+            <button type="button" className={s.railDot} disabled aria-label={`Season ${guided.length + i + 1}, not yet`}>
+              <IconLock size={13} />
+            </button>
+          </Tooltip>
+        </div>
       ))}
-      <NavLink
-        disabled={!final}
-        active={!!final && selected === final.id}
-        label="Final round"
-        description="On your own"
-        onClick={final ? () => onSelect(final.id) : undefined}
-        leftSection={final ? <IconFlag size={14} /> : <IconLock size={14} />}
-      />
+      <span className={s.railLine} aria-hidden />
+      <Tooltip label={final ? 'Final season: on your own' : 'Final season: after the others'} position="right" withArrow>
+        <button type="button" className={s.railDot} disabled={!final} data-state={final ? railState(final) : undefined}
+          data-active={!!final && selected === final.id} onClick={final ? () => onSelect(final.id) : undefined}
+          aria-label="Final season">
+          <IconFlag size={14} />
+        </button>
+      </Tooltip>
       {seq.stage === 'completed' && (
-        <NavLink active={selected === null} label="Your design report" leftSection={<IconReport size={14} />}
-          onClick={() => onSelect(null)} />
+        <>
+          <span className={s.railLine} aria-hidden />
+          <Tooltip label="Your design report" position="right" withArrow>
+            <button type="button" className={s.railDot} data-active={selected === null} onClick={() => onSelect(null)}
+              aria-label="Your design report">
+              <IconReport size={14} />
+            </button>
+          </Tooltip>
+        </>
       )}
-    </Paper>
+    </nav>
   );
 }
 
 const STAGE_INDEX = { implement: 0, whatif: 1, completed: 3, abandoned: 3 } as const;
 
+/** The build stage: a normal page, before the design goes live. */
+function BuildPage({ seq, onStart, starting }: { seq: WhatIfSequence; onStart: () => void; starting: boolean }) {
+  const [briefOpen, setBriefOpen] = useState(false);
+  return (
+    <Container fluid px="md" py="md">
+      <Stack gap="md">
+        <Group justify="space-between" align="flex-start" wrap="nowrap">
+          <div>
+            <Anchor component={Link} href={`/er-diagram/${seq.question.id}`} size="sm" c="dimmed">
+              <Group gap={4} wrap="nowrap">
+                <IconArrowLeft size={14} /> Back to the question
+              </Group>
+            </Anchor>
+            <Title order={2} mt={4}>
+              What if: {seq.question.title}
+            </Title>
+          </div>
+          <Button variant="subtle" size="sm" onClick={() => setBriefOpen((o) => !o)} style={{ flexShrink: 0 }}>
+            {briefOpen ? 'Hide the brief' : 'Show the brief'}
+          </Button>
+        </Group>
+        <Collapse in={briefOpen}>
+          <Paper withBorder radius="md" p="md">
+            <DescriptionMarkdown content={seq.question.problem_statement} />
+          </Paper>
+        </Collapse>
+        <Stepper active={STAGE_INDEX[seq.stage]} size="sm" allowNextStepsSelect={false}>
+          <Stepper.Step label="Build it in SQL" description="Tables that hold the brief's data" />
+          <Stepper.Step label="Go live" description={`${seq.max_steps} seasons of headlines`} />
+          <Stepper.Step label="Final season" description="On your own" />
+        </Stepper>
+        <ImplementStage sequence={seq} onStart={onStart} starting={starting} />
+      </Stack>
+    </Container>
+  );
+}
+
 export function WhatIfWorkspace({ sequenceId }: { sequenceId: number }) {
   const queryClient = useQueryClient();
   const [briefOpen, setBriefOpen] = useState(false);
-  const [selected, setSelected] = useState<number | null>(null);
-  const [creating, setCreating] = useState(false);
+  const [selected, setSelected] = useState<number | null | undefined>(undefined);
+  const [creating, setCreating] = useState<'next' | 'final' | null>(null);
+  const [liveCollapsed, setLiveCollapsed] = useState(false);
   const seqKey = queryKeys.whatifSequence(sequenceId);
   const { data: seq, error, isLoading } = useQuery({
     queryKey: seqKey,
     queryFn: () => whatIfService.getSequence(sequenceId),
   });
 
-  const finalRound = async () => {
-    setCreating(true);
-    try {
-      const step = await whatIfService.startFinalRound(sequenceId);
-      queryClient.setQueryData(queryKeys.whatifStep(step.id), step);
-      await queryClient.invalidateQueries({ queryKey: seqKey });
-      setSelected(step.id);
-    } catch (err) {
-      notifications.show({ color: 'red', title: 'Could not start the final round', message: getApiErrorMessage(err) });
-    } finally {
-      setCreating(false);
-    }
-  };
+  // The panel's last state, per browser. Read after mount (the server render
+  // cannot see storage), and never trusted to exist.
+  useEffect(() => {
+    const id = window.requestAnimationFrame(() => {
+      try {
+        if (window.localStorage.getItem(LIVE_KEY) === '1') setLiveCollapsed(true);
+      } catch {
+        // storage blocked: the panel starts open
+      }
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, []);
+  const toggleLive = () =>
+    setLiveCollapsed((c) => {
+      try {
+        window.localStorage.setItem(LIVE_KEY, c ? '0' : '1');
+      } catch {
+        // storage blocked: the choice lasts for this visit only
+      }
+      return !c;
+    });
 
-  const nextChange = async () => {
-    setCreating(true);
+  const last = seq?.steps[seq.steps.length - 1];
+  const done = seq?.stage === 'completed';
+  // A finished run opens on its report; otherwise on the latest season.
+  const current = selected === undefined ? (done ? null : last?.id ?? null) : selected;
+  const currentBrief = seq?.steps.find((st) => st.id === current);
+  const { data: site } = useQuery({
+    queryKey: queryKeys.whatifSite(current ?? 0),
+    queryFn: () => whatIfService.getSite(current as number),
+    enabled: !!current && seq?.stage !== 'implement',
+  });
+
+  const create = async (kind: 'next' | 'final') => {
+    setCreating(kind);
     try {
-      const step = await whatIfService.createStep(sequenceId);
+      const step = kind === 'next'
+        ? await whatIfService.createStep(sequenceId)
+        : await whatIfService.startFinalRound(sequenceId);
       queryClient.setQueryData(queryKeys.whatifStep(step.id), step);
       await queryClient.invalidateQueries({ queryKey: seqKey });
       setSelected(step.id);
     } catch (err) {
-      notifications.show({ color: 'red', title: 'Could not start the change', message: getApiErrorMessage(err) });
+      notifications.show({
+        color: 'red',
+        title: kind === 'next' ? 'Could not start the season' : 'Could not start the final season',
+        message: getApiErrorMessage(err),
+      });
     } finally {
-      setCreating(false);
+      setCreating(null);
     }
   };
 
@@ -141,107 +222,117 @@ export function WhatIfWorkspace({ sequenceId }: { sequenceId: number }) {
       </Container>
     );
   }
+  if (seq.stage === 'implement') {
+    return <BuildPage seq={seq} onStart={() => create('next')} starting={creating === 'next'} />;
+  }
 
-  const active = STAGE_INDEX[seq.stage];
-  const passed = !!seq.baseline?.passed;
+  const guided = seq.steps.filter((st) => st.kind !== 'stress_test');
+  const canNext = !seq.ready_for_final && !!last && (last.status === 'complete' || last.status === 'unresolved')
+    && seq.steps.length < seq.max_steps;
+  const progress = done
+    ? 'Run complete'
+    : currentBrief?.kind === 'stress_test'
+      ? 'Final season'
+      : currentBrief
+        ? `Season ${guided.findIndex((g) => g.id === currentBrief.id) + 1} of ${seq.max_steps}`
+        : '';
+  const onRunChanged = () => {
+    queryClient.invalidateQueries({ queryKey: seqKey });
+    queryClient.invalidateQueries({ queryKey: queryKeys.whatifReport(sequenceId) });
+  };
 
   return (
-    <Container fluid px="md" py="md">
-      <Stack gap="md">
-        <Group justify="space-between" align="flex-start" wrap="nowrap">
-          <div>
-            <Anchor component={Link} href={`/er-diagram/${seq.question.id}`} size="sm" c="dimmed">
-              <Group gap={4} wrap="nowrap">
-                <IconArrowLeft size={14} /> Back to the question
-              </Group>
-            </Anchor>
-            <Title order={2} mt={4}>
-              What if: {seq.question.title}
-            </Title>
-          </div>
-          <Button variant="subtle" size="sm" onClick={() => setBriefOpen((o) => !o)} style={{ flexShrink: 0 }}>
-            {briefOpen ? 'Hide the brief' : 'Show the brief'}
-          </Button>
-        </Group>
-
-        <Collapse in={briefOpen}>
-          <Paper withBorder radius="md" p="md">
-            <DescriptionMarkdown content={seq.question.problem_statement} />
-          </Paper>
-        </Collapse>
-
-        <Stepper active={active} size="sm" allowNextStepsSelect={false}>
-          <Stepper.Step label="Build it in SQL" description="Tables that hold the brief's data" />
-          <Stepper.Step
-            label="What if…?"
-            description={`${seq.max_steps} changes`}
-            icon={active < 1 && !passed ? <IconLock size={16} /> : undefined}
-          />
-          <Stepper.Step label="Final round" description="On your own" />
-        </Stepper>
-
-        {seq.stage === 'implement' && (
-          <ImplementStage sequence={seq} onStart={nextChange} starting={creating} />
+    <div className={s.shell}>
+      <header className={s.topbar}>
+        <Tooltip label="Back to the question" withArrow>
+          <ActionIcon component={Link} href={`/er-diagram/${seq.question.id}`} variant="subtle" color="gray"
+            aria-label="Back to the question">
+            <IconArrowLeft size={18} />
+          </ActionIcon>
+        </Tooltip>
+        <div className={s.topTitle}>What if: {seq.question.title}</div>
+        {progress && (
+          <>
+            <span className={s.topDivider} aria-hidden />
+            <span className={s.topMeta}>{progress}</span>
+          </>
         )}
-        {seq.stage !== 'implement' && (() => {
-          const last = seq.steps[seq.steps.length - 1];
-          const done = seq.stage === 'completed';
-          // A finished run opens on its report; otherwise on the latest step.
-          const current = done ? selected : selected ?? last?.id ?? null;
-          const canNext = !seq.ready_for_final && !!last && (last.status === 'complete' || last.status === 'unresolved')
-            && seq.steps.length < seq.max_steps;
-          return (
-            <Grid gutter="md">
-              <Grid.Col span={{ base: 12, lg: 2 }}>
-                <RequirementsRail seq={seq} selected={current} onSelect={setSelected} />
-              </Grid.Col>
-              <Grid.Col span={{ base: 12, lg: 10 }} style={{ minWidth: 0 }}>
-              <Stack gap="md">
-                {done && current === null && <DesignReport sequenceId={sequenceId} />}
-                {current && (
-                  <ChangeStep
-                    key={current}
-                    stepId={current}
-                    onResolved={() => {
-                      queryClient.invalidateQueries({ queryKey: seqKey });
-                      queryClient.invalidateQueries({ queryKey: queryKeys.whatifReport(sequenceId) });
-                    }}
-                  />
-                )}
-                {done && current !== null && (
-                  <Group justify="flex-end">
-                    <Button variant="light" leftSection={<IconReport size={16} />} onClick={() => setSelected(null)}>
-                      See your design report
-                    </Button>
-                  </Group>
-                )}
-                {seq.ready_for_final && current === last?.id && (
-                  <Alert color="violet" title={seq.robust ? 'Your design held twice in a row' : 'Every change done'}>
-                    <Group justify="space-between" align="center" gap="sm">
-                      <Text size="sm">
-                        The final round mixes what you have built with something new. No hints, no tutor: just your
-                        prediction.
-                      </Text>
-                      <Button leftSection={<IconFlag size={16} />} loading={creating} onClick={finalRound}>
-                        Start the final round
-                      </Button>
-                    </Group>
-                  </Alert>
-                )}
-                {canNext && current === last?.id && (
-                  <Group justify="flex-end">
-                    <Button size="md" rightSection={<IconArrowRight size={16} />} loading={creating} onClick={nextChange}>
-                      Next change
-                    </Button>
-                  </Group>
-                )}
+        <span className={s.topSpacer} />
+        {site && current && (
+          <Tooltip label="How much of what has happened the site shows correctly" withArrow>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }} className={s.topMeta}>
+              <StabilityMeter value={site.stability} size={22} />
+              {site.stability}%
+            </span>
+          </Tooltip>
+        )}
+        <Button variant="subtle" color="gray" size="xs" leftSection={<IconFileDescription size={15} />}
+          onClick={() => setBriefOpen(true)}>
+          Brief
+        </Button>
+        {canNext && (
+          <Button size="xs" rightSection={<IconArrowRight size={14} />} loading={creating === 'next'}
+            onClick={() => create('next')}>
+            Next season
+          </Button>
+        )}
+        {seq.ready_for_final && (
+          <Tooltip label="Headlines from everything so far, and something new. No clues, no tutor." withArrow>
+            <Button size="xs" color="grape" leftSection={<IconFlag size={14} />} loading={creating === 'final'}
+              onClick={() => create('final')}>
+              {seq.robust ? 'Your design held: final season' : 'Start the final season'}
+            </Button>
+          </Tooltip>
+        )}
+        {done && current !== null && (
+          <Button size="xs" variant="light" leftSection={<IconReport size={14} />} onClick={() => setSelected(null)}>
+            Your report
+          </Button>
+        )}
+      </header>
 
+      <div className={s.body} data-live={current === null ? 'none' : liveCollapsed ? 'collapsed' : undefined}>
+        <SeasonsRail seq={seq} selected={current} onSelect={setSelected} />
+        {creating && (
+          <main className={s.main} style={{ gridColumn: '2 / -1', placeContent: 'center', justifyItems: 'center' }}>
+            <Loader />
+            <Text size="sm" c="dimmed">
+              {creating === 'next' ? 'Writing the next season for your design…' : 'Writing the final season…'}
+            </Text>
+          </main>
+        )}
+        {!creating && current === null && (
+          <main className={s.mainScroll}>
+            <div style={{ maxWidth: 1100, margin: '0 auto' }}>
+              <DesignReport sequenceId={sequenceId} />
+            </div>
+          </main>
+        )}
+        {!creating && current !== null && (
+          <SeasonStep key={current} stepId={current} liveCollapsed={liveCollapsed} onToggleLive={toggleLive}
+            onRunChanged={onRunChanged} />
+        )}
+      </div>
+
+      <Drawer opened={briefOpen} onClose={() => setBriefOpen(false)} position="right" size={440} title="The brief">
+        <Stack gap="md">
+          <DescriptionMarkdown content={seq.question.problem_statement} />
+          {guided.length > 0 && (
+            <div>
+              <Text size="xs" c="dimmed" tt="uppercase" fw={600} mb={6}>
+                Since then
+              </Text>
+              <Stack gap={6}>
+                {guided.map((st) => (
+                  <Text key={st.id} size="sm">
+                    <b>{seasonLabel(st)}.</b> {st.title}
+                  </Text>
+                ))}
               </Stack>
-              </Grid.Col>
-            </Grid>
-          );
-        })()}
-      </Stack>
-    </Container>
+            </div>
+          )}
+        </Stack>
+      </Drawer>
+    </div>
   );
 }

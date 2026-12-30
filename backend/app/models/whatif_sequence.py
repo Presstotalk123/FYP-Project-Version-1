@@ -55,6 +55,9 @@ class WhatIfSequence(Base):
     # {schema_hash: {purpose: mapping}}: placing the same facts into the same
     # schema is never paid for twice.
     mapping_cache_json = Column(Text, nullable=True)
+    # The live site the tables power (site.py): name, accent and page types,
+    # from the brief alone. Generated once, on first need.
+    site_json = Column(Text, nullable=True)
 
     # Tutor state for this run only.
     ibl_stage = Column(String(40), nullable=False, default="investigation")

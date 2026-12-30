@@ -164,6 +164,12 @@ export interface ScenarioRecord {
   id: string;
   summary: string;
   facts: RecordFact[];
+  /** How the season's ticker announces it (records written before the site have none). */
+  headline?: string;
+  /** The site pages it appears on. */
+  about?: { page: string; key: string }[];
+  /** What a site visitor would say if it went missing. */
+  complaint?: string;
 }
 
 /** classify.py's outcomes. `real` ones are the design's; the others are Akela's. */
@@ -301,6 +307,9 @@ export interface TestResult {
   probe_status: Record<string, 'resolved' | 'still_broken' | 'restructured'>;
   records_fit: boolean;
   test_attempts?: number;
+  /** What closing the season with this revision would say. */
+  resolution?: Resolution;
+  site?: LiveSite;
 }
 
 export interface GradedCheck {
@@ -312,12 +321,20 @@ export interface GradedCheck {
   requirement_level?: string;
 }
 
+/** Whether a revision closes its season, decided by execution alone
+ *  (steps.resolution): the records fit, the diagram still agrees with the
+ *  tables, and an audit season's four checks pass. */
 export interface Resolution {
   records_fit: boolean;
-  delta_checks: { id: string; status: GradedCheck['status']; brief_reason: string }[];
-  delta_passed: boolean;
+  agrees: boolean;
+  /** ERD/SQL disagreements the revision introduced; each holds the season open. */
+  blocking: ConsistencyHint[];
+  migration_checks: { cleaned: boolean; preserved: boolean; reentered: boolean; links: boolean } | null;
+  migration_ok: boolean;
   probe_status: Record<string, string>;
   resolved: boolean;
+  /** The AI rubric's checks for the change: notes only, never gating. */
+  advisory?: { id: string; status: GradedCheck['status']; brief_reason: string }[];
 }
 
 export interface StepSubmission {
@@ -445,6 +462,8 @@ export interface DryRunResult {
   unjudged?: number;
   checks?: { cleaned: boolean; preserved: boolean; reentered: boolean; links: boolean };
   passed?: boolean;
+  left_ids?: string[];
+  found?: Record<string, boolean>;
 }
 
 // ---- the end of a run (run_policy, GET /report)
@@ -462,6 +481,10 @@ export interface ReportStep {
   accuracy: { records: number | null; breaks: number | null; false_alarms: number } | null;
   rationale: string | null;
   resolution: Resolution | null;
+  /** What the season broke, and how much of it the student saw coming. */
+  incidents?: { total: number; caught: number };
+  clues?: number;
+  replays?: number;
 }
 
 export interface ReportVersion {
@@ -482,6 +505,19 @@ export interface WhatIfReport {
   blind_spots: { category: string; label: string; caught: number; missed: number }[];
   versions: ReportVersion[];
   completed_at: string | null;
+  site?: { name: string | null; accent: string | null };
+  seasons?: { played: number; closed: number; unresolved: number };
+  incidents?: { total: number; caught: number };
+  /** The AI grader's view of the final diagram: advisory notes, never a gate. */
+  design_review?: DesignReview;
+}
+
+export interface DesignReview {
+  status: 'pending' | 'ready' | 'failed' | 'skipped' | 'not_yet';
+  score?: { percent?: number } | null;
+  passed?: number;
+  total?: number;
+  notes?: { id: string; status: GradedCheck['status']; brief_reason: string; added_by_run: boolean }[];
 }
 
 // ---- staff: per-question settings and the audit
@@ -510,6 +546,8 @@ export interface AuditStep {
   accuracy: ReportStep['accuracy'];
   test_attempts: number;
   resolution: Resolution | null;
+  incidents?: { total: number; caught: number };
+  clues?: number;
   rationale: string | null;
   staff_flag: boolean;
   staff_note: string | null;
@@ -523,4 +561,107 @@ export interface AuditRun {
   created_at: string;
   student: { id: number; email: string; name: string | null; class_group: string | null };
   steps: AuditStep[];
+  site?: { name: string; tagline: string; accent: string; slug: string; pages: { type: string; label: string }[] } | null;
+  design_review?: DesignReview | null;
+}
+
+// ---- the live site (site.py, GET /steps/{id}/site)
+
+export type SiteEntryStatus = 'shown' | 'partial' | 'missing' | 'lost' | 'pending' | 'skipped' | 'glitch';
+
+export interface SiteChip {
+  label: string;
+  value: string;
+  /** A value Akela had to assume: no fact gave it. */
+  assumed: boolean;
+}
+
+export interface SiteEntry {
+  id: string;
+  /** null for a bad row of an audit season. */
+  record_id: string | null;
+  headline: string;
+  status: SiteEntryStatus;
+  kind: string | null;
+  label: string;
+  chips: SiteChip[];
+  /** Facts the tables had nowhere to keep. */
+  gaps: string[];
+  season: boolean;
+  /** The live rows this entry shows: picking the entry picks these. */
+  rows: { table: string; row_key: string }[];
+  injection_id?: string | null;
+}
+
+export interface SiteInstance {
+  key: string;
+  title: string;
+  entries: SiteEntry[];
+  open: number;
+}
+
+export interface SitePage {
+  type: string;
+  label: string;
+  instances: SiteInstance[];
+  open: number;
+}
+
+export interface SiteIncident {
+  id: string;
+  record_id: string | null;
+  headline: string;
+  complaint: string;
+  kind: string | null;
+  label: string;
+  season: boolean;
+  pages: { type: string; key: string }[];
+  anchors: { table: string | null; columns: string[]; erd_ids: string[]; facts: string[] };
+  conflicts_with: string | null;
+}
+
+export interface TickerItem {
+  record_id: string;
+  headline: string;
+  call: 'fits' | 'breaks' | null;
+  actual: 'fits' | 'breaks' | null;
+  correct: boolean | null;
+  label: string;
+}
+
+export interface LiveSite {
+  site: { name: string; tagline: string; accent: string; slug: string };
+  pages: SitePage[];
+  incidents: SiteIncident[];
+  /** Percent of the facts played so far that the site shows correctly. */
+  stability: number;
+  counts: { shown: number; open: number; pending: number };
+  ticker: TickerItem[];
+}
+
+export interface CallResponse {
+  call: TickerItem;
+  site: LiveSite;
+  step: WhatIfStep;
+}
+
+export interface ClueResponse {
+  record_id: string;
+  level: number;
+  max_level: number;
+  text: string;
+}
+
+export interface FixResponse {
+  resolution: Resolution;
+  replay: TestResult;
+  site: LiveSite;
+  step: WhatIfStep;
+}
+
+export interface MigrationFixResponse {
+  resolution: Resolution;
+  migration: DryRunResult;
+  site: LiveSite;
+  step: WhatIfStep;
 }

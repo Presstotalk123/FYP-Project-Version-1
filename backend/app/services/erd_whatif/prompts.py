@@ -48,9 +48,11 @@ any row it rejects is shown to the student as a weakness of their design. A wron
 row from you would teach them something false, so be exact:
 
 1. Use only the tables and columns listed, spelled exactly as listed.
-2. Put every fact where the tables can hold it. A fact the tables have no column
-   or table for goes in unstorable_facts (the fact's name). Never squeeze a fact into
-   a column meant for something else, and never invent a table.
+2. Put every fact where the tables can hold it. A fact made of parts (an address
+   as street and city) goes into the columns for its parts. A fact the tables have
+   no column or table for, nor columns for its parts, goes in unstorable_facts (the
+   fact's name). Never squeeze a fact into a column meant for something else, and
+   never invent a table.
 3. Each real-world thing (a person, a course) always gets the same key values, in
    every record. A record about a thing an earlier record already inserted still
    lists that thing's row, with the same key values and this record's facts: rows
@@ -100,8 +102,12 @@ Your previous rows:
 These records failed for reasons that come from the rows, not from the student's
 design (a misspelled table or column, a missing required value, a parent inserted
 after its child, a thing inserted twice, a value of the wrong type for its column:
-"datatype mismatch" means fit the value to the column, e.g. "P1001" -> 1001). Return a corrected mapping for ALL records,
-keeping every row that was not part of these failures unchanged:
+"datatype mismatch" means fit the value to the column, e.g. "P1001" -> 1001), or
+you listed a fact as having nowhere to keep. That claim is shown to the student as
+a gap in their design, so check it against the tables: place the fact wherever a
+column, or the columns for its parts, holds it, and keep it listed only if none
+does. Return a corrected mapping for ALL records, keeping every row that was not
+part of these failures unchanged:
 [[ERRORS]]"""
 
 

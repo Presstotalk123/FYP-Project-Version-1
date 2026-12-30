@@ -160,8 +160,24 @@ def _key(text) -> str:
     return re.sub(r"[^a-z0-9]+", "", str(text or "").lower())
 
 
+def _cell(v) -> str:
+    return str(v).strip().lower()
+
+
+def _held(value, rows: list) -> bool:
+    """The record's rows hold ``value``: as one cell, or every comma-separated
+    part in a cell of its own ("14 Willow Street, Portland" as street and city).
+    A number is never judged this way: 1 is in almost every row as some id."""
+    text = _cell(value)
+    if not text or re.fullmatch(r"-?[\d.]+", text):
+        return False
+    cells = {_cell(v) for r in rows or [] for v in (r.get("values") or {}).values() if v is not None}
+    parts = [p.strip() for p in text.split(",") if p.strip()]
+    return text in cells or (len(parts) > 1 and all(p in cells for p in parts))
+
+
 def scrub(entries: dict, records: list) -> dict:
-    """Keep only the unstorable facts the record actually has.
+    """Keep only the unstorable facts the record has and its rows do not hold.
 
     unstorable_facts is the mapper's claim that the student's tables have
     nowhere for a fact, and it is shown to the student as their design's gap.
@@ -169,23 +185,33 @@ def scrub(entries: dict, records: list) -> dict:
     Measured on question 37: "Country Spain is home to Diego Marín and Ana
     Torres" was listed for Ana Torres, whose facts are player, name, position,
     country and team, and her record was shown as "nowhere to store".
+
+    A claim about a fact the record's own rows hold is checked against those
+    rows, not taken on the mapper's word: the tables do keep it.
     """
-    facts = {r["id"]: {_key(f["name"]): f["name"] for f in r.get("facts") or []} for r in records or []}
+    facts = {r["id"]: {_key(f["name"]): f for f in r.get("facts") or []} for r in records or []}
     out = {}
     for rid, entry in (entries or {}).items():
-        names = facts.get(rid, {})
-        kept = list(dict.fromkeys(names[_key(x)] for x in entry.get("unstorable_facts") or [] if _key(x) in names))
+        named = facts.get(rid, {})
+        rows = entry.get("rows") or []
+        kept = list(dict.fromkeys(named[_key(x)]["name"] for x in entry.get("unstorable_facts") or []
+                                  if _key(x) in named and not _held(named[_key(x)].get("value"), rows)))
         out[rid] = {**entry, "unstorable_facts": kept}
     return out
 
 
 def remap_errors(outcomes: list, entries: dict) -> list:
-    """The failures attributed to the mapping, as the re-map prompt shows them."""
+    """The failures attributed to the mapping, and the claims of nowhere to
+    keep a fact, as the re-map prompt shows them."""
     out = []
     for o in outcomes:
-        if o.get("outcome") != "mapping_error":
+        if o.get("outcome") == "mapping_error":
+            error = o.get("error_text") or "no rows were produced for this record"
+        elif o.get("outcome") == "unstorable":
+            error = "listed as having nowhere to keep: " + ", ".join(o.get("unstorable_facts") or [])
+        else:
             continue
         out.append({"record_id": o.get("record_id"),
-                    "error": o.get("error_text") or "no rows were produced for this record",
+                    "error": error,
                     "rows": (entries.get(o.get("record_id")) or {}).get("rows") or []})
     return out

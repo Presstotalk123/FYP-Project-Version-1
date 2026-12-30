@@ -131,7 +131,10 @@ def classify(result: dict, mapping: Optional[dict] = None) -> dict:
 
 
 def needs_remap(outcomes: list) -> bool:
-    return any(o.get("outcome") == "mapping_error" for o in outcomes)
+    """A failure the mapping caused, or a claim that a fact has nowhere to go.
+    That claim is the mapper's own word and is shown to the student as their
+    design's gap, so it is checked once more before it counts."""
+    return any(o.get("outcome") in ("mapping_error", "unstorable") for o in outcomes)
 
 
 def finalize(outcomes: list) -> list:

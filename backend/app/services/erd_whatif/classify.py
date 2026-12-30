@@ -9,13 +9,13 @@ failure is classified before it reaches them:
 
   UNIQUE / PRIMARY KEY constraint failed  -> key_collision   real
   CHECK constraint failed                 -> check           real
-  datatype mismatch                       -> type_mismatch   real ("A1234" into an INTEGER key)
   NOT NULL constraint failed: T.c         -> not_null        real only if the scenario meant
                                                              to leave T.c empty (intended_nulls)
   FOREIGN KEY constraint failed           -> fk              real only if the scenario meant
                                                              to reference something absent
   no such table/column, value counts,     -> mapping_error   ours: the caller re-maps once,
-  syntax, anything unrecognised                              then shows the record as unmapped
+  datatype mismatch, syntax, anything                        then shows the record as unmapped
+  unrecognised
   stored, but facts had no column         -> unstorable      real ("nowhere to keep term")
   stored                                  -> stored
 
@@ -23,6 +23,13 @@ NOT NULL and FOREIGN KEY are the two a mapper causes by itself (a forgotten
 column, parents inserted after children), so they need the scenario's stated
 intent to count as real. The other constraint failures cannot be produced by a
 mapping slip that the classifier would not also see as a missing table/column.
+
+A datatype mismatch is the mapper's, never the design's. Measured on question 37:
+the generator wrote player ids as "P1001", the student's player_id is an INTEGER
+PRIMARY KEY (which SQLite only lets hold integers), and every record failed as
+"your schema rejects data the brief allows". The brief does not fix what an id
+looks like, so an integer key is a correct design; the value's format was a
+choice the mapper made and can make again ("P1001" -> 1001).
 """
 
 import re
@@ -30,14 +37,13 @@ from typing import Optional
 
 from app.services.erd_whatif.sandbox import TIMEOUT_MESSAGE
 
-REAL_OUTCOMES = {"key_collision", "check", "type_mismatch", "not_null", "fk", "unstorable"}
+REAL_OUTCOMES = {"key_collision", "check", "not_null", "fk", "unstorable"}
 
 _UNIQUE = re.compile(r"UNIQUE constraint failed: (.+)$", re.I)
 _PK_OLD = re.compile(r"PRIMARY KEY must be unique", re.I)
 _NOT_NULL = re.compile(r"NOT NULL constraint failed: (.+)$", re.I)
 _CHECK = re.compile(r"CHECK constraint failed(?::\s*(.+))?$", re.I)
 _FK = re.compile(r"FOREIGN KEY constraint failed", re.I)
-_TYPE = re.compile(r"datatype mismatch", re.I)
 
 
 def _split_qualified(text: str) -> tuple:
@@ -119,10 +125,7 @@ def classify(result: dict, mapping: Optional[dict] = None) -> dict:
         out.update(outcome="check", real=True, columns=[m.group(1)] if m.group(1) else [])
         return out
 
-    if _TYPE.search(error):
-        out.update(outcome="type_mismatch", real=True)
-        return out
-
+    # A datatype mismatch falls through to mapping_error: see the docstring.
     out.update(outcome="mapping_error")
     return out
 

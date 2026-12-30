@@ -14,6 +14,7 @@ reformatting a script does not cost another call.
 
 import hashlib
 import json
+import re
 from typing import Optional
 
 from app.services.erd_whatif import prompts
@@ -112,6 +113,46 @@ async def map_records(*, brief: str, state: dict, records: list, llm=None,
             .replace("[[RECORDS]]", recs)
     result = await ai.structured(llm, Mapping, prompts.MAP_SYSTEM, user)
     return to_entries(result.model_dump() if hasattr(result, "model_dump") else result)
+
+
+_DIGITS = re.compile(r"\d+")
+
+
+def _integer_columns(state: dict) -> dict:
+    """{table (lower): {column (lower)}} for columns with INTEGER affinity."""
+    out = {}
+    for t in (state or {}).get("tables") or []:
+        out[t["name"].lower()] = {c["name"].lower() for c in t.get("columns") or []
+                                  if "INT" in (c.get("type") or "").upper()}
+    return out
+
+
+def fit_to_schema(entries: dict, state: dict) -> dict:
+    """Fit identifier values to INTEGER columns, deterministically: "P1001" -> 1001.
+
+    The mapper is told to do this, and this makes sure. An id whose format the
+    brief does not fix is a value Akela chose, so a text id in an integer key is
+    Akela's mistake, not the student's (classify.py). The same text always gives
+    the same number, so a foreign key still meets the row it refers to. A value
+    with no digits, or with more than one run of them ("2025S2"), is left alone:
+    that is not an identifier, and the database's own answer stands.
+    """
+    ints = _integer_columns(state)
+    out = {}
+    for rid, entry in (entries or {}).items():
+        rows = []
+        for row in entry.get("rows") or []:
+            cols = ints.get(str(row.get("table", "")).lower(), set())
+            values = {}
+            for k, v in (row.get("values") or {}).items():
+                if k.lower() in cols and isinstance(v, str) and not v.strip().lstrip("-").isdigit():
+                    runs = _DIGITS.findall(v)
+                    if len(runs) == 1:
+                        v = int(runs[0])
+                values[k] = v
+            rows.append({**row, "values": values})
+        out[rid] = {**entry, "rows": rows}
+    return out
 
 
 def remap_errors(outcomes: list, entries: dict) -> list:

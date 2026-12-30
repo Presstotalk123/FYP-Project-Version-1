@@ -16,6 +16,11 @@ Rules:
 - Each record is one real-world thing or event, written as facts with plain domain
   names ("student", "course", "grade"), never table or column names. Use concrete,
   realistic values: names, codes, dates (YYYY-MM-DD), amounts.
+- A fact is a VALUE about one thing ("position": "midfielder"). Never a remark about
+  the data, a count or a rule ("has more than one player", "roster size"): show that a
+  team has several players by writing one record per player who joins it.
+- Identifiers the brief does not describe the format of are plain numbers (player id
+  1001, not "P1001"); codes the brief does describe follow it (a three-letter code).
 - Reuse the same people and things across records so that relationships are
   exercised: the same student in two courses, the same course with two students.
 - Cover every kind of thing and every relationship the brief describes at least once.
@@ -60,7 +65,12 @@ row from you would teach them something false, so be exact:
    does not exist (for example, a course that was deleted).
 8. Values: kind integer or real for numbers, null for an explicit empty value, text
    otherwise. Dates as YYYY-MM-DD text.
-9. Return exactly one entry per record, in the order given, with its record_id."""
+9. Fit each value to its column's type when the brief does not fix its format: an
+   identifier "P1001" going into an INTEGER column becomes 1001, the same number for the
+   same thing everywhere. Never change a value whose format the brief states.
+10. A "fact" that is a remark about the data rather than a value ("has more than one
+   player", "roster size") is not stored and not listed in unstorable_facts.
+11. Return exactly one entry per record, in the order given, with its record_id."""
 
 MAP_USER = """Brief:
 [[BRIEF]]
@@ -85,7 +95,8 @@ Your previous rows:
 
 These records failed for reasons that come from the rows, not from the student's
 design (a misspelled table or column, a missing required value, a parent inserted
-after its child, a thing inserted twice). Return a corrected mapping for ALL records,
+after its child, a thing inserted twice, a value of the wrong type for its column:
+"datatype mismatch" means fit the value to the column, e.g. "P1001" -> 1001). Return a corrected mapping for ALL records,
 keeping every row that was not part of these failures unchanged:
 [[ERRORS]]"""
 
@@ -109,7 +120,8 @@ Rules:
 - Never name the fix. Never mention tables, keys, columns, cardinality or ER terms in
   title, change or narrative: write as the client would speak.
 - records: [[MIN]] to [[MAX]] records of NEW facts the change brings, written like the
-  existing records (plain domain names, concrete values). Reuse the people and things
+  existing records (plain domain names, concrete values). A fact is a value about one
+  thing, never a remark about the data or a count ("has more than one player"). Reuse the people and things
   already in the existing records where it makes sense, with the same identifying
   facts, so the new data meets the old. At least one record must be one the change
   allows that the old brief did not.

@@ -67,6 +67,9 @@ _READ_ACTIONS = {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNC
                  getattr(sqlite3, "SQLITE_RECURSIVE", sqlite3.SQLITE_SELECT)}
 
 
+_CONTRADICTS = object()   # _merge_fill: the row disagrees with the one under its key
+
+
 class SandboxError(Exception):
     """The input is refused before anything runs (too large, too many statements)."""
 
@@ -244,8 +247,19 @@ class Sandbox:
             self.conn.execute("SAVEPOINT whatif_record")
             for row in rows:
                 try:
-                    sql, params = render_insert(row)
-                    self._run_guarded(sql, params)
+                    fill = self._merge_fill(row)
+                    if fill is _CONTRADICTS:
+                        # Reported as the clash it is, in SQLite's own words, even
+                        # where the row would also have failed another constraint
+                        # first (a NOT NULL it leaves out): the key is the finding.
+                        cols = ", ".join(f"{row['table']}.{c}" for c in self._primary_key(row["table"]))
+                        raise sqlite3.IntegrityError(f"UNIQUE constraint failed: {cols}")
+                    if fill is None:
+                        sql, params = render_insert(row)
+                        self._run_guarded(sql, params)
+                    elif fill:
+                        sql, params = self._render_fill(row, fill)
+                        self._run_guarded(sql, params)
                 except (sqlite3.Error, ValueError) as exc:
                     self._rollback_record()
                     return RecordResult(record_id, stored=False, error=_message(exc), failed_row=row)
@@ -254,6 +268,57 @@ class Sandbox:
         finally:
             if not foreign_keys:
                 self.conn.execute("PRAGMA foreign_keys = ON")
+
+    def _merge_fill(self, row: dict) -> Optional[dict]:
+        """A later fact about something already stored is not a second row.
+
+        Measured on question 37: "Lucas signs with Berlin FC" came after "Lucas is
+        a midfielder from Germany", the design keeps the team on the PLAYER row
+        (correct for "signed with a single team"), and inserting Lucas again
+        clashed with his own key, as if the design were wrong. So when a row's
+        primary key is already in its table:
+
+          returns {col: value}  the blanks there it fills: UPDATE them
+          returns {}            it adds nothing: the fact is already stored
+          returns None          no such row: INSERT
+          returns _CONTRADICTS  it contradicts a value there (grade A there, B
+                                here): a real key clash, reported as one
+
+        Only blanks are ever filled, so a real collision is never hidden.
+        """
+        table, values = row.get("table"), row.get("values") or {}
+        if not table or not values:
+            return None
+        try:
+            pk = self._primary_key(table)
+        except sqlite3.Error:
+            return None
+        given = {k.lower(): (k, v) for k, v in values.items()}
+        if not pk or any(c.lower() not in given or given[c.lower()][1] is None for c in pk):
+            return None
+        existing = self.find_row(table, {c: given[c.lower()][1] for c in pk})
+        if existing is None:
+            return None
+        have = {k.lower(): v for k, v in existing.items()}
+        fill = {}
+        for low, (col, v) in given.items():
+            if v is None or low not in have:
+                continue
+            if have[low] is None:
+                fill[col] = v
+            elif have[low] != v and str(have[low]) != str(v):
+                return _CONTRADICTS
+        return fill
+
+    def _render_fill(self, row: dict, fill: dict) -> tuple:
+        table = row["table"]
+        values = row["values"]
+        pk = self._primary_key(table)
+        by_low = {k.lower(): v for k, v in values.items()}
+        sets = ", ".join(f"{quote_ident(c)} = ?" for c in fill)
+        where = " AND ".join(f"{quote_ident(c)} IS ?" for c in pk)
+        return (f"UPDATE {quote_ident(table)} SET {sets} WHERE {where}",
+                tuple(fill.values()) + tuple(by_low[c.lower()] for c in pk))
 
     def _rollback_record(self):
         try:

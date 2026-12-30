@@ -10,7 +10,7 @@
  *   header   back · Diagram · Reset Database · Save and Exit
  *   left     the brief
  *   centre   LabEditorPanel (the same editor as SQL Labs)
- *   right    Results · Database · Events
+ *   right    Results · Visualise · History · Database · Events · Ask Baloo
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -20,22 +20,25 @@ import { Modal } from '@mantine/core';
 import { modals } from '@mantine/modals';
 import { notifications } from '@mantine/notifications';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { TUTOR_NAME } from '@/components/ChatPanel';
 import { DescriptionMarkdown } from '@/components/common/DescriptionMarkdown';
 import { DrawioBoard, type DrawioBoardHandle } from '@/components/DrawioBoard';
 import { DatabaseStateView } from '@/components/workspace/DatabaseStateView';
 import { LabEditorPanel } from '@/components/workspace/LabEditorPanel';
+import { QueryGraph } from '@/components/workspace/QueryGraph';
 import { queryKeys } from '@/services/query-keys';
 import { whatIfService } from '@/services/whatif.service';
 import { getApiErrorMessage } from '@/utils/api-error';
 import type { DatabaseState } from '@/types/lab.types';
-import type { ClueResponse, LabCard, LabRunResult, WhatIfLab as LabData } from '@/types/whatif.types';
+import type { ClueResponse, LabCard, LabHistoryEntry, LabRunResult, WhatIfLab as LabData } from '@/types/whatif.types';
+import { BalooChat } from './BalooChat';
 import { DesignReport } from './DesignReport';
 import { EventCard } from './EventCard';
 
 const DIAGRAM_SAVE_DELAY_MS = 2000;
 const STARTER_SQL = '-- Your database is live: every statement you run changes it, as in SQL Labs.\n'
   + '-- Start by creating the tables for your diagram.\n';
-type Tab = 'results' | 'database' | 'events';
+type Tab = 'results' | 'visualise' | 'history' | 'database' | 'events' | 'baloo';
 
 const sqlKey = (id: number) => `whatif-lab-sql-${id}`;
 
@@ -105,6 +108,75 @@ function Results({ run }: { run: LabRunResult | null }) {
   );
 }
 
+function Baloo({ card }: { card: LabCard | null }) {
+  if (!card?.step_id) {
+    return (
+      <p style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: 13, padding: '24px 12px', margin: 0 }}>
+        {TUTOR_NAME} joins with the first event.
+      </p>
+    );
+  }
+  return (
+    <div style={{ height: '100%', display: 'flex', flexDirection: 'column', gap: 8, padding: 12, boxSizing: 'border-box' }}>
+      <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-muted)' }}>
+        About <strong>{card.title || 'this event'}</strong>. {TUTOR_NAME} asks questions and gives hints; it will not
+        write your design for you.
+      </p>
+      <div style={{ flex: 1, minHeight: 0 }}>
+        <BalooChat key={card.step_id} stepId={card.step_id} />
+      </div>
+    </div>
+  );
+}
+
+function History({ entries, busy, onLoad, onRun }: {
+  entries: LabHistoryEntry[];
+  busy: boolean;
+  onLoad: (sql: string) => void;
+  onRun: (sql: string) => void;
+}) {
+  if (!entries.length) {
+    return (
+      <p style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: 13, padding: '24px 12px', margin: 0 }}>
+        No query history yet. Run SQL to see it here.
+      </p>
+    );
+  }
+  return (
+    <div style={{ padding: 12, display: 'grid', gap: 8 }}>
+      {[...entries].reverse().map((e, i) => (
+        <div key={`${e.at}-${i}`} className="card" style={{ padding: '10px 12px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6,
+            marginBottom: 6 }}>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <span className={`badge ${e.ok ? 'badge-success' : 'badge-danger'}`}>{e.ok ? 'Success' : 'Failed'}</span>
+              {e.statements > 1 && <span className="badge neutral">{e.statements} statements</span>}
+              {e.rows !== null && <span className="badge badge-info">{e.rows} rows</span>}
+            </div>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button type="button" className="btn btn-secondary" style={{ minHeight: 26, padding: '0 8px', fontSize: 12 }}
+                onClick={() => onLoad(e.sql)} title="Put this SQL in the editor">
+                Load
+              </button>
+              <button type="button" className="btn btn-secondary" style={{ minHeight: 26, padding: '0 8px', fontSize: 12 }}
+                onClick={() => onRun(e.sql)} disabled={busy} title="Run this SQL again on your database as it is now">
+                Run again
+              </button>
+            </div>
+          </div>
+          <p style={{ margin: '0 0 4px', fontSize: 11, color: 'var(--text-muted)' }}>{new Date(e.at).toLocaleString()}</p>
+          <pre style={{ margin: 0, fontSize: 12, lineHeight: 1.5, background: 'var(--surface-muted)', color: 'var(--text)',
+            padding: '6px 8px', borderRadius: 'var(--radius)', whiteSpace: 'pre-wrap', wordBreak: 'break-word',
+            fontFamily: 'var(--font-geist-mono)' }}>
+            {e.sql.length > 150 ? `${e.sql.substring(0, 150)}...` : e.sql}
+          </pre>
+          {e.error && <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--danger)' }}>{e.error}</p>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function WhatIfLab({ sequenceId }: { sequenceId: number }) {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -116,6 +188,11 @@ export function WhatIfLab({ sequenceId }: { sequenceId: number }) {
   const [executing, setExecuting] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [diagramOpen, setDiagramOpen] = useState(false);
+  // The editor is created the first time the diagram opens, not hidden at page
+  // load: draw.io lays the diagram out for the size it starts at, and a hidden
+  // frame has none, so the diagram opened off-centre.
+  const [diagramMounted, setDiagramMounted] = useState(false);
+  const [diagramChat, setDiagramChat] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [clues, setClues] = useState<Record<string, ClueResponse>>({});
   const boardRef = useRef<DrawioBoardHandle>(null);
@@ -160,12 +237,12 @@ export function WhatIfLab({ sequenceId }: { sequenceId: number }) {
     return xmlRef.current ?? lab?.xml ?? '';
   }, [lab?.xml]);
 
-  const execute = async () => {
+  const execute = async (sql: string = query) => {
     setExecuting(true);
     try {
-      const out = await whatIfService.labRun(sequenceId, query);
+      const out = await whatIfService.labRun(sequenceId, sql);
       setRun(out);
-      patch({ state: out.state, can_reset: out.can_reset });
+      patch({ state: out.state, can_reset: out.can_reset, history: out.history });
       setTab('results');
     } catch (err) {
       notifications.show({ color: 'red', title: 'Could not run it', message: getApiErrorMessage(err) });
@@ -251,11 +328,19 @@ export function WhatIfLab({ sequenceId }: { sequenceId: number }) {
   const openCards = lab.cards.filter((c) => c.status !== 'complete' && c.status !== 'unresolved');
   const current = openCards[openCards.length - 1] ?? null;
   const guided = lab.cards.filter((c) => c.kind !== 'brief');
+  // Baloo talks about the open event, or the latest one once all are closed.
+  const tutorCard = (current?.step_id ? current : null) ?? [...guided].reverse().find((c) => c.step_id) ?? null;
   const back = `/er-diagram/${lab.question.id}`;
+  const history = lab.history ?? [];
+  // The tables' CREATE statements feed the query diagram's join and column detection.
+  const schemaSql = lab.state.tables.map((t) => t.create_sql).filter(Boolean).join(';\n') || null;
   const tabs: { id: Tab; label: string }[] = [
     { id: 'results', label: 'Results' },
+    { id: 'visualise', label: 'Visualise' },
+    { id: 'history', label: `History${history.length ? ` (${history.length})` : ''}` },
     { id: 'database', label: `Database${lab.state.tables.length ? ` (${lab.state.tables.length})` : ''}` },
     { id: 'events', label: `Events${openCards.length ? ` (${openCards.length} open)` : ''}` },
+    { id: 'baloo', label: `Ask ${TUTOR_NAME}` },
   ];
 
   return (
@@ -273,7 +358,7 @@ export function WhatIfLab({ sequenceId }: { sequenceId: number }) {
           {!done && (
             <>
               <button className="btn btn-secondary" style={{ minHeight: 34, padding: '0 12px', fontSize: 13 }}
-                onClick={() => setDiagramOpen(true)}>
+                onClick={() => { setDiagramMounted(true); setDiagramOpen(true); }}>
                 ◇ Diagram
               </button>
               <button className="btn btn-secondary" style={{ minHeight: 34, padding: '0 12px', fontSize: 13 }}
@@ -319,7 +404,7 @@ export function WhatIfLab({ sequenceId }: { sequenceId: number }) {
 
           {/* Centre: the editor */}
           <div style={{ flex: '1 1 40%', minWidth: 300, background: 'var(--surface)', overflow: 'hidden' }}>
-            <LabEditorPanel query={query} onQueryChange={changeQuery} onExecute={execute}
+            <LabEditorPanel query={query} onQueryChange={changeQuery} onExecute={() => execute()}
               onClear={() => changeQuery('')} isExecuting={executing} executionTime={null} />
           </div>
 
@@ -335,11 +420,17 @@ export function WhatIfLab({ sequenceId }: { sequenceId: number }) {
             </div>
             <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
               {tab === 'results' && <Results run={run} />}
+              {tab === 'visualise' && <QueryGraph query={query} schemaSql={schemaSql} />}
+              {tab === 'history' && (
+                <History entries={history} busy={executing} onLoad={changeQuery}
+                  onRun={(sql) => { changeQuery(sql); execute(sql); }} />
+              )}
               {tab === 'database' && (
                 <div style={{ padding: 12 }}>
                   <DatabaseStateView databaseState={lab.state as unknown as DatabaseState} isLoading={false} />
                 </div>
               )}
+              {tab === 'baloo' && <Baloo card={tutorCard} />}
               {tab === 'events' && (
                 <div style={{ padding: 12, display: 'grid', gap: 10 }}>
                   {[...lab.cards].reverse().map((card) => (
@@ -379,22 +470,41 @@ export function WhatIfLab({ sequenceId }: { sequenceId: number }) {
         </div>
       )}
 
-      {/* The diagram, one button away. Kept mounted so it never reloads. */}
-      <Modal opened={diagramOpen} onClose={() => setDiagramOpen(false)} fullScreen keepMounted title="Your diagram"
-        styles={{ body: { height: 'calc(100vh - 70px)', padding: 0 } }}>
-        <div style={{ height: '100%' }}>
-          <DrawioBoard
-            ref={boardRef}
-            initialXml={lab.xml || undefined}
-            hideInternalSubmit
-            onAutosave={(xml) => {
-              xmlRef.current = xml;
-              if (saveTimer.current) window.clearTimeout(saveTimer.current);
-              saveTimer.current = window.setTimeout(() => {
-                whatIfService.labDiagram(sequenceId, xml).catch(() => undefined);
-              }, DIAGRAM_SAVE_DELAY_MS);
-            }}
-          />
+      {/* The diagram, one button away. Kept mounted once opened, so it never reloads. */}
+      <Modal opened={diagramOpen} onClose={() => setDiagramOpen(false)} fullScreen keepMounted
+        title={
+          <span style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            Your diagram
+            <button type="button" className={`btn ${diagramChat ? 'btn-brand' : 'btn-secondary'}`}
+              style={{ minHeight: 30, padding: '0 10px', fontSize: 13 }} onClick={() => setDiagramChat((v) => !v)}>
+              {diagramChat ? `Hide ${TUTOR_NAME}` : `Ask ${TUTOR_NAME}`}
+            </button>
+          </span>
+        }
+        styles={{ title: { flex: 1 }, body: { height: 'calc(100vh - 70px)', padding: 0 } }}>
+        <div style={{ height: '100%', display: 'flex' }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            {diagramMounted && (
+              <DrawioBoard
+                ref={boardRef}
+                initialXml={xmlRef.current ?? lab.xml ?? undefined}
+                hideInternalSubmit
+                onAutosave={(xml) => {
+                  xmlRef.current = xml;
+                  if (saveTimer.current) window.clearTimeout(saveTimer.current);
+                  saveTimer.current = window.setTimeout(() => {
+                    whatIfService.labDiagram(sequenceId, xml).catch(() => undefined);
+                  }, DIAGRAM_SAVE_DELAY_MS);
+                }}
+              />
+            )}
+          </div>
+          {diagramChat && diagramOpen && (
+            <div style={{ flex: '0 0 380px', borderLeft: '1px solid var(--border)', background: 'var(--surface)',
+              minHeight: 0 }}>
+              <Baloo card={tutorCard} />
+            </div>
+          )}
         </div>
       </Modal>
     </div>

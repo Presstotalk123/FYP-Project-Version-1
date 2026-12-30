@@ -1415,6 +1415,7 @@ def _lab_payload(db: Session, seq: WhatIfSequence) -> dict:
         "state": state,
         "xml": _lab_xml(seq, all_steps, live),
         "can_reset": len(live.get("log") or []) > (live.get("checkpoint") or 0),
+        "history": live_db.history(live),
         "cards": [_brief_card(seq)] + [_card(s) for s in guided],
         "can_next": seq.stage != "completed" and brief_ok and closed and len(guided) < seq.max_steps,
         "can_finish": seq.stage != "completed" and brief_ok and closed and len(guided) >= 1,

@@ -13,20 +13,11 @@
 import { useState } from 'react';
 import { Button, Drawer, Text } from '@mantine/core';
 import { IconMessageCircle } from '@tabler/icons-react';
-import { useQuery } from '@tanstack/react-query';
-import { ChatPanel, TUTOR_NAME, type ChatHistoryMessage } from '@/components/ChatPanel';
-import { whatIfService } from '@/services/whatif.service';
+import { TUTOR_NAME } from '@/components/ChatPanel';
+import { BalooChat } from './BalooChat';
 
 export function AskDrawer({ stepId }: { stepId: number }) {
   const [open, setOpen] = useState(false);
-  const { data: history } = useQuery({
-    queryKey: ['whatifChat', stepId],
-    queryFn: () => whatIfService.getChat(stepId),
-    enabled: open,
-  });
-  const messages: ChatHistoryMessage[] | null = history
-    ? history.map((m, i) => ({ id: `h${i}`, role: m.role, content: m.content }))
-    : null;
 
   return (
     <>
@@ -39,12 +30,7 @@ export function AskDrawer({ stepId }: { stepId: number }) {
           not write your design for you.
         </Text>
         <div style={{ height: 'calc(100vh - 150px)' }}>
-          {messages !== null && (
-            <ChatPanel
-              historyMessages={messages}
-              onSendMessage={(message, onToken) => whatIfService.askTutor(stepId, message, onToken)}
-            />
-          )}
+          <BalooChat stepId={stepId} />
         </div>
       </Drawer>
     </>

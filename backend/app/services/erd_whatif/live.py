@@ -16,6 +16,8 @@ and a rebuild is the same database every time.
              {"t": "rows", "id", "rows", "fk"}     rows Akela delivered (fk False:
                                                    a legacy import, for orphans)
   checkpoint the log length when the current card arrived; Reset goes back there
+  history    what the student ran, newest last, for the History tab: every run,
+             queries and failures too, and kept through a Reset (capped)
 
 A card's records are checked against the database as it is. Akela places each
 into the current tables (the mapper, cached per schema, verified by inserting):
@@ -28,6 +30,7 @@ fact, so that test is never the first one.
 
 import re
 from dataclasses import asdict
+from datetime import datetime, timezone
 from typing import Optional
 
 from app.services.erd_whatif import dirty
@@ -40,6 +43,8 @@ from app.services.erd_whatif.sandbox import Sandbox, SandboxError, results_as_di
 MAX_LOG_ENTRIES = 3_000
 MAX_LOG_CHARS = 600_000
 MAX_RESULT_ROWS = 200
+MAX_HISTORY = 50
+MAX_HISTORY_SQL = 4_000
 _READ_ONLY = re.compile(r"^\s*(select|with|values|explain)\b", re.I)
 
 
@@ -78,6 +83,23 @@ def state(sb: Sandbox) -> dict:
     return sb.introspect()
 
 
+def _remember_run(live: dict, sql: str, results: list, last: Optional[dict]) -> dict:
+    failed = [r for r in results if not r["ok"]]
+    entry = {
+        "sql": sql[:MAX_HISTORY_SQL],
+        "ok": not failed,
+        "error": failed[0]["error"] if failed else None,
+        "statements": len(results),
+        "rows": last["row_count"] if last else None,
+        "at": datetime.now(timezone.utc).isoformat(),
+    }
+    return {**live, "history": (list(live.get("history") or []) + [entry])[-MAX_HISTORY:]}
+
+
+def history(live: Optional[dict]) -> list:
+    return list((live or {}).get("history") or [])
+
+
 def run(live: dict, sql: str) -> tuple:
     """Run the student's SQL on their live database. Returns (live, result).
 
@@ -105,7 +127,9 @@ def run(live: dict, sql: str) -> tuple:
             results.append({**results_as_dicts([res])[0], "changes": sb.conn.total_changes})
             if res.ok:
                 live = _append(live, {"t": "sql", "sql": res.ran_as or stmt})
-        return live, {"statements": results, "result": last, "state": state(sb)}
+        if statements:
+            live = _remember_run(live, sql, results, last)
+        return live, {"statements": results, "result": last, "state": state(sb), "history": history(live)}
 
 
 def checkpoint(live: dict) -> dict:

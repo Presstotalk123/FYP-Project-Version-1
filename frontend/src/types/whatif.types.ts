@@ -706,9 +706,21 @@ export interface WhatIfLab extends WhatIfSequence {
   state: SchemaState;
   xml: string;
   can_reset: boolean;
+  /** What the student ran, oldest first; kept through a reset. */
+  history: LabHistoryEntry[];
   cards: LabCard[];
   can_next: boolean;
   can_finish: boolean;
+}
+
+export interface LabHistoryEntry {
+  sql: string;
+  ok: boolean;
+  error: string | null;
+  statements: number;
+  /** Rows the last query returned; null when nothing was queried. */
+  rows: number | null;
+  at: string;
 }
 
 export interface LabRunStatement {
@@ -726,4 +738,5 @@ export interface LabRunResult {
   result: { columns: string[]; rows: unknown[][]; row_count: number; statement: number } | null;
   state: SchemaState;
   can_reset: boolean;
+  history: LabHistoryEntry[];
 }

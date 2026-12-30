@@ -2,6 +2,7 @@
 
 - GET /admin/export/summary   — cohort-level JSON aggregate, cached daily (date-stamped key).
 - GET /admin/export/raw-csv   — streamed per-student anonymized CSV.
+- GET /admin/export/whatif-csv — streamed per-step anonymized What-If CSV (services/erd_whatif/research.py).
 
 Both are protected by require_staff_role. Not gated behind AKELA_AGENTS_ENABLED: with the
 flag off, the Akela-specific sections simply degrade to empty/zero while system scale and
@@ -54,4 +55,24 @@ def get_raw_csv_export(
         research_export.stream_raw_csv_rows(db),
         media_type="text/csv",
         headers={"Content-Disposition": "attachment; filename=research_export.csv"},
+    )
+
+
+@router.get("/whatif-csv")
+def get_whatif_csv_export(
+    db: Session = Depends(get_db),
+    _staff: User = Depends(require_staff_role),
+):
+    # Fail closed, exactly as the per-student CSV does.
+    if not settings.RESEARCH_EXPORT_SALT:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="RESEARCH_EXPORT_SALT is not configured",
+        )
+    from app.api.v1.endpoints.er_whatif import _policy_view
+    from app.services.erd_whatif.research import stream_whatif_csv_rows
+    return StreamingResponse(
+        stream_whatif_csv_rows(db, _policy_view),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=whatif_export.csv"},
     )

@@ -6,7 +6,7 @@ from sqlalchemy import text
 from app.config import settings
 from app.core.security import decode_token
 from app.database import engine, Base
-from app.api.v1.endpoints import auth, questions, execute, attempts, chatbot, er_diagram, er_analytics, sql_analytics, lab_analytics, labs, users, whitelist, assessments, student_assessments, erd_prompts, app_settings, course_info, login_activity, student_report, lad, research_export
+from app.api.v1.endpoints import auth, questions, execute, attempts, chatbot, er_diagram, er_analytics, sql_analytics, lab_analytics, labs, users, whitelist, assessments, student_assessments, erd_prompts, app_settings, course_info, login_activity, student_report, lad, research_export, er_whatif
 # Import models to register them with SQLAlchemy
 from app.models.user import User
 from app.models.whitelist import WhitelistEntry
@@ -40,6 +40,9 @@ from app.models.sql_tutor_conversation import SqlTutorConversation
 from app.models.sql_tutor_message import SqlTutorMessage
 from app.models.er_diagram_draft import ErDiagramDraft
 from app.models.er_diagram_image_draft import ErDiagramImageDraft
+from app.models.whatif_sequence import WhatIfSequence  # noqa: F401
+from app.models.whatif_step import WhatIfStep  # noqa: F401
+from app.models.whatif_question_config import WhatIfQuestionConfig  # noqa: F401
 
 # Drop the broken non-partial unique index if it exists so create_all recreates it
 # correctly as a partial index (WHERE is_active = 1). This fixes SQLite ignoring
@@ -226,6 +229,7 @@ app.include_router(execute.router, prefix="/api/v1")
 app.include_router(attempts.router, prefix="/api/v1")
 app.include_router(chatbot.router, prefix="/api/v1")
 app.include_router(er_diagram.router, prefix="/api/v1")
+app.include_router(er_whatif.router, prefix="/api/v1")
 app.include_router(er_analytics.router, prefix="/api/v1")
 app.include_router(sql_analytics.router, prefix="/api/v1")
 app.include_router(lab_analytics.router, prefix="/api/v1")

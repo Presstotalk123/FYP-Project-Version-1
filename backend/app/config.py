@@ -169,6 +169,14 @@ class Settings(BaseSettings):
     # so the two do not share a number.
     ERD_RUBRIC_TIMEOUT_SECONDS: int = 300
 
+    # What-If simulation (services/erd_whatif/): a student implements their ERD
+    # in SQL and requirement changes are run against it. Paired with the staff
+    # runtime toggle erd.whatif_enabled (services/app_settings.py); both must be
+    # on. Needs ERD_TUTOR_ENGINE="langgraph" (it reuses that engine's grader and
+    # Azure deployments). Off by default, per HANDOFF §5.1; run
+    # run_erd_whatif_migration.py on Postgres before turning it on.
+    ERD_WHATIF_ENABLED: bool = False
+
     # --- Akela multi-agent / learning-analytics platform ---------------------
     # Two independent flags so telemetry + mastery can be built and validated
     # dark (writing learning_events silently) before any student-facing chat

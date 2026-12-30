@@ -12,9 +12,13 @@ from app.models.app_setting import AppSetting
 
 #: Students may author their own ERD questions. Off unless staff turn it on.
 ERD_STUDENT_AUTHORING = "erd.student_authoring_enabled"
+#: Students may run What-If simulations on ER practice questions. Also needs
+#: the ERD_WHATIF_ENABLED deployment flag (config.py).
+ERD_WHATIF = "erd.whatif_enabled"
 
 DEFAULTS: dict[str, bool] = {
     ERD_STUDENT_AUTHORING: False,
+    ERD_WHATIF: False,
 }
 
 _TRUE = {"1", "true", "yes", "on"}

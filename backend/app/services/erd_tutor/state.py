@@ -15,6 +15,11 @@ class GraphState(TypedDict, total=False):
     submission_xml_text: Optional[str]
     image_b64: Optional[str]       # data-url payload, or None
     student_query: Optional[str]
+    # What-If grading (services/erd_whatif/): False skips the extras charge in
+    # scoring.compute_grade. Absent everywhere else, which means True.
+    charge_extras: bool
+    # What-If tutoring: the step's context, appended to the tutor prompt.
+    whatif_context: Optional[str]
     # carried conversation state
     ibl_stage: str
     hint_level: int

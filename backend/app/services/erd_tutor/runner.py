@@ -58,7 +58,8 @@ def stream_er_submission_grading(*, question_id: int, problem_statement: str,
         student_query: Optional[str] = None, erd_img=None, image_bytes: Optional[bytes] = None,
         ibl_stage: str = "orientation", hint_level: int = 1,
         last_submit_report: Optional[dict] = None,
-        submission_description: Optional[str] = None) -> AsyncIterator[str]:
+        submission_description: Optional[str] = None,
+        charge_extras: bool = True) -> AsyncIterator[str]:
     async def gen() -> AsyncIterator[str]:
         yield _sse("start", {"mode": "Submit", "question_id": question_id})
         try:
@@ -72,7 +73,8 @@ def stream_er_submission_grading(*, question_id: int, problem_statement: str,
                 "submission_xml_text": submission_xml_text,
                 "image_b64": _image_b64(image_bytes),
                 "ibl_stage": ibl_stage, "hint_level": hint_level,
-                "last_submit_report": last_submit_report or {}})
+                "last_submit_report": last_submit_report or {},
+                "charge_extras": charge_extras})
             result = out["result"]
             yield _sse("structured_output", {"structured_output": result})
             # canonical_erd rides alongside (not inside) structured_output so
@@ -91,7 +93,8 @@ def stream_er_query(*, question_id: int, problem_statement: str, difficulty_labe
         rubric_json: str, student_query: str, image_bytes: Optional[bytes] = None,
         ibl_stage: str = "orientation", hint_level: int = 1,
         current_erd_model: Optional[dict] = None,
-        last_submit_report: Optional[dict] = None) -> AsyncIterator[str]:
+        last_submit_report: Optional[dict] = None,
+        whatif_context: Optional[str] = None) -> AsyncIterator[str]:
     async def gen() -> AsyncIterator[str]:
         yield _sse("start", {"mode": "Query", "question_id": question_id})
         try:
@@ -101,7 +104,8 @@ def stream_er_query(*, question_id: int, problem_statement: str, difficulty_labe
                 "student_query": student_query, "image_b64": _image_b64(image_bytes),
                 "ibl_stage": ibl_stage, "hint_level": hint_level,
                 "current_erd_model": current_erd_model or {},
-                "last_submit_report": last_submit_report or {}}
+                "last_submit_report": last_submit_report or {},
+                "whatif_context": whatif_context}
             # 1) Stream the tutor's answer token-by-token. Each SSE `token` carries
             #    the incremental `chunk` plus the accumulated `text` so the client
             #    can render whichever it prefers.

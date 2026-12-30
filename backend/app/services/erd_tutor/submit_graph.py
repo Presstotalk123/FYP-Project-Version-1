@@ -49,7 +49,8 @@ def _score_node(state: dict) -> dict:
     # ("client" for "customer") keeps the judge's verdict.
     judge = apply_naming_overrides(judge, rubric, canonical)
     return {"result": compute_grade(judge, rubric, state.get("last_submit_report", {}),
-                                    canonical=canonical)}
+                                    canonical=canonical,
+                                    charge_extras=state.get("charge_extras", True))}
 
 
 def _as_dict(rubric_json):

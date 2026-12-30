@@ -300,7 +300,8 @@ def _extras_to_confirm(judge, rubric, canonical):
     return about_candidates + added + others
 
 
-def compute_grade(judge_result: dict, rubric: dict, prev: dict, canonical=None) -> dict:
+def compute_grade(judge_result: dict, rubric: dict, prev: dict, canonical=None,
+                  charge_extras: bool = True) -> dict:
     judge, rubric, prev = _to_dict(judge_result), _to_dict(rubric), _to_dict(prev)
     rubric_by_id, rubric_order = {}, []
     for rc in _to_list(rubric.get("checks")):
@@ -392,9 +393,16 @@ def compute_grade(judge_result: dict, rubric: dict, prev: dict, canonical=None) 
     # roster analytics, the conversation mirror), so a deduction flows wherever
     # a grade flows with no further change. With no canonical model (older
     # callers, tests) the guard confirms nothing and nothing is deducted.
-    deductions, deducted = price_extras(
-        confirm_extras(_extras_to_confirm(judge, rubric, canonical), rubric, canonical),
-        rubric, final_checks)
+    #
+    # charge_extras=False is the What-If grade (services/erd_whatif/): formative,
+    # against a rubric extended per scenario, where the elements a student adds
+    # to meet a new requirement are exactly what an extras charge would catch.
+    if charge_extras:
+        deductions, deducted = price_extras(
+            confirm_extras(_extras_to_confirm(judge, rubric, canonical), rubric, canonical),
+            rubric, final_checks)
+    else:
+        deductions, deducted = [], 0.0
     earned_points = max(0.0, earned_points - deducted)
     percent = round(100 * earned_points / total_points) if total_points > 0 else 0
     failed_must = [{"check_id": c["id"], "dimension": c["dimension"], "summary": c["brief_reason"]}

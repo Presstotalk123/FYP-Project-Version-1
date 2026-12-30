@@ -616,3 +616,57 @@ def parse_drawio(xml_text: str) -> dict:
             if kinds[c.id] == "skip" and c.geom and (c.style or _plain(c.value))
         ],
     }
+
+
+def layout(xml_text: str) -> dict:
+    """Where each ERD element sits on the student's canvas, under the ids
+    ``parse_drawio`` gives it, so a picture of the student's own diagram can be
+    drawn and every element in it addressed by its canonical id.
+
+    The ids are not stored anywhere in the XML; parse_drawio derives them by
+    ordering cells (entities, relationships and attributes by label then cell
+    id; specializations in document order). This repeats exactly that ordering,
+    and the loose-end snapping that decides which shapes a line joins, so the
+    two must stay in step: tests/erd_whatif/test_erd_view.py compares them.
+
+    Returns {"nodes": [...], "edges": [...]} with absolute coordinates (shapes
+    inside draw.io groups are not resolved, as everywhere in this module).
+    Raises ValueError on unusable XML, like parse_drawio.
+    """
+    if not xml_text or not xml_text.strip():
+        raise ValueError("empty XML")
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError as exc:
+        raise ValueError(f"not valid XML: {exc}") from exc
+
+    cells = [_Cell(el) for el in root.iter("mxCell")]
+    kinds = {c.id: _classify(c) for c in cells}
+    edges = [c for c in cells if kinds[c.id] == "edge"]
+    _snap_loose_ends(edges, [(c, kinds[c.id]) for c in cells if kinds[c.id] in _NODE_KINDS and c.geom])
+
+    def ordered(kind):
+        return sorted((c for c in cells if kinds[c.id] == kind and c.geom),
+                      key=lambda c: (_plain(c.value).lower(), c.id or ""))
+
+    out_id = {}
+    for prefix, kind in (("E", "entity"), ("R", "relationship"), ("A", "attribute")):
+        for i, c in enumerate(ordered(kind), 1):
+            out_id[c.id] = f"{prefix}{i}"
+    for i, c in enumerate((c for c in cells if kinds[c.id] == "specialization" and c.geom), 1):
+        out_id[c.id] = f"S{i}"
+
+    nodes = []
+    for c in cells:
+        if c.id not in out_id:
+            continue
+        x, y, w, h = c.geom
+        nodes.append({
+            "id": out_id[c.id], "cell_id": c.id, "kind": kinds[c.id], "label": _plain(c.value),
+            "x": x, "y": y, "w": w, "h": h,
+            "double": "double=1" in c.style,
+            "underlined": _is_underlined(c.value),
+        })
+    out_edges = [{"cell_id": e.id, "from": out_id[e.source], "to": out_id[e.target]}
+                 for e in edges if e.source in out_id and e.target in out_id]
+    return {"nodes": nodes, "edges": out_edges}

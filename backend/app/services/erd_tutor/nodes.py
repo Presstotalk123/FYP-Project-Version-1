@@ -240,6 +240,10 @@ def _tutor_messages(state: dict):
         current_erd_model=json.dumps(erd_model, ensure_ascii=False) if erd_model else "null",
         last_submit_feedback=json.dumps(feedback, ensure_ascii=False) if feedback else "null",
         ibl_stage=state["ibl_stage"], hint_level=state["hint_level"])}]
+    if state.get("whatif_context"):
+        # A What-If run (services/erd_whatif/): what the student has seen of the
+        # change, and how far the hints may go. Absent everywhere else.
+        user.append({"type": "text", "text": state["whatif_context"]})
     if state.get("image_b64"):
         user.append(_image_block(state["image_b64"]))
     return [SystemMessage(get_prompt("tutor_system")), HumanMessage(content=user)]

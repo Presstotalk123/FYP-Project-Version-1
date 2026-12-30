@@ -41,6 +41,18 @@ _STAGES = {
                                  model_kwargs={"max_completion_tokens": 20000})),
     "tutor":    dict(deployment=lambda: settings.ERD_AZURE_OPENAI_TUTOR_DEPLOYMENT, params={}),  # gpt-5.4-nano (vision), per DSL
     "state":    dict(deployment=lambda: settings.ERD_AZURE_OPENAI_TUTOR_DEPLOYMENT, params={}),
+    # What-If (services/erd_whatif/). Writing scenarios and their records wants
+    # some variety between students, so it is not pinned to 0. Placing facts
+    # into a student's tables is a mechanical mapping and must be repeatable: the
+    # same records and schema must give the same rows, or a replay could pass
+    # one time and fail the next on the same SQL.
+    "whatif":     dict(deployment=lambda: settings.ERD_AZURE_OPENAI_GRADE_DEPLOYMENT,
+                       params=dict(temperature=0.3, model_kwargs={"max_completion_tokens": 8000})),
+    "whatif_map": dict(deployment=lambda: settings.ERD_AZURE_OPENAI_GRADE_DEPLOYMENT,
+                       params=dict(temperature=0.0, seed=42, model_kwargs={"max_completion_tokens": 12000})),
+    # Lookups that read a record back out of a migrated schema: mechanical too.
+    "whatif_readback": dict(deployment=lambda: settings.ERD_AZURE_OPENAI_GRADE_DEPLOYMENT,
+                            params=dict(temperature=0.0, seed=42, model_kwargs={"max_completion_tokens": 8000})),
 }
 
 def make_llm(stage: str) -> ChatOpenAI:

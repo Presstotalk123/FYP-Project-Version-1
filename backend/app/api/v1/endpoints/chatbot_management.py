@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from app.config import settings
 from app.dependencies import require_staff_role
-from app.models.user import User
+from app.models.user import User, UserRole
 
 router = APIRouter(prefix="/chatbot-management", tags=["chatbot management"])
 Staff = Annotated[User, Depends(require_staff_role)]
@@ -58,8 +58,13 @@ async def upstream(method: str, path: str, **kwargs):
     return data
 
 
-async def courses_for(user: User):
-    data = await upstream("GET", f"/api/collections/{segment(user.email.lower())}")
+async def courses_for(user: User, all_courses: bool = False):
+    if all_courses:
+        if user.role != UserRole.ADMIN:
+            raise HTTPException(403, "Only administrators can manage all courses.")
+        data = await upstream("GET", "/api/management/courses")
+    else:
+        data = await upstream("GET", f"/api/collections/{segment(user.email.lower())}")
     if not isinstance(data, list):
         raise HTTPException(502, "AskNarelle could not load your courses.")
     return data
@@ -67,13 +72,17 @@ async def courses_for(user: User):
 
 async def require_course(course: str, user: User):
     segment(course)
-    if not any(c.get("course_name") == course for c in await courses_for(user)):
+    match = next((c for c in await courses_for(user, user.role == UserRole.ADMIN) if c.get("course_name") == course), None)
+    if match is None:
         raise HTTPException(403, "You do not have access to this AskNarelle course.")
+    return (match.get("owner") or user.email.lower()) if user.role == UserRole.ADMIN else user.email.lower()
 
 
 @router.get("/courses")
-async def list_courses(user: Staff):
-    return await courses_for(user)
+async def list_courses(user: Staff, scope: str = "my"):
+    if scope not in {"my", "all"}:
+        raise HTTPException(422, "Scope must be my or all.")
+    return await courses_for(user, scope == "all")
 
 
 @router.post("/courses", status_code=201)
@@ -98,8 +107,8 @@ async def repair_index(course: str, user: Staff):
 
 @router.get("/courses/{course}/categories")
 async def list_categories(course: str, user: Staff):
-    await require_course(course, user)
-    data = await upstream("GET", f"/api/collections/{segment(user.email.lower())}/{segment(course)}/domains")
+    owner = await require_course(course, user)
+    data = await upstream("GET", f"/api/collections/{segment(owner)}/{segment(course)}/domains")
     if not isinstance(data, list):
         raise HTTPException(502, "AskNarelle could not load categories.")
     return data
@@ -116,8 +125,8 @@ async def create_category(course: str, body: CategoryCreate, user: Staff):
 
 @router.get("/courses/{course}/categories/{category}/files")
 async def list_files(course: str, category: str, user: Staff):
-    await require_course(course, user)
-    data = await upstream("GET", f"/api/collections/{segment(user.email.lower())}/{segment(course)}/{segment(category)}")
+    owner = await require_course(course, user)
+    data = await upstream("GET", f"/api/collections/{segment(owner)}/{segment(course)}/{segment(category)}")
     if not isinstance(data, list):
         raise HTTPException(502, "AskNarelle could not load documents.")
     return data
@@ -125,7 +134,7 @@ async def list_files(course: str, category: str, user: Staff):
 
 @router.post("/courses/{course}/categories/{category}/files")
 async def upload_files(course: str, category: str, user: Staff, files: list[UploadFile] = File(...)):
-    await require_course(course, user)
+    owner = await require_course(course, user)
     if not 1 <= len(files) <= 10:
         raise HTTPException(422, "Choose between 1 and 10 documents.")
     payload, total = [], 0
@@ -138,7 +147,7 @@ async def upload_files(course: str, category: str, user: Staff, files: list[Uplo
         if not content or len(content) > 20 * 1024 * 1024 or total > 50 * 1024 * 1024:
             raise HTTPException(413, "Use nonempty files up to 20 MB each and 50 MB combined.")
         payload.append(("files", (name, content, file.content_type or "application/octet-stream")))
-    path = f"/api/{segment(course)}/{segment(category)}/{segment(user.email.lower())}"
+    path = f"/api/{segment(course)}/{segment(category)}/{segment(owner)}"
     await upstream("PUT", path + "/createblob", files=payload)
     try:
         await upstream("PUT", path + "/createdocument", files=payload)

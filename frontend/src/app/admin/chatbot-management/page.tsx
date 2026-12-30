@@ -5,8 +5,8 @@ import { AkelaButton as Button } from '@/components/admin/chatbot-management/Ake
 import { ChatbotManagementShell } from '@/components/admin/chatbot-management/ChatbotManagementShell';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Alert, Badge, Card, FileInput, Group, Loader, Modal, Select,
-  SimpleGrid, Stack, Table, Tabs, Text, Textarea, TextInput, Title,
+  Alert, Badge, Card, FileInput, Group, Loader, Modal, SegmentedControl, Select,
+  Stack, Table, Tabs, Text, Textarea, TextInput, Title,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconPlus, IconRefresh, IconUpload } from '@tabler/icons-react';
@@ -22,7 +22,7 @@ function Management() {
   const cache = useQueryClient();
   const [course, setCourse] = useState<string | null>(null);
   const [category, setCategory] = useState<string | null>(null);
-  const [search, setSearch] = useState('');
+  const [scope, setScope] = useState<'my' | 'all'>(user?.role === UserRole.ADMIN ? 'all' : 'my');
   const [courseModal, setCourseModal] = useState(false);
   const [categoryModal, setCategoryModal] = useState(false);
   const [code, setCode] = useState('');
@@ -35,7 +35,7 @@ function Management() {
   const [messages, setMessages] = useState<{ role: string; text: string }[]>([]);
   const [operationError, setOperationError] = useState<string | null>(null);
   const rootKey = ['chatbot-management', user?.id];
-  const courses = useQuery({ queryKey: [...rootKey, 'courses'], queryFn: service.courses });
+  const courses = useQuery({ queryKey: [...rootKey, 'courses', scope], queryFn: () => service.courses(scope) });
   const categories = useQuery({
     queryKey: [...rootKey, course, 'categories'], queryFn: () => service.categories(course!), enabled: !!course,
   });
@@ -59,7 +59,12 @@ function Management() {
   });
   const busy = operation.isPending || chat.isPending;
   const selectedCourse = courses.data?.find((item) => item.course_name === course);
-  const filtered = courses.data?.filter((item) => `${item.course_name} ${item.course_display_name ?? ''}`.toLowerCase().includes(search.toLowerCase())) ?? [];
+  const courseList = courses.data ?? [];
+  const metrics = [
+    { label: 'Courses', value: courses.data?.length, color: 'var(--brand-lilac)', loading: courses.isPending },
+    { label: 'Course categories', value: course ? categories.data?.length : undefined, color: 'var(--success)', loading: !!course && categories.isPending },
+    { label: 'Category documents', value: category ? documents.data?.length : undefined, color: 'var(--warning)', loading: !!category && documents.isPending },
+  ];
   const error = courses.error || categories.error || documents.error;
 
   return (
@@ -78,19 +83,35 @@ function Management() {
       </div>
       {error && <Alert color="red" title="Unable to load knowledge base">{getApiErrorMessage(error)}</Alert>}
       {operationError && <Alert color="red" title="Could not finish the operation">{operationError}</Alert>}
-      <SimpleGrid cols={{ base: 1, sm: 3 }}>
-        <Card withBorder><Text size="sm" c="dimmed">Your courses</Text><Title order={2}>{courses.isPending ? '—' : courses.data?.length ?? '—'}</Title></Card>
-        <Card withBorder><Text size="sm" c="dimmed">Categories in selected course</Text><Title order={2}>{course && categories.data ? categories.data.length : '—'}</Title></Card>
-        <Card withBorder><Text size="sm" c="dimmed">Documents in selected category</Text><Title order={2}>{category && documents.data ? documents.data.length : '—'}</Title></Card>
-      </SimpleGrid>
+      <div className="grid-3">
+        {metrics.map((metric) => <article className="card metric" key={metric.label} style={{ borderLeft: `3px solid ${metric.color}` }}>
+          <div>
+            <span style={{ fontSize: 13, color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{metric.label}</span>
+            <strong>{metric.loading ? '—' : metric.value?.toLocaleString() ?? '—'}</strong>
+          </div>
+        </article>)}
+      </div>
       <Card withBorder padding="lg">
-        <Group justify="space-between" mb="md"><Title order={3}>Course knowledge bases</Title><TextInput aria-label="Search courses" placeholder="Search courses" value={search} onChange={(event) => setSearch(event.currentTarget.value)} /></Group>
-        {courses.isPending ? <Loader aria-label="Loading courses" /> : !courses.error && filtered.length === 0 ? <Text c="dimmed" py="xl" ta="center">{search ? 'No courses match your search.' : 'No courses yet. Add your first course to start building a chatbot knowledge base.'}</Text> : (
-          <Table.ScrollContainer minWidth={600}><Table highlightOnHover>
-            <Table.Thead><Table.Tr><Table.Th>Course code</Table.Th><Table.Th>Course name</Table.Th><Table.Th>Access</Table.Th><Table.Th>Created</Table.Th><Table.Th>Action</Table.Th></Table.Tr></Table.Thead>
-            <Table.Tbody>{filtered.map((item) => <Table.Tr key={item.course_name} bg={course === item.course_name ? 'var(--mantine-color-blue-light)' : undefined}>
+        <Group justify="space-between" mb="md">
+          <Title order={3}>Course Knowledge Bases</Title>
+          <SegmentedControl
+            aria-label="Course view"
+            value={scope}
+            disabled={busy}
+            data={[{ label: 'All Courses', value: 'all', disabled: user?.role !== UserRole.ADMIN }, { label: 'My Courses', value: 'my' }]}
+            onChange={(value) => { setScope(value === 'all' ? 'all' : 'my'); setCourse(null); setCategory(null); setOperationError(null); }}
+            style={{ marginLeft: 'auto', position: 'relative', top: 6 }}
+          />
+        </Group>
+        {courses.isPending ? <Loader aria-label="Loading courses" /> : !courses.error && courseList.length === 0 ? <Text c="dimmed" py="xl" ta="center">No courses yet. Add your first course to start building a chatbot knowledge base.</Text> : (
+          <Table.ScrollContainer minWidth={900}><Table highlightOnHover style={{ tableLayout: 'fixed', width: '100%', overflowWrap: 'anywhere' }}>
+            <colgroup>
+              <col style={{ width: '14%' }} /><col style={{ width: '24%' }} /><col style={{ width: '24%' }} /><col style={{ width: '13%' }} /><col style={{ width: '25%' }} />
+            </colgroup>
+            <Table.Thead><Table.Tr><Table.Th>Course Code</Table.Th><Table.Th>Course Name</Table.Th><Table.Th>Owner</Table.Th><Table.Th>Created</Table.Th><Table.Th>Action</Table.Th></Table.Tr></Table.Thead>
+            <Table.Tbody>{courseList.map((item) => <Table.Tr key={item.course_name} bg={course === item.course_name ? 'var(--mantine-color-blue-light)' : undefined}>
               <Table.Td fw={600}>{item.course_name}</Table.Td><Table.Td>{item.course_display_name || '—'}</Table.Td>
-              <Table.Td><Badge variant="light">{item.user_type === 'root_user' ? 'Owner' : 'Shared'}</Badge></Table.Td>
+              <Table.Td><Badge variant="light" style={{ maxWidth: '100%' }} title={item.owner}>{item.owner?.toLowerCase() === user?.email?.toLowerCase() || (!item.owner && item.user_type === 'root_user') ? 'me' : item.owner || 'Unknown'}</Badge></Table.Td>
               <Table.Td>{item.created_at ? new Date(item.created_at).toLocaleDateString('en-SG') : '—'}</Table.Td>
               <Table.Td><Button size="xs" variant={course === item.course_name ? 'filled' : 'light'} disabled={busy} onClick={() => { setCourse(item.course_name); setCategory(null); setFiles([]); setMessages([]); setConversationId(undefined); setQuestion(''); setOperationError(null); chat.reset(); }}>Manage</Button></Table.Td>
             </Table.Tr>)}</Table.Tbody>

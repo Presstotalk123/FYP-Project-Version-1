@@ -5,6 +5,7 @@ export interface KnowledgeCourse {
   course_display_name?: string;
   created_at?: string;
   user_type?: string;
+  owner?: string;
 }
 export interface KnowledgeCategory { domain: string; usertype?: string }
 export interface KnowledgeFile {
@@ -45,7 +46,7 @@ export const chatbotManagementService = {
   async activities() {
     return (await api.get<KnowledgeActivity[]>('/chatbot-management/activities')).data;
   },
-  async courses() { return (await api.get<KnowledgeCourse[]>(base)).data; },
+  async courses(scope: 'my' | 'all' = 'my') { return (await api.get<KnowledgeCourse[]>(base, { params: { scope } })).data; },
   async createCourse(body: { code: string; name: string; description: string }) {
     return (await api.post(base, body)).data;
   },

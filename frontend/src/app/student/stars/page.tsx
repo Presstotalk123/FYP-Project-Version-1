@@ -126,14 +126,25 @@ export default function StudentStarsPage() {
 
         {!historyQuery.isLoading && !error && data && (
           <>
-            <article className="card metric" style={{ marginBottom: 26, maxWidth: 360 }}>
-              <div>
-                <span style={{ fontSize: 13, color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                  Stars earned
-                </span>
-                <strong>⭐ {data.summary.lifetime}</strong>
-              </div>
-            </article>
+            {/* Earned never goes down; available is what's left after spending (quest hints). */}
+            <div className="grid-2" style={{ marginBottom: 26, maxWidth: 736 }}>
+              <article className="card metric">
+                <div>
+                  <span style={{ fontSize: 13, color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    Stars earned
+                  </span>
+                  <strong>⭐ {data.summary.lifetime}</strong>
+                </div>
+              </article>
+              <article className="card metric">
+                <div>
+                  <span style={{ fontSize: 13, color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    Stars available
+                  </span>
+                  <strong>⭐ {data.summary.balance}</strong>
+                </div>
+              </article>
+            </div>
 
             <h3 style={{ margin: '4px 0 12px' }}>Badges</h3>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 14, marginBottom: 26 }}>

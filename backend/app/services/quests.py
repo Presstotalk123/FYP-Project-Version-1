@@ -4,9 +4,11 @@ from typing import Optional
 
 from fastapi import HTTPException, status
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.models.point_event import PointEvent
 from app.models.quest import Quest, QuestAttempt, QuestQuestion, QuestTopic
 from app.models.sql_concept import SqlConcept
 from app.models.user import User
@@ -14,6 +16,11 @@ from app.models.user import User
 PASS_PERCENT = 80
 
 QUEST_STARS = {"easy": 10, "medium": 20, "hard": 30}
+
+# Stars a student spends to open a quest hint. Paid once per question: a bought hint
+# stays unlocked on later attempts. Opening it still counts as using a hint on that
+# attempt (no Perfectionist badge), and marks are not affected.
+HINT_STARS = 3
 
 # Non-SQL tier topics, in picker order. Keys match services/points.TOPIC_LABELS.
 OTHER_TOPICS = [
@@ -406,6 +413,7 @@ def student_detail(db: Session, quest_id: int, user: User) -> dict:
     current = _in_progress(attempts)
     best = _best(attempts)
     hints_shown = set(current.hints_used or []) if current else set()
+    paid = _paid_hints(db, user.id, quest.id) if any(q.hint for q in quest.questions) else set()
     best_answers = (best.answers or {}) if (best and revealed) else {}
 
     questions = []
@@ -421,6 +429,7 @@ def student_detail(db: Session, quest_id: int, user: User) -> dict:
                 for o in q.options
             ],
             "has_hint": bool(q.hint),
+            "hint_unlocked": q.id in paid,
             "hint": q.hint if (revealed or q.id in hints_shown) else None,
             "explanation": q.explanation if revealed else None,
             "your_answer": best_answers.get(str(q.id)),
@@ -441,6 +450,7 @@ def student_detail(db: Session, quest_id: int, user: User) -> dict:
         "can_start": reason is None,
         "reason_cannot_start": reason,
         "pass_percent": PASS_PERCENT,
+        "hint_cost": HINT_STARS,
     }
 
 
@@ -481,10 +491,50 @@ def reveal_hint(db: Session, quest_id: int, attempt_id: int, question_id: int, u
     if question is None or not question.hint:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="This question has no hint")
     used = list(attempt.hints_used or [])
-    if question.id not in used:
-        attempt.hints_used = used + [question.id]  # reassign so the JSON change is saved
+    if question.id in used:
+        return {"question_id": question.id, "hint": question.hint, "stars_spent": 0}
+
+    spent = 0
+    if question.id not in _paid_hints(db, user.id, quest.id):
+        # Imported here: services/points imports this module.
+        from app.services import points as points_service
+        points_service.sync_points(db, user)  # count stars earned but not yet credited
+        # Lock the student's row (Postgres) so two hints opened at once can't both pass the check.
+        db.query(User).filter(User.id == user.id).with_for_update().first()
+        balance = points_service.summary(db, user.id)["balance"]
+        if balance < HINT_STARS:
+            db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"You need {HINT_STARS} stars to open this hint (you have {balance}).",
+            )
+        db.add(PointEvent(user_id=user.id, reason="hint", source_key=_hint_key(quest.id, question.id),
+                          amount=-HINT_STARS, earned_at=_now()))
+        spent = HINT_STARS
+    attempt.hints_used = used + [question.id]  # reassign so the JSON change is saved
+    try:
         db.commit()
-    return {"question_id": question.id, "hint": question.hint}
+    except IntegrityError:
+        # Another request paid for this hint first (the ledger's unique constraint); record it only.
+        db.rollback()
+        attempt = _current_attempt(db, quest, attempt_id, user)
+        attempt.hints_used = list(attempt.hints_used or []) + [question.id]
+        db.commit()
+        spent = 0
+    return {"question_id": question.id, "hint": question.hint, "stars_spent": spent}
+
+
+def _hint_key(quest_id: int, question_id: int) -> str:
+    return f"hint:{quest_id}:{question_id}"
+
+
+def _paid_hints(db: Session, user_id: int, quest_id: int) -> set[int]:
+    """Questions of this quest whose hint the student has paid for (on any attempt)."""
+    prefix = f"hint:{quest_id}:"
+    keys = db.query(PointEvent.source_key).filter(
+        PointEvent.user_id == user_id, PointEvent.reason == "hint", PointEvent.source_key.like(prefix + "%"),
+    )
+    return {int(k[len(prefix):]) for (k,) in keys if k[len(prefix):].isdigit()}
 
 
 def submit_attempt(db: Session, quest_id: int, attempt_id: int, answers: dict[int, int], user: User) -> dict:

@@ -175,6 +175,7 @@ class StudentQuestQuestion(BaseModel):
     text: str
     options: List[StudentQuestOption]
     has_hint: bool
+    hint_unlocked: bool = Field(False, description="The student has paid for this hint (on any attempt): opening it is free")
     hint: Optional[str] = Field(None, description="Only if opened in the current attempt, or once answers are released")
     explanation: Optional[str] = Field(None, description="Only once answers are released")
     your_answer: Optional[int] = Field(None, description="Chosen option on your best attempt, once answers are released")
@@ -199,6 +200,7 @@ class StudentQuestDetail(StudentQuestSummary):
     can_start: bool
     reason_cannot_start: Optional[str] = None
     pass_percent: int
+    hint_cost: int
 
 
 class QuestHintIn(BaseModel):
@@ -208,6 +210,7 @@ class QuestHintIn(BaseModel):
 class QuestHintOut(BaseModel):
     question_id: int
     hint: str
+    stars_spent: int = 0
 
 
 class QuestSubmitIn(BaseModel):

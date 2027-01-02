@@ -17,7 +17,7 @@ class PointRule(BaseModel):
 class PointEventRow(BaseModel):
     id: int
     reason: str = Field(..., description="sql_question | er_question | ra_question | normalization_question | "
-                                         "lab_complete | lab_finish_rank | login_day | quest | topic_tier | badge")
+                                         "lab_complete | lab_finish_rank | login_day | quest | topic_tier | badge | hint")
     label: str = Field(..., description="Human-readable reason, e.g. 'Completed lab'")
     item_title: Optional[str] = Field(None, description="The question or lab the stars were for")
     amount: int

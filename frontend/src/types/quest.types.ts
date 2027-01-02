@@ -145,6 +145,8 @@ export interface StudentQuestQuestion {
   text: string;
   options: StudentQuestOption[];
   has_hint: boolean;
+  /** Paid for on an earlier attempt: opening it again is free. */
+  hint_unlocked: boolean;
   hint: string | null;
   explanation: string | null;
   your_answer: number | null;
@@ -169,4 +171,6 @@ export interface StudentQuestDetail extends StudentQuestSummary {
   can_start: boolean;
   reason_cannot_start: string | null;
   pass_percent: number;
+  /** Stars spent to open a hint (once per question). */
+  hint_cost: number;
 }

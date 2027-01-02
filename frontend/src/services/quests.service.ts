@@ -32,7 +32,7 @@ export const questsService = {
     return (await api.post<StudentQuestDetail>(Q.START(id))).data;
   },
 
-  async revealHint(id: number, attemptId: number, questionId: number): Promise<{ question_id: number; hint: string }> {
+  async revealHint(id: number, attemptId: number, questionId: number): Promise<{ question_id: number; hint: string; stars_spent: number }> {
     return (await api.post(Q.HINT(id, attemptId), { question_id: questionId })).data;
   },
 

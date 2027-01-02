@@ -51,7 +51,7 @@ from app.models.login_activity import LoginActivity
 from app.models.normalization import NormalizationQuestion, NormalizationSubmission
 from app.models.point_event import PointEvent
 from app.models.progress import UserProgress
-from app.models.quest import Quest
+from app.models.quest import Quest, QuestQuestion
 from app.models.question import Question
 from app.models.question_concept import QuestionConcept
 from app.models.ra_attempt import RAAttempt
@@ -92,6 +92,7 @@ REASON_LABELS = {
     "quest": "Passed a quest",
     "topic_tier": "Reached a topic tier",
     "badge": "Earned a badge",
+    "hint": "Opened a quest hint",
 }
 
 # --- Tiered topic badges ---------------------------------------------------------
@@ -200,6 +201,7 @@ def rules(tiers_on: bool = True) -> list[dict]:
                     "stars": " / ".join(f"+{tier_stars[t]}" for t in TIERS)})
     badge_stars = sorted({b["stars"] for b in BADGES.values()})
     out.append({"label": "Earn a badge (see Badges)", "stars": f"+{badge_stars[0]} to +{badge_stars[-1]}"})
+    out.append({"label": "Open a quest hint (once per question)", "stars": f"-{quest_service.HINT_STARS}"})
     return out
 
 
@@ -694,8 +696,9 @@ def history(db: Session, user_id: int) -> list[dict]:
         return dict(db.query(model.id, model.title).filter(model.id.in_(ids)).all()) if ids else {}
 
     def key_id(source_key: str) -> Optional[int]:
+        # "quest:5" -> 5; "hint:5:12" (quest 5, question 12) -> 5
         try:
-            return int(source_key.split(":", 1)[1])
+            return int(source_key.split(":")[1])
         except (IndexError, ValueError):
             return None
 
@@ -705,7 +708,13 @@ def history(db: Session, user_id: int) -> list[dict]:
     ra_titles = titles(RAQuestion, (e.ra_question_id for e in events))
     norm_titles = titles(NormalizationQuestion,
                          (key_id(e.source_key) for e in events if e.reason == "normalization_question"))
-    quest_titles = titles(Quest, (key_id(e.source_key) for e in events if e.reason == "quest"))
+    quest_titles = titles(Quest, (key_id(e.source_key) for e in events if e.reason in ("quest", "hint")))
+    # "hint:<quest id>:<question id>" -> that question's number in its quest
+    hint_question_ids = {int(p[2]) for e in events if e.reason == "hint"
+                         for p in [e.source_key.split(":")] if len(p) == 3 and p[2].isdigit()}
+    hint_positions = dict(
+        db.query(QuestQuestion.id, QuestQuestion.position).filter(QuestQuestion.id.in_(hint_question_ids)).all()
+    ) if hint_question_ids else {}
     # "tier:sql:inner_join:advanced" -> topic "sql:inner_join", tier "advanced"
     tier_parts = {e.id: e.source_key.split(":", 1)[1].rsplit(":", 1) for e in events if e.reason == "topic_tier"}
     topic_labels = _topic_labels(db, {topic for topic, _tier in tier_parts.values()})
@@ -723,6 +732,13 @@ def history(db: Session, user_id: int) -> list[dict]:
             return norm_titles.get(key_id(e.source_key))
         if e.reason == "quest":
             return quest_titles.get(key_id(e.source_key))
+        if e.reason == "hint":
+            parts = e.source_key.split(":")
+            title = quest_titles.get(key_id(e.source_key))
+            position = hint_positions.get(int(parts[2])) if len(parts) == 3 and parts[2].isdigit() else None
+            if title is None:
+                return None
+            return f"{title} · Q{position + 1}" if position is not None else title
         return (q_titles.get(e.question_id) or er_titles.get(e.er_diagram_question_id)
                 or lab_titles.get(e.lab_id) or ra_titles.get(e.ra_question_id))
 

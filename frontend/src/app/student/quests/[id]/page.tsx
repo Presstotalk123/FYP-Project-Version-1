@@ -9,6 +9,8 @@ import { DashboardLayout } from '@/components/common/DashboardLayout';
 import { UserRole } from '@/types/user.types';
 import type { StudentQuestDetail, StudentQuestQuestion } from '@/types/quest.types';
 import { questsService } from '@/services/quests.service';
+import { pointsService } from '@/services/points.service';
+import { refreshStars } from '@/hooks/use-my-stars';
 import { queryKeys } from '@/services/query-keys';
 import { capitalize, errorDetail, formatQuestDate } from '@/components/quests/quest-format';
 
@@ -50,22 +52,33 @@ function optionRowStyle(selected: boolean): React.CSSProperties {
   };
 }
 
-function AttemptQuestion({ q, index, chosen, onChoose, onHint, hintLoading }: {
+function AttemptQuestion({ q, index, chosen, onChoose, onHint, hintLoading, hintCost, balance }: {
   q: StudentQuestQuestion;
   index: number;
   chosen: number | undefined;
   onChoose: (option: number) => void;
   onHint: () => void;
   hintLoading: boolean;
+  hintCost: number;
+  /** The student's star balance, or null while it loads (the server checks anyway). */
+  balance: number | null;
 }) {
+  const cantAfford = !q.hint_unlocked && balance !== null && balance < hintCost;
+  const label = hintLoading ? 'Opening…'
+    : q.hint_unlocked ? '💡 Show hint (unlocked)'
+    : cantAfford ? `💡 Need ${hintCost} ⭐ (you have ${balance})`
+    : `💡 Show hint (${hintCost} ⭐)`;
   return (
     <article className="card" style={{ display: 'grid', gap: 12 }}>
       <div className="button-row">
         <strong>Question {index + 1}</strong>
         {q.has_hint && !q.hint && (
           <button type="button" className="btn btn-secondary" style={{ minHeight: 28, padding: '0 10px', fontSize: 12 }}
-            onClick={onHint} disabled={hintLoading} title="Hints you open are recorded on this attempt">
-            {hintLoading ? 'Opening…' : '💡 Show hint'}
+            onClick={onHint} disabled={hintLoading || cantAfford}
+            title={q.hint_unlocked
+              ? 'You paid for this hint on an earlier attempt. Hints you open are recorded on this attempt'
+              : `Costs ${hintCost} stars, once per question. Hints you open are recorded on this attempt`}>
+            {label}
           </button>
         )}
       </div>
@@ -136,6 +149,11 @@ export default function StudentQuestPage() {
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const [busy, setBusy] = useState(false);
   const [hintLoading, setHintLoading] = useState<number | null>(null);
+  // The question whose hint the student is being asked to pay for.
+  const [hintToBuy, setHintToBuy] = useState<number | null>(null);
+  // Same cache entry as the nav's star count, so this adds no request.
+  const starsQuery = useQuery({ queryKey: queryKeys.myStars, queryFn: () => pointsService.getMyPoints() });
+  const balance = starsQuery.data?.balance ?? null;
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   useEffect(() => {
@@ -170,14 +188,20 @@ export default function StudentQuestPage() {
     if (!attemptId || !quest) return;
     setHintLoading(questionId);
     try {
-      const { hint } = await questsService.revealHint(id, attemptId, questionId);
-      show({ ...quest, questions: quest.questions.map((q) => (q.id === questionId ? { ...q, hint } : q)) });
+      const { hint, stars_spent } = await questsService.revealHint(id, attemptId, questionId);
+      show({ ...quest, questions: quest.questions.map((q) => (q.id === questionId ? { ...q, hint, hint_unlocked: true } : q)) });
+      if (stars_spent > 0) refreshStars(queryClient);
     } catch (err) {
       notifications.show({ title: 'Error', message: errorDetail(err, 'Could not open the hint'), color: 'red' });
+      refreshStars(queryClient); // e.g. not enough stars: show the real balance
     } finally {
       setHintLoading(null);
+      setHintToBuy(null);
     }
   };
+
+  // A hint already paid for opens straight away; otherwise confirm the spend first.
+  const askForHint = (q: StudentQuestQuestion) => (q.hint_unlocked ? revealHint(q.id) : setHintToBuy(q.id));
 
   const submit = async () => {
     if (!attemptId) return;
@@ -288,8 +312,10 @@ export default function StudentQuestPage() {
                     index={i}
                     chosen={answers[q.id]}
                     onChoose={(option) => choose(q.id, option)}
-                    onHint={() => revealHint(q.id)}
+                    onHint={() => askForHint(q)}
                     hintLoading={hintLoading === q.id}
+                    hintCost={quest.hint_cost}
+                    balance={balance}
                   />
                 ))}
                 <div className="button-row" style={{ justifyContent: 'flex-end' }}>
@@ -306,6 +332,27 @@ export default function StudentQuestPage() {
             {!attemptId && quest.answers_revealed && quest.questions.map((q, i) => (
               <RevealedQuestion key={q.id} q={q} index={i} />
             ))}
+          </div>
+        )}
+
+        {hintToBuy !== null && quest && (
+          <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="buy-hint-title">
+            <div className="modal">
+              <h3 id="buy-hint-title">Use Stars for a Hint</h3>
+              <p>
+                Spend <strong>{quest.hint_cost} ⭐</strong> to see the hint for Question{' '}
+                {quest.questions.findIndex((q) => q.id === hintToBuy) + 1}?
+                {balance !== null && <> You have {balance} ⭐.</>} You pay once: the hint stays unlocked on
+                later attempts. Your marks are not affected, but using a hint rules out the Perfectionist badge
+                for this attempt.
+              </p>
+              <div className="button-row" style={{ justifyContent: 'flex-end' }}>
+                <button className="btn btn-secondary" onClick={() => setHintToBuy(null)} disabled={hintLoading !== null}>Cancel</button>
+                <button className="btn btn-brand" onClick={() => revealHint(hintToBuy)} disabled={hintLoading !== null}>
+                  {hintLoading !== null ? 'Opening…' : `Spend ${quest.hint_cost} ⭐`}
+                </button>
+              </div>
+            </div>
           </div>
         )}
 
